@@ -38,6 +38,7 @@ from _lib.groupindex import fused_dense_aggregate as _fused_dense_aggregate
 from _lib.groupindex import group_index as _generic_group_index
 from _lib.groupindex import range_probe as _range_probe
 from _lib.groupindex import routed_aggregate as _routed_aggregate
+from _lib.groupindex import MEM_BUDGET_BYTES as _MEM_BUDGET
 from _lib.groupindex import sorted_fused_aggregate as _sorted_fused_aggregate
 from _lib.native_cpu import available as _native_available
 from _lib.native_cpu import carry_build as _native_carry
@@ -403,12 +404,12 @@ def _dense_gate(keys, plan_groupby, naggs=1, _kb=_SENT):
                     if m_code is not None else None)
         try:
             dec = plan_groupby(n, False, span=r, est_dense_bytes=est,
-                               budget_bytes=None, kmin=kmin,
+                               budget_bytes=_MEM_BUDGET, kmin=kmin,
                                est_code_bytes=est_code, naggs=naggs)
         except TypeError:
             try:
                 dec = plan_groupby(n, False, span=r, est_dense_bytes=est,
-                                   budget_bytes=None)
+                                   budget_bytes=_MEM_BUDGET)
             except TypeError:
                 dec = plan_groupby(n, False)
     except Exception:  # noqa: BLE001 -- gate failure = proven chain
@@ -3393,8 +3394,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     "gi_ms": gi_ms, "agg_ms": agg_ms, "carry_ms": carry_ms,
                     "merge_ms": merge_ms, "threads": _tn, "backend": "native"}
             else:
-                # E-track: routed single-pass (sorted-run / dense-by-code fused /
-                # small-start hash grouping, one probe set + one Planner gate).
+                # E-track: routed single-pass (sorted-run / dense-by-code fused,
+                # one probe set + one Planner gate).
                 # None -> proven group_index + separate-aggregate chain verbatim.
                 _kind, _pay, gi_ms, agg_ms = _routed_aggregate(
                     np.asarray(kk), [np.asarray(vv)], plan_groupby, naggs=1)
@@ -3407,13 +3408,10 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     gi, gi_dec, counts, sums_list = _pay
                     ukeys = gi["ukeys"]
                     (sums,) = sums_list
-                elif _kind == "hash":
-                    gi, gi_dec = _pay[0], _pay[1]
-                    t_agg = time.perf_counter()
-                    sums, counts = _fused_sums_counts(np.asarray(vv), gi)
-                    agg_ms = (time.perf_counter() - t_agg) * 1000
-                    ukeys = gi["ukeys"]
                 else:
+                    # 'hash' is absent from this dispatch on purpose:
+                    # routed_aggregate never returns it (DEAD-LANE-RETIRED in
+                    # groupindex.py), so the single-column arm drops it too.
                     gi, gi_dec, gi_ms = _group_index(
                         np.asarray(kk), plan_groupby, naggs=1)
                     t_agg = time.perf_counter()
@@ -3624,26 +3622,15 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     sums_d = {}
                     for c, sums in zip(cols, sums_list):
                         sums_d[c] = sums
-                elif _kind in ("hash", "sorted"):
-                    # 'hash': small-start grouping, proven per-column agg
-                    # (counts computed once, shared across columns).
+                elif _kind == "sorted":
                     # 'sorted': single-column run kernel contract
                     # (sorted_fused_aggregate is 1-col only); multi-col
                     # sorted input downgrades to the proven chain below.
+                    # 'hash' was removed from this dispatch: routed_aggregate
+                    # never returns it (see DEAD-LANE-RETIRED in groupindex.py).
                     if _kind == "sorted" and len(cols) != 1:
                         gi, gi_dec, gi_ms = _group_index(
                             np.asarray(kk), plan_groupby, naggs=len(cols))
-                        ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                        sums_d = {}
-                        t_agg = time.perf_counter()
-                        _vks_arr = [np.asarray(vk) for vk in vks]
-                        _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
-                        sums_d[cols[0]] = _s0
-                        for c, vk in zip(cols[1:], _vks_arr[1:]):
-                            sums_d[c] = _fused_sums_only(vk, gi)
-                        agg_ms = (time.perf_counter() - t_agg) * 1000
-                    elif _kind == "hash":
-                        gi, gi_dec = _pay[0], _pay[1]
                         ukeys, ng = gi["ukeys"], gi["ukeys"].size
                         sums_d = {}
                         t_agg = time.perf_counter()

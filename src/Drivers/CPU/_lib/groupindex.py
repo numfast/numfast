@@ -37,12 +37,56 @@ No H2O-specific conditions: no dataset names, no hardcoded group counts.
 
 import numpy as np
 
+# Native unique lane, bound ONCE at module load.
+#
+# It used to be imported from INSIDE unique_fallback_index(), on every call.
+# That import could never succeed under the Builder loader: load_extension()
+# purges every `_lib*` key from sys.modules before AND after exec()
+# (numfast/_builder/_loader.py lines 108-111 and 133-134) and removes the
+# extension dir from sys.path (line 129). So at CALL time `from
+# .native_cpu import ...` and `from _lib.native_cpu import ...` both raised
+# ModuleNotFoundError, the call-site `except Exception: pass` swallowed it,
+# and every group_index fell through to np.unique -- the Rust
+# nf_unique_inverse_i32/i64 kernels were never reached from groupby at all.
+# At module-load time the extension dir IS on sys.path (the loader put it
+# there), so the same absolute import that cpu.py uses for every other native
+# wrapper (cpu.py line 80) resolves and stays resolved.
+#
+# Load-by-path (tests/benches) has no sys.path entry -> _nat_unique is None
+# and np.unique keeps owning the lane. Same-Extension absolute import, the
+# form the loader explicitly allows (_loader.py `_check_top`, top == "_lib").
+try:
+    from _lib.native_cpu import unique_inverse as _nat_unique
+except ImportError:  # noqa: I001 -- loaded by path, no extension dir on path
+    _nat_unique = None
+
+# Same measured crossover the CPU driver applies to this kernel
+# (cpu.py `_UNIQUE_NATIVE_MIN`, rationale in the comment above it): the
+# 4-pass LSD radix has a ~24 us floor np.unique beats below n=1e5, measured
+# 0.62-0.82x for cardinality <= 8 in the n=1e4..3e4 band. n >= 1e5 is
+# neutral-to-faster at every cardinality measured. Both lanes are bit-exact,
+# so this gate is a speed choice only, never a value choice.
+_UNIQUE_NATIVE_MIN = 100_000
+
 # NATIVE-ALL: legacy JIT retired (target zero). Canonical lanes are
 # numpy-vectorized (C-speed) + Rust native (unique_inverse) with np.unique
 # oracle fallback. Every lane below is bit-exact vs the retired kernels
 # (parity table in numfast/NATIVE_ALL.md, seed 42).
 
 _HASH_MULT = np.uint64(0x9E3779B97F4A7C15)
+
+# Memory budget for the adaptive grouping gate (groupindex.py owns it; the
+# Planner profile owns the range gates R_MAX / K_RN).
+#
+# routed_aggregate()/the dense gate defaulted budget_bytes to None, and
+# plan_groupby_impl() treats `budget_bytes is None` as "observables incomplete"
+# and returns the 'unique' strategy immediately:
+#     if span is None or est_dense_bytes is None or budget_bytes is None:
+#         return {"strategy": "unique", ...}
+# That pinned every non-sorted group-by to unique + a dense bincount over the
+# ORIGINAL key values, whose cost tracks max(key) rather than group count.
+# A non-None budget is what turns the gate back on.
+MEM_BUDGET_BYTES = 256 * 1024 * 1024
 
 # NATIVE-ALL: retired JIT kernels deleted. Canonical replacements (same
 # contract, bit-exact):
@@ -196,16 +240,18 @@ def unique_fallback_index(keys):
     # backend, disabled, old DLL, error) -> proven np.unique oracle.
     # Contract unchanged: ukeys sorted ascending (keys dtype),
     # inverse int64 with ukeys[inverse] == keys.
-    try:
+    #
+    # The wrapper is bound at module load (see `_nat_unique` above) and
+    # reports its own backend, so the numpy oracle is only entered when the
+    # lane is absent (load-by-path), too small, or when the lane itself
+    # already fell back internally.
+    if _nat_unique is not None and keys.size >= _UNIQUE_NATIVE_MIN:
         try:
-            from .native_cpu import unique_inverse as _nat_unique
-        except ImportError:  # sys.path assembly (tests/benches)
-            from _lib.native_cpu import unique_inverse as _nat_unique
-        ukeys, inverse, _be = _nat_unique(keys)
-        return {"strategy": "unique", "ukeys": ukeys, "starts": None,
-                "inverse": inverse, "n": keys.size}
-    except Exception:  # noqa: BLE001 -- fallback must never raise
-        pass
+            ukeys, inverse, _be = _nat_unique(keys)
+            return {"strategy": "unique", "ukeys": ukeys, "starts": None,
+                    "inverse": inverse, "n": keys.size}
+        except Exception:  # noqa: BLE001 -- fallback must never raise
+            pass
     ukeys, inverse = np.unique(keys, return_inverse=True)
     return {"strategy": "unique", "ukeys": ukeys, "starts": None,
             "inverse": inverse, "n": keys.size}
@@ -344,7 +390,7 @@ def _probe_plan(keys, n, plan_fn, budget_bytes, naggs):
 _HASH_START_SMALL = 1 << 15
 
 
-def routed_aggregate(keys, vcols, plan_fn=None, budget_bytes=None, naggs=1):
+def routed_aggregate(keys, vcols, plan_fn=None, budget_bytes=MEM_BUDGET_BYTES, naggs=1):
     """One probe set, one Planner gate, three single-pass outcomes.
 
     Returns (kind, payload, gi_ms, agg_ms) with kind in:
@@ -386,16 +432,15 @@ def routed_aggregate(keys, vcols, plan_fn=None, budget_bytes=None, naggs=1):
                   "inverse": None, "n": n, "m": int(m_code)}
             return "dense", (gi, dec, counts, sums_list), probe_ms, agg_ms
         return None, None, probe_ms, 0.0
-    if strat == "hash":
-        t1 = _time.perf_counter()
-        try:
-            gi = hash_dynamic_index(keys, profile_init=_HASH_START_SMALL)
-        except Exception:  # noqa: BLE001 -- fallback must never raise
-            return None, None, probe_ms, 0.0
-        agg_ms = (_time.perf_counter() - t1) * 1000
-        if gi["strategy"] == "hash":
-            return "hash", (gi, dec), probe_ms, agg_ms
-        return None, None, probe_ms, 0.0
+    # DEAD-LANE-RETIRED: the 'hash' strategy used to be attempted here, but
+    # hash_dynamic_index() delegates to unique_fallback_index() and therefore
+    # always returns strategy == "unique" -- so `gi["strategy"] == "hash"` was
+    # never true, this function always returned None, and the factorization it
+    # had just paid for was thrown away while the caller recomputed it via
+    # _group_index(). Measured on H2O q2: the wasted pass was one full
+    # unique_inverse of 1e6 keys (~40 ms of ~90 ms). Now the 'hash' decision
+    # falls straight through to the caller's proven group_index() chain, which
+    # performs exactly one factorization.
     return None, None, probe_ms, 0.0
 
 
@@ -501,6 +546,13 @@ def group_index(keys, plan_fn=None, budget_bytes=None,
             dec = {"strategy": "hash",
                    "reason": f"dense alloc failed ({e}); hash fallback"}
             s = "hash"
+    # The hash lane delegates to unique_fallback_index, which always reports
+    # strategy "unique", so the factorization it just did was discarded and
+    # immediately recomputed below. Keep that gi instead: identical contract
+    # (ukeys sorted ascending, ukeys[inverse] == keys). gi starts as None so a
+    # gi from a failed dense attempt can never leak into the return, and the
+    # except arm resets it again so a partial gi is never taken as success.
+    gi = None
     if s == "hash":
         try:
             gi = hash_dynamic_index(keys, profile_init=hash_init,
@@ -510,9 +562,11 @@ def group_index(keys, plan_fn=None, budget_bytes=None,
             dec = {"strategy": "unique",
                    "reason": "hash table overflowed 2^30 slots; unique fallback"}
         except Exception as e:  # noqa: BLE001 -- fallback must never raise
+            gi = None
             dec = {"strategy": "unique",
                    "reason": f"hash failed ({e!r}); unique fallback"}
-    gi = unique_fallback_index(keys)
+    if gi is None:
+        gi = unique_fallback_index(keys)
     gi["strategy"] = "unique"
     return gi, dec
 

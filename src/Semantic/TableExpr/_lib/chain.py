@@ -1063,11 +1063,24 @@ class Chain:
                 carry_cols[cols_order[0]] = values
                 ops_arg = tuple(gb_ops[cols_order[0]])
             else:
-                values = [self._need(self._col(v, "group"))
-                          for v in cols_order]
+                # The IR contract keys `ops` by the SAME node names that make up
+                # `values` (nodes.py: `set(ops) == set(list(values))`), NOT by
+                # the public column name. Two facade columns can land on one node
+                # (derive re-binds an expression through the memo), so their ops
+                # MERGE onto that node: one state per node, and each column still
+                # reads its own op back out of the ColumnCarry by node name.
+                values = []
+                ops_arg = {}
                 for v in cols_order:
-                    carry_cols[v] = values[cols_order.index(v)]
-                ops_arg = {v: tuple(gb_ops[v]) for v in cols_order}
+                    node = self._need(self._col(v, "group"))
+                    carry_cols[v] = node
+                    if node not in ops_arg:
+                        values.append(node)
+                        ops_arg[node] = []
+                    for agg in gb_ops[v]:
+                        if agg not in ops_arg[node]:
+                            ops_arg[node].append(agg)
+                ops_arg = {k: tuple(x) for k, x in ops_arg.items()}
             gnode = self._emit("groupby_multi", self._next("G"), values, knode,
                               ops_arg, result="carry")
             carry = self._buffers()[gnode + "#carry"]
