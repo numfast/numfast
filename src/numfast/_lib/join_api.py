@@ -2,11 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Public Join over the packaged kernel (thin, Layer 2).
 
-One int32 key; inner and left join with fixed semantics. The hash table is
+Keys are int32 (original lane) or int64 (native_i64 lane); payloads stay
+int32-only. Inner and left join with fixed semantics. The hash table is
 built and probed through the existing Join Extension (kernel.alias only:
-join_build / join_inner / join_left) -- no new algorithm, no composite keys,
-no np.isin substitution. Native backend when available, proven NumPy
-otherwise; the backend that ran is reported, never hidden.
+join_build / join_inner / join_left plus the `_i64` lane) -- no new
+algorithm, no composite keys, no np.isin substitution. Native backend when
+available, proven NumPy otherwise; the backend that ran is reported,
+never hidden.
+
+Historical: this module was int32-keys-only (`_need_int32` refused int64).
+Superseded by ADR-007 option A -- the `native_i64` lane
+(Relational/Join/_lib/native_i64.py) wired through `_need_i32_i64` and
+`_key_width`; heterogeneous key widths still refuse (both sides must share
+one width), build-side duplicates still refuse, probe order stays
+preserved.
 """
 
 from collections import deque as _deque
@@ -111,14 +120,21 @@ def _survivor_valid_mask(xk, xvalid, survivors):
 
 def join(kernel, left_keys, left_values, right_keys, right_values,
          how="inner", threads=16, name=None):
-    """Equi-join on ONE int32 key: inner or left, probe order preserved.
+    """Equi-join on ONE key column: inner or left, probe order preserved.
 
-    Inputs are all NumFast int32 Series (non-Series -> ValueError with
-    fix; non-int32 incl. int64/float/bool/text -> ValueError with fix).
+    Keys are NumFast Series of int32 or int64 (non-Series -> ValueError
+    with fix; float/bool/text -> ValueError with fix). Payloads
+    (`left_values`/`right_values`) are int32-only: int64 payloads raise
+    ValueError by design. Both key sides must share ONE width (int32+int32
+    or int64+int64; heterogeneous widths -> ValueError with fix).
     Build (right) keys MUST be unique over valid rows: dupes raise the
     same ValueError contract as the engine build ("not unique ... dedupe
     ..."). Probe (left) keys may repeat freely (one output row per probe
     row: the build side is unique, so no fan-out ambiguity).
+
+    Historical: keys were int32-only (non-int32 incl. int64 refused).
+    Superseded by the native_i64 lane (ADR-007 option A); int32 payload
+    rule and same-width rule are unchanged.
 
     Semantics: inner drops probe rows with no build match and returns
     the survivors compacted in probe order; left keeps every probe row
@@ -134,11 +150,12 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     returns all probe rows with valid False; empty probe -> 0-row outputs
     (left keeps the valid mask at length 0).
 
-    Returns {"keys", "left", "right"} int32 Series (+ {"valid"} bool
+    Returns {"keys", "left", "right"} (+ {"valid"} bool
     Series for how="left") plus "backend" (the engine that ran:
     "fused" / "probe+gather-native" / "probe+gather-numpy" / "numpy")
-    and "ms" (per-stage milliseconds). No composite keys: pass one key
-    column (pack it yourself when the grain is multi-column).
+    and "ms" (per-stage milliseconds). Output keys follow the key lane
+    dtype (int32 or int64); payloads are int32. No composite keys: pass
+    one key column (pack it yourself when the grain is multi-column).
     """
     if how not in ("inner", "left"):
         raise ValueError(

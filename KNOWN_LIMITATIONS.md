@@ -61,12 +61,17 @@ Neither `app` nor a chain exposes any `join*` method: there is no
 `Chain.join`, and none is planned for 0.2.x. **Since 0.2.2** the stable
 spelling is `nf.join(left_keys, left_values, right_keys, right_values,
 how="inner"|"left")` (package boundary, stable within 0.2.x; contract in
-`docs/API.md`, gate in `tests/fast/test_public_join_contract.py`): one
-`int32` key, build keys unique (dupes raise), probe order preserved,
+`docs/API.md`, gate in `tests/fast/test_public_join_contract.py`): ONE key
+column of `int32` or `int64` (int64 lane `native_i64`; payloads stay
+`int32`-only), build keys unique (dupes raise), probe order preserved,
 invalid rows never match (invalid build rows excluded, invalid probe rows
 forced to miss), empty inputs defined. Controlled refusals, never
-undefined behaviour: non-`int32` keys (incl. `int64`), composite keys and
-anything but `how="inner"|"left"` raise with a fix. Native when available,
+undefined behaviour: non-(`int32`|`int64`) keys (`float`/`bool`/`text`),
+`int64` payloads (payloads are `int32`-only), heterogeneous key widths
+(both sides must share ONE width), composite keys and
+anything but `how="inner"|"left"` raise with a fix. Historical: keys were
+`int32`-only (`int64` keys refused); superseded by the `native_i64` lane.
+Native when available,
 proven NumPy when disabled (`NUMFAST_NATIVE_DISABLE=1`); both give the
 same rows and the backend that ran is reported per call. An empty build or
 an empty probe short-circuits without an engine call (the native fused

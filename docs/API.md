@@ -163,9 +163,14 @@ r = nf.join(left_keys, left_values, right_keys, right_values, how="inner")
 r = nf.join(left_keys, left_values, right_keys, right_values, how="left")
 ```
 
-One `int32` key; inner and left join with fixed semantics. All four
-inputs are NumFast `int32` Series (anything else is refused with a fix:
-`int64` keys included -- pack wide keys to `int32` first). The build
+One key column of `int32` or `int64` (int64 lane: `native_i64`);
+inner and left join with fixed semantics. Keys are NumFast `int32`/`int64`
+Series (anything else is refused with a fix: `float`/`bool`/`text` have no
+join-key semantics). Payloads (`left_values`/`right_values`) stay `int32`-only
+(`int64` payloads raise `ValueError` by design). Both key sides must share
+ONE width (`int32`+`int32` or `int64`+`int64`; heterogeneous widths raise).
+Historical: keys were `int32`-only (`int64` keys refused -- pack wide keys
+to `int32` first); superseded by the `native_i64` lane. The build
 (right) keys must be unique over valid rows -- dupes raise `ValueError:
 ... not unique ...`; the probe (left) keys may repeat freely (one output
 row per probe row).
@@ -181,7 +186,8 @@ gives 0-row outputs. No composite keys: join one key column (pack the
 grain yourself when it is multi-column; `np.isin` is point membership,
 never a substitute for a join).
 
-The result is `{"keys", "left", "right"}` (`int32` Series, plus `"valid"`
+The result is `{"keys", "left", "right"}` (keys follow the key lane dtype
+`int32`/`int64`; payloads `int32`; plus `"valid"`
 for `how="left"`) with `"backend"` (the engine that ran) and `"ms"`
 (per-stage milliseconds). The engine is native when available and proven
 NumPy otherwise (`NUMFAST_NATIVE_DISABLE=1` forces NumPy; both give the

@@ -185,7 +185,7 @@ pandas entry point, the two public types, and the three disclosure functions.
 |---|---|
 | `window` (rolling) | the lowering loses exactness silently on int64 above 2⁵³. An operation that can only be wrong quietly is not shipped as if it were right. The fix is in frozen code. |
 | `or_` | `ir_mask(..., 'or')` AND-s the two operands' validity, so the filter drops rows Kleene logic keeps. `Expr.or_` exists and **raises**. Use `and_`, or run the two filters. |
-| `join` | present as `nf.join` (one int32 key, inner/left; kernel-level names stay unstable). |
+| `join` | present as `nf.join` (ONE key column of int32 or int64 via native_i64, payloads int32-only; kernel-level names stay unstable). |
 | `replace` | no method on `app` or a chain. Use `derive` with `isin` / `str_eq`. |
 | `fill_null` | filling is not chunkable over the current layout; it would be a row-count trap. |
 

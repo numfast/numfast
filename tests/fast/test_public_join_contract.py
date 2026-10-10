@@ -2,17 +2,24 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Public Join contract gate: nf.join(...) thin over the Join Extension.
 
-Contract (fixed, 0.2.2): one int32 key; inner drops misses (probe-order
-compacted survivors) and left keeps every probe row with a `valid` bool
-mask (miss -> right payload 0, valid False); output keys are the probe
-keys. Build keys MUST be unique over valid rows (dupes -> ValueError "not
-unique"); probe keys may repeat. Invalid build rows are excluded from the
-table; invalid probe rows are forced to miss (never undefined). Empty
-inputs are defined (empty build -> inner 0 rows / left all-invalid;
-empty probe -> 0-row outputs). Non-Series and non-int32 (incl. int64)
-inputs are refused with a fix. No composite keys. Backend reported per
-call (native when available, proven NumPy when disabled); results are
+Contract (fixed, 0.2.2; int64 key lane added via native_i64, ADR-007
+option A): ONE key column of int32 or int64; payloads stay int32-only.
+Inner drops misses (probe-order compacted survivors) and left keeps every
+probe row with a `valid` bool mask (miss -> right payload 0, valid False);
+output keys are the probe keys and follow the key lane dtype. Build keys
+MUST be unique over valid rows (dupes -> ValueError "not unique"); probe
+keys may repeat. Both key sides must share ONE width (heterogeneous
+int32+int64 -> ValueError "SAME width"). Invalid build rows are excluded
+from the table; invalid probe rows are forced to miss (never undefined).
+Empty inputs are defined (empty build -> inner 0 rows / left all-invalid;
+empty probe -> 0-row outputs). Non-Series and non-(int32|int64) keys
+(float/bool/text) are refused with a fix; int64 payloads are refused
+(int32-only) with a fix. No composite keys. Backend reported per call
+(native when available, proven NumPy when disabled); results are
 backend-identical.
+
+Historical: this gate was int32-keys-only (non-int32 incl. int64 refused).
+Superseded by the native_i64 lane; the int32 payload rule is unchanged.
 Gates: pandas-merge oracle (inner + left, fixed + fuzz seed 42); native /
 NUMFAST_NATIVE_DISABLE=1 parity; fixed seed 42, stage breakdown (ms)
 printed per run.
