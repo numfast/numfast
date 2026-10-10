@@ -97,7 +97,7 @@ def join_chk(o1, o2, valid=None):
 
 def setup(kernel):
     _box["kernel"] = kernel
-    kernel.metadata.setdefault("Join", {})["version"] = "0.1.0"
+    kernel.metadata.setdefault("Join", {})["version"] = "0.2.0"
 
 
 PUBLIC = {"join_build": join_build, "join_inner": join_inner,
