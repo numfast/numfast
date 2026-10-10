@@ -1056,6 +1056,7 @@ class Chain:
 
         carry = None
         carry_cols = {}
+        ginfo = None
         if gb_ops:
             cols_order = list(gb_ops)
             if len(cols_order) == 1:
@@ -1084,6 +1085,11 @@ class Chain:
             gnode = self._emit("groupby_multi", self._next("G"), values, knode,
                               ops_arg, result="carry")
             carry = self._buffers()[gnode + "#carry"]
+            # The driver already publishes the Planner decision under
+            # "<out>#groupindex" ({strategy, reason, ...}); the grouped
+            # chain below would otherwise drop it (D3). Read-only surface,
+            # no strategy/numerics change.
+            ginfo = self._buffers().get(gnode + "#groupindex")
 
         distinct = {}
         for col_name in nuniq:
@@ -1092,9 +1098,9 @@ class Chain:
                 self._need(self._col(col_name, "group")), knode)
             distinct[col_name] = self._buffers()[dnode]
 
-        return self._grouped(kcol, specs, carry, carry_cols, distinct)
+        return self._grouped(kcol, specs, carry, carry_cols, distinct, ginfo)
 
-    def _grouped(self, kcol, specs, carry, carry_cols, distinct):
+    def _grouped(self, kcol, specs, carry, carry_cols, distinct, ginfo=None):
         """GroupedResult -> the next chain (two-graph recipe, DESIGN §2.2)."""
         if carry is not None:
             ukeys = np.ascontiguousarray(
@@ -1126,7 +1132,12 @@ class Chain:
                             dtype=np.int64))))
                     continue
                 if agg == "count":
-                    vals = carry.counts
+                    # counts_of, not counts: `counts` is the group-set size
+                    # and is one array for the whole carry, while a count is
+                    # a measure of ONE column over that column's own valid
+                    # rows. They differ exactly when two measure columns
+                    # carry different NULL patterns.
+                    vals = carry.counts_of(node_name)
                 elif agg == "mean":
                     vals = carry.means(node_name)
                 elif agg == "min":
@@ -1144,7 +1155,9 @@ class Chain:
             for name in cols})
         fresh = {name: _source_col(self._kernel, name, table.column(name))
                  for name in cols}
-        return Chain(self._kernel, fresh, len(ukeys), [], pending=table)
+        out = Chain(self._kernel, fresh, len(ukeys), [], pending=table)
+        out._group_diagnostic = dict(ginfo) if isinstance(ginfo, dict) else None
+        return out
 
     def reduce(self, op, col=None):
         if op not in plan.REDUCE_OPS:
@@ -1183,6 +1196,20 @@ class Chain:
         return value[0].item() if value.size else None
 
     # -- terminal + introspection (07:60) -------------------------------
+    @property
+    def group_diagnostic(self):
+        """Grouping diagnostic of the last group(), or None.
+
+        A copy of the driver's "<out>#groupindex" buffer ({strategy,
+        reason, timings}) for the grouping graph this chain was built
+        from; None when this chain did not come from group() (or the
+        group used only nunique). Read-only: the returned dict is a
+        copy, so callers cannot mutate executed buffers. Copy cost is
+        one small dict on a path that already executed a graph.
+        """
+        ginfo = getattr(self, "_group_diagnostic", None)
+        return dict(ginfo) if isinstance(ginfo, dict) else None
+
     def jobs(self):
         """jobs[] -- {op, inputs, params, out} per node, in build order."""
         return [dict(j) for j in self._jobs]

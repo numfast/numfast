@@ -1,0 +1,235 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Public Join over the packaged kernel (thin, Layer 2).
+
+One int32 key; inner and left join with fixed semantics. The hash table is
+built and probed through the existing Join Extension (kernel.alias only:
+join_build / join_inner / join_left) -- no new algorithm, no composite keys,
+no np.isin substitution. Native backend when available, proven NumPy
+otherwise; the backend that ran is reported, never hidden.
+"""
+
+from collections import deque as _deque
+
+import time as _time
+
+import numpy as np
+
+from .series import Series
+
+
+def _need_series(label, value):
+    if not isinstance(value, Series):
+        raise ValueError(
+            f"join {label} needs a NumFast Series, got "
+            f"{type(value).__name__}. "
+            "Fix: pass nf.from_numpy(arr)."
+        )
+    return value
+
+
+def _need_int32(label, series):
+    if series.dtype != "int32":
+        raise ValueError(
+            f"join {label} needs int32 keys, got {series.dtype!r}. "
+            "Fix: encode categoricals to int32 codes first "
+            "(int64/float/bool/text have no join-key semantics here; "
+            "pack wide keys to int32 before joining)."
+        )
+    return series
+
+
+def _valid_values(series):
+    """(values int32, validity bool|None) with invalid rows made explicit."""
+    vals = np.ascontiguousarray(np.asarray(series.to_numpy(), dtype=np.int32))
+    valid = series.validity
+    if valid is not None:
+        valid = np.ascontiguousarray(np.asarray(valid, dtype=bool))
+        if valid.shape != vals.shape:
+            raise ValueError(
+                f"join series {series.name!r}: validity length "
+                f"{valid.shape} != values length {vals.shape}. "
+                "Fix: report as a bug (adapter contract violation)."
+            )
+    return vals, valid
+
+
+def _survivor_valid_mask(xk, xvalid, survivors):
+    """Survivor mask keeping only rows from valid probe rows (inner path).
+
+    Survivors come back compacted in probe order; each survivor is
+    consumed by the earliest unmatched probe row with its key (stable
+    consumption: exact under duplicate keys). Survivors consumed by an
+    invalid probe row are dropped: invalid probe rows are forced to miss.
+    """
+    out = np.zeros(int(np.asarray(survivors).size), dtype=bool)
+    if out.size == 0:
+        return out
+    valid = np.asarray(xvalid, dtype=bool)
+    want = {}
+    for idx, key in enumerate(np.asarray(xk).tolist()):
+        want.setdefault(int(key), _deque()).append(idx)
+    for pos, key in enumerate(np.asarray(survivors).tolist()):
+        queue = want.get(int(key))
+        probe_idx = queue.popleft() if queue else -1
+        out[pos] = bool(probe_idx >= 0 and valid[probe_idx])
+    return out
+
+
+def join(kernel, left_keys, left_values, right_keys, right_values,
+         how="inner", threads=16, name=None):
+    """Equi-join on ONE int32 key: inner or left, probe order preserved.
+
+    Inputs are all NumFast int32 Series (non-Series -> ValueError with
+    fix; non-int32 incl. int64/float/bool/text -> ValueError with fix).
+    Build (right) keys MUST be unique over valid rows: dupes raise the
+    same ValueError contract as the engine build ("not unique ... dedupe
+    ..."). Probe (left) keys may repeat freely (one output row per probe
+    row: the build side is unique, so no fan-out ambiguity).
+
+    Semantics: inner drops probe rows with no build match and returns
+    the survivors compacted in probe order; left keeps every probe row
+    and adds a `valid` bool mask (miss -> right payload 0, valid False).
+    Output keys are the probe keys (inner: survivors; left: all rows).
+
+    Nullable/invalid-key policy (never undefined): invalid build rows
+    are excluded from the table (they never match); invalid probe rows
+    are forced to miss (inner: dropped; left: valid False, payload 0),
+    even when the raw value coincides with a build key.
+
+    Empty inputs are defined: empty build -> inner returns 0 rows, left
+    returns all probe rows with valid False; empty probe -> 0-row outputs
+    (left keeps the valid mask at length 0).
+
+    Returns {"keys", "left", "right"} int32 Series (+ {"valid"} bool
+    Series for how="left") plus "backend" (the engine that ran:
+    "fused" / "probe+gather-native" / "probe+gather-numpy" / "numpy")
+    and "ms" (per-stage milliseconds). No composite keys: pass one key
+    column (pack it yourself when the grain is multi-column).
+    """
+    if how not in ("inner", "left"):
+        raise ValueError(
+            f"join how must be 'inner' or 'left', got {how!r}. "
+            "Fix: pass how='inner' or how='left'."
+        )
+    if isinstance(threads, bool) or not isinstance(threads, int) \
+            or threads < 1:
+        raise ValueError(
+            f"join threads must be a positive int, got {threads!r}. "
+            "Fix: pass threads=16."
+        )
+    _need_series("left_keys", left_keys)
+    _need_series("left_values", left_values)
+    _need_series("right_keys", right_keys)
+    _need_series("right_values", right_values)
+    _need_int32("left_keys", left_keys)
+    _need_int32("left_values", left_values)
+    _need_int32("right_keys", right_keys)
+    _need_int32("right_values", right_values)
+    if len(left_keys) != len(left_values):
+        raise ValueError(
+            f"join probe keys/values length "
+            f"{len(left_keys)}!={len(left_values)}. "
+            "Fix: pass equal-length Series."
+        )
+    if len(right_keys) != len(right_values):
+        raise ValueError(
+            f"join build keys/values length "
+            f"{len(right_keys)}!={len(right_values)}. "
+            "Fix: pass equal-length Series."
+        )
+    xk, xvalid = _valid_values(left_keys)
+    xv, _ = _valid_values(left_values)
+    rk_arr, rvalid = _valid_values(right_keys)
+    rv_arr, _ = _valid_values(right_values)
+    if rvalid is not None and not bool(rvalid.all()):
+        rk_arr = np.ascontiguousarray(rk_arr[rvalid])
+        rv_arr = np.ascontiguousarray(rv_arr[rvalid])
+    tag = name or left_keys.name
+    if xk.size == 0 or rk_arr.size == 0:
+        # Defined empty-input contract, no engine call: the native fused
+        # lane refuses an empty table (rc=-3) and the engine's own
+        # native->numpy fallback expects a NumPy build object, so neither
+        # path can serve an empty side. Short-circuit here instead.
+        t0 = _time.perf_counter()
+        if how == "inner":
+            result = {
+                "keys": Series(kernel, tag,
+                               np.zeros(0, dtype=np.int32), "int32",
+                               backend="cpu"),
+                "left": Series(kernel, left_values.name,
+                               np.zeros(0, dtype=np.int32), "int32",
+                               backend="cpu"),
+                "right": Series(kernel, right_values.name,
+                                np.zeros(0, dtype=np.int32), "int32",
+                                backend="cpu"),
+            }
+        else:
+            n = int(xk.size)
+            result = {
+                "keys": Series(kernel, tag,
+                               np.ascontiguousarray(xk), "int32",
+                               backend="cpu"),
+                "left": Series(kernel, left_values.name,
+                               np.ascontiguousarray(xv), "int32",
+                               backend="cpu"),
+                "right": Series(kernel, right_values.name,
+                                np.zeros(n, dtype=np.int32), "int32",
+                                backend="cpu"),
+                "valid": Series(kernel, tag + "#valid",
+                                np.zeros(n, dtype=bool), "bool",
+                                backend="cpu"),
+            }
+        result["backend"] = "none (empty input, no engine call)"
+        result["ms"] = {"e2e": (float(
+            _time.perf_counter() - t0) * 1000)}
+        return result
+    a = kernel.alias
+    build, _build_ms = a["join_build"](rk_arr, rv_arr)
+    if how == "inner":
+        (ok, o1, o2), timing = a["join_inner"](xk, xv, build,
+                                               threads=threads)
+        if xvalid is not None and not bool(xvalid.all()):
+            keep = _survivor_valid_mask(xk, xvalid, ok)
+            ok = np.ascontiguousarray(ok[keep])
+            o1 = np.ascontiguousarray(o1[keep])
+            o2 = np.ascontiguousarray(o2[keep])
+        result = {
+            "keys": Series(kernel, tag,
+                           np.ascontiguousarray(ok), "int32",
+                           backend="cpu"),
+            "left": Series(kernel, left_values.name,
+                           np.ascontiguousarray(o1), "int32",
+                           backend="cpu"),
+            "right": Series(kernel, right_values.name,
+                            np.ascontiguousarray(o2), "int32",
+                            backend="cpu"),
+        }
+    else:
+        (full_k, full_l, full_r, valid), timing = a["join_left"](
+            xk, xv, build, threads=threads)
+        if xvalid is not None and not bool(xvalid.all()):
+            pv = np.asarray(xvalid, dtype=bool)
+            valid = np.ascontiguousarray(
+                np.asarray(valid, dtype=bool) & pv)
+            full_r = np.ascontiguousarray(
+                np.where(pv, full_r, np.int32(0)))
+        result = {
+            "keys": Series(kernel, tag,
+                           np.ascontiguousarray(full_k), "int32",
+                           backend="cpu"),
+            "left": Series(kernel, left_values.name,
+                           np.ascontiguousarray(full_l), "int32",
+                           backend="cpu"),
+            "right": Series(kernel, right_values.name,
+                            np.ascontiguousarray(full_r), "int32",
+                            backend="cpu"),
+            "valid": Series(kernel, tag + "#valid",
+                            np.ascontiguousarray(
+                                np.asarray(valid, dtype=bool)),
+                            "bool", backend="cpu"),
+        }
+    result["backend"] = str(timing.get("backend", "unknown"))
+    result["ms"] = {k: float(v) for k, v in timing.items()
+                    if k != "backend"}
+    return result

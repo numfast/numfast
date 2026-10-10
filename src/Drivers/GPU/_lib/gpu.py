@@ -1709,10 +1709,29 @@ def groupby_dense_impl(keys, vcols, max_buffer_bytes=None):
     if m > 2 ** 31 - 1:
         raise ValueError("GPU groupby: key span exceeds int32, "
                          "needs backend='cpu'")
-    lim = 2 ** 31 - 1 if max_buffer_bytes is None else int(max_buffer_bytes)
-    if 12 * m > lim:
-        raise ValueError(f"GPU groupby: M={m} groups need {12 * m}B dense "
-                         f"state > backend limit: needs backend='cpu'")
+    # ADR-004 section 3.2: separate the device storage-binding limit from
+    # NumFast's own budget instead of calling both "backend limit".
+    _need = 12 * m
+    if max_buffer_bytes is None:
+        lim = _DEVLIM.get("max_storage_binding_bytes", 2 ** 31 - 1)
+        lim_src = _DEVPROV.get("max_storage_binding_bytes", "default")
+        internal = False
+    else:
+        lim = int(max_buffer_bytes)
+        lim_src = ("caller:max_buffer_bytes"
+                   if lim != _DEVLIM.get("max_storage_binding_bytes")
+                   else "caller:max_buffer_bytes(=device binding limit)")
+        internal = True
+    if _need > lim:
+        which = ("NumFast internal budget" if internal
+                 else "device storage-binding limit")
+        raise ValueError(
+            f"GPU groupby: dense state {12} B/key x M={m} groups "
+            f"= {_need}B exceeds {which} {lim}B "
+            f"(source: {lim_src}); needs backend='cpu'. "
+            f"Device buffer-creation limit "
+            f"{_DEVLIM.get('max_buffer_bytes')}B is NOT the constraint here "
+            f"-- the binding limit is what a storage buffer is sized against.")
     k32 = _np.ascontiguousarray(k, dtype=_np.int32)
     counts = _np.bincount(k32.astype(_np.int64), minlength=m).astype(_np.int64)
     cols = []
@@ -2108,13 +2127,130 @@ def _gb_means(sums, counts, want):
     return _np.ascontiguousarray(sums.astype(_np.float64) / counts)
 
 
+# ADR-004 section 3.1: three DIFFERENT limits, each with its own source.
+# Before this, one hardcoded literal (2**31-1) answered all three questions,
+# and it was never read from the device. The values below are queried live;
+# when the API cannot supply one we fall back to a CONSERVATIVE default and
+# SAY SO via provenance. Total VRAM is never a per-buffer limit.
+_DEVICE_LIMIT_KEYS = {
+    "max_buffer_bytes": "max-buffer-size",
+    "max_storage_binding_bytes": "max-storage-buffer-binding-size",
+}
+
+# Conservative fallbacks: each is safe FOR ITS OWN MEANING and never widens
+# a previously enforced limit (both <= 2**31-1, the literal previously enforced).
+# max_buffer_bytes (creatable buffer): 2**31-1 sits far BELOW the measured
+# creation limit (~4.5e15), so it can only refuse, never over-allocate. It is
+# numerically equal to the binding limit but is NOT the binding limit.
+# max_storage_binding_bytes (binding): 2**31-1 equals the measured binding
+# limit on this device and the previously enforced guard, so the dense guard
+# cannot become weaker.
+_DEFAULT_MAX_BUFFER_BYTES = 2 ** 31 - 1
+_DEFAULT_MAX_STORAGE_BINDING_BYTES = 2 ** 31 - 1
+_DEFAULT_DEVICE_LIMITS = {
+    "max_buffer_bytes": _DEFAULT_MAX_BUFFER_BYTES,
+    "max_storage_binding_bytes": _DEFAULT_MAX_STORAGE_BINDING_BYTES,
+}
+# What each fallback value IS (meaning, not just source). Used in provenance
+# so a reader cannot mistake a default for a measured device limit.
+_FALLBACK_MEANING = {
+    "max_buffer_bytes": "conservative creatable-buffer cap 2147483647",
+    "max_storage_binding_bytes": "conservative binding cap 2147483647",
+}
+
+# Populated by _device_limits() when the capability report is built.
+_DEVLIM = dict(_DEFAULT_DEVICE_LIMITS)
+_DEVPROV = {k: ("default (%s; not yet probed; not a device measurement)"
+                % _FALLBACK_MEANING[k]) for k in _DEFAULT_DEVICE_LIMITS}
+_BUDGET_BYTES = 256 * 1024 * 1024
+_BUDGET_PROV = "default (not yet probed)"
+
+
+def _limits_mapping(obj):
+    """wgpu-py exposes limits as a dict with kebab-case keys; attribute
+    access raises AttributeError and that proves nothing about the value."""
+    lim = getattr(obj, "limits", None)
+    if lim is None:
+        return {}
+    if isinstance(lim, dict):
+        return lim
+    try:
+        return dict(lim)
+    except Exception:
+        return {}
+
+
+def _internal_budget_bytes():
+    """NumFast's own per-operation memory budget.
+
+    This is NOT a device limit and is deliberately kept separate from the two
+    device limits. It is restated locally on purpose: the Builder forbids an
+    Extension from importing another Extension (no `from ..`), and importing
+    the CPU driver's constant here would both break that rule and couple two
+    frozen components. The value is therefore a local copy, and the provenance
+    SAYS SO -- it must never be presented as a device-measured number.
+
+    The effective budget for a call still arrives through the explicit
+    `max_buffer_bytes` argument; this is reporting only.
+    """
+    return 256 * 1024 * 1024, (
+        "code:local-copy(Drivers/CPU/_lib/groupindex.py:MEM_BUDGET_BYTES)")
+
+
+def _device_limits():
+    """Query the real device. Returns (values, provenance).
+
+    Never raises: a capability report must not fail because a device could
+    not be created or a limit could not be read.
+    """
+    vals = dict(_DEFAULT_DEVICE_LIMITS)
+    prov = {}
+    try:
+        import wgpu
+        a = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+        d = a.request_device_sync()
+    except Exception:
+        d = None
+    merged = {}
+    for src in (d, _CTX.dev if _CTX is not None else None):
+        merged.update(_limits_mapping(src))
+    for name, key in _DEVICE_LIMIT_KEYS.items():
+        raw = merged.get(key)
+        meaning = _FALLBACK_MEANING[name]
+        if raw is None:
+            prov[name] = ("default (%s; device limit unavailable; "
+                          "not a device measurement)" % meaning)
+            continue
+        try:
+            n = int(raw)
+        except Exception:
+            prov[name] = ("default (%s; device limit not an int; "
+                          "not a device measurement)" % meaning)
+            continue
+        if n <= 0:
+            prov[name] = ("default (%s; device limit non-positive; "
+                          "not a device measurement)" % meaning)
+            continue
+        vals[name] = n
+        prov[name] = "device:limits[%s]" % key
+    return vals, prov
+
+
 def gpu_capability_impl():
+    global _DEVLIM, _DEVPROV, _BUDGET_BYTES, _BUDGET_PROV
+    _DEVLIM, _DEVPROV = _device_limits()
+    _BUDGET_BYTES, _BUDGET_PROV = _internal_budget_bytes()
     return {
         "ops": ["series", "pack_keys", "compare", "mask", "filter",
                 "gather", "reduce", "groupby", "groupby_multi", "sort",
                 "slice", "shift", "map", "cumsum", "rng_fill_i32"],
         "max_dispatch": {"x": 65535, "y": 65535, "z": 65535},
-        "max_buffer_bytes": 2 ** 31 - 1,
+        **_DEVLIM,
+        "max_buffer_bytes": _DEVLIM["max_buffer_bytes"],
+        "max_storage_binding_bytes": _DEVLIM["max_storage_binding_bytes"],
+        "internal_budget_bytes": _BUDGET_BYTES,
+        "limit_provenance": dict(_DEVPROV,
+                                internal_budget_bytes=_BUDGET_PROV),
         "chunkable_hints": {"series": True, "pack_keys": True,
                             "compare": True, "mask": True, "filter": True,
                             "gather": True, "reduce": True,

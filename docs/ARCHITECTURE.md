@@ -37,6 +37,47 @@ Table ── .query() ──► Chain          a list of jobs: {op, inputs, para
 One chain is one planner call is one graph. There is no second IR, no per-query
 scheduler, and no path that bypasses the planner.
 
+### Tracing a public call to the real kernel
+
+```
+nf.from_pandas(df).query().group("k", {"v": ("mean","sum")}).compile()
+   │
+   ▼  src/Semantic/TableExpr/_lib/chain.py        public surface, emits IR nodes
+   │     group() -> _single_key() -> plan.node("groupby_multi", ...)
+   ▼  src/Semantic/TableExpr/_lib/plan.py         the ONLY file that knows kernel.alias
+   │     NODE_ALIAS["groupby_multi"] = "ir_groupby_multi"          plan.py:35
+   │     GROUPBY_OPS = ("sum","count","mean","min","max")           plan.py:79
+   ▼  src/Semantic/IR/_lib/nodes.py::ir_groupby_multi
+   │     requires set(ops) == set(values)   -- NODE names, not column names
+   ▼  kernel.alias["ir_groupby_multi"] -> ExecutionGraph -> cpu_execute
+   ▼  src/Drivers/CPU/_lib/{cpu,groupindex,native_cpu}.py -> numfast_native.dll
+```
+
+Two facts about that chain are worth knowing before you instrument it.
+
+**`ops` is keyed by DAG node name, not by public column name**, and two facade
+columns can land on one node because `derive` re-binds an expression through the
+memo. So ops are *merged* onto the shared node rather than dropped — one state
+per node, and each column reads its own op back out by node name.
+
+**The live engine modules are not in `sys.modules`.** The Builder loader purges
+every `_lib*` key before and after `exec()`
+(`src/numfast/_builder/_loader.py:110` and `:133`) and removes the extension
+directory from `sys.path` (`:127`), so `import _lib.chain` fails and a spy
+attached through `sys.modules` watches a dead copy. Reach them through an alias
+you can see:
+
+```python
+G = nf.get_kernel().alias["cpu_capability"].__globals__
+gi = G["_generic_group_index"]     # __module__ == "_lib.groupindex"
+```
+
+The same loader behaviour is why an `import` inside a function body cannot work
+here: it raises `ModuleNotFoundError` at call time, and a call-site
+`except Exception: pass` swallows it — which is how a shipped native kernel can
+be present in the DLL, 86 exported symbols and all, and never be called. Bind
+at module scope, where the extension directory *is* on `sys.path`.
+
 ---
 
 ## The IR
@@ -161,13 +202,40 @@ the kernel-level path, but the consumer facade does not surface a backend
 decision.** `Chain.explain()` prints `backend=n/a`, and `Chain.compile()` runs the
 CPU path. If you need the GPU, call the kernel API directly.
 
+The group-by gate in the Planner is `plan_groupby_impl`, and it is worth reading
+once because of how it fails: `budget_bytes is None` means "observables
+incomplete", and the function then returns `unique` **on its first line**
+(`planner.py:227`). A caller that forgets to pass a budget does not get a
+fallback — it gets the last-resort strategy, with a reason string that reads
+like a deliberate decision. `dense_by_code` and `hash` were both written,
+correct, and unreachable while the budget was `None` everywhere.
+
+The gate rejects dense when `R > min(64_000_000, 4*N)` (`planner.py:190`,
+`:232`). Within the dense lane the state arrays are sized `m = kmax + 1`
+(`planner.py:239`), so a key with a large maximum and few distinct values
+selects the by-code lane and then pays for its maximum. That is a strategy
+choice at the gate, not a hot loop, and it is the whole of the residual
+`max(key)` sensitivity.
+
+A third group-by lane, `hash_dynamic_index`, **does not exist as a distinct
+strategy**: it delegates to `unique_fallback_index` and therefore never returns
+`strategy == "hash"`. A real implementation was written and reverted — bit-exact,
+but 4–6x slower than `np.unique` at high cardinality (632 000 distinct: 803 ms
+vs 130 ms). Do not recommend it.
+
 ## The CPU driver
 
 `src/Drivers/CPU/` is the reference executor, NumPy-backed, and it is **FROZEN**
 — as are the Runtime, the Planner, the GPU/CPU Driver ABIs and the
-Executor/Kernel ABIs. Several documented limitations are consequences of that
-freeze rather than of missing work; [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md)
-says which.
+Executor/Kernel ABIs. FROZEN is an architectural agreement, not technical
+enforcement: it records that these components do not change without an explicit,
+separately justified decision — it does not make change impossible. Agreed
+changes are permitted within their declared boundaries (the decision names the
+exact files, lines and behaviour, as ADRs do); widening that scope requires a
+separate justification, and the ADRs record each decision and its limits. The
+FROZEN label alone is not grounds to stop agreed work. Several documented
+limitations are consequences of that agreement rather than of missing work;
+[KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) says which.
 
 ## The native Rust kernel layer
 

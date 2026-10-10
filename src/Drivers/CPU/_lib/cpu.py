@@ -1383,6 +1383,125 @@ def _valid_mask(bufs, *names):
     return m
 
 
+def _measure_masks(bufs, cols, keep):
+    """Per-measure-column validity, over the KEY-compacted row set.
+
+    The group set is decided by the key alone (see the caller): a measure
+    column says what is MEASURED, not who is in a group. Each column keeps
+    the key-compacted rows it can actually measure, and the lanes below read
+    one of these per column instead of one shared row set for all of them.
+    Sharing one row set is what made a multi-measure group with NULLs
+    silently wrong: every column got its columns' INTERSECTION, and therefore
+    the same count and mutually-losing sums.
+
+    None = no NULLs, the column rides the shared lanes and costs nothing.
+    A bool array = this column sees these rows and only these. With no NULLs
+    anywhere the whole list is None and every fused lane runs verbatim, with
+    zero added work -- which is the case the H2O lane is in.
+    """
+    out = []
+    for c in cols:
+        v = bufs.get(c + "#validity")
+        if v is None:
+            out.append(None)
+            continue
+        sub = np.asarray(v, dtype=bool)
+        if keep is not None:
+            sub = sub[keep]
+        out.append(None if sub.all() else sub)
+    return out
+
+
+def _measure_fill(v, valid, which):
+    """`v` with the rows this measure cannot see replaced by the IDENTITY of
+    `which`: 0 for a sum, the dtype's top for a min, its floor for a max.
+
+    Filling rather than subsetting is what keeps ONE grouping index serving
+    every column: no second traversal, no re-indexing, same ukeys, same group
+    order, and a group with no valid row for this measure reduces to the
+    identity -- which is exactly what an empty reduction is.
+    """
+    out = np.array(np.asarray(v), copy=True)
+    bad = ~np.asarray(valid, dtype=bool)
+    if out.dtype.kind in "iu":          # same convention as _group_minmax
+        info = np.iinfo(out.dtype)
+        top, bot = info.max, info.min
+    else:
+        top, bot = np.inf, -np.inf
+    out[bad] = 0 if which == "sum" else (top if which == "min" else bot)
+    return out
+
+
+def _empty_as_nan(lane, counts, any_empty):
+    """A group with no valid row for this measure has no min/max either.
+
+    The identity fill leaves +inf (or the dtype's top, on an int lane, which
+    is worse: a real value that is indistinguishable from data). An empty
+    reduction is NaN, exactly as an empty mean is. Only a column that
+    actually has such a group is touched, so the common lane is returned
+    unchanged and keeps its dtype.
+    """
+    if not any_empty:
+        return lane
+    out = np.array(np.asarray(lane), dtype=np.float64, copy=True)
+    out[np.asarray(counts) == 0] = np.nan
+    return np.ascontiguousarray(out)
+
+
+def _measure_counts(gi, valid):
+    """Valid-row count per group, over the SHARED grouping index.
+
+    The count lane is the one that cannot be expressed by filling: 0 is not
+    the identity of "how many", so it needs the group's own rows. All three
+    index shapes are covered here, which is why the callers below build a
+    real index (_group_index) instead of a native lane's summary.
+    """
+    ng = int(gi["ukeys"].size)
+    if ng == 0:
+        return np.zeros(0, dtype=np.int64)
+    vi = np.asarray(valid)
+    inv = gi.get("inverse")
+    if inv is not None:
+        return np.bincount(np.asarray(inv)[vi],
+                           minlength=ng).astype(np.int64)
+    k64 = gi.get("k64")
+    if k64 is not None:
+        pos = np.asarray(gi["ukeys"], dtype=np.int64)
+        return np.bincount(np.asarray(k64)[vi],
+                           minlength=int(gi["m"]))[pos].astype(np.int64)
+    starts = gi["starts"]
+    if starts is None:
+        raise ValueError(
+            "grouping index carries no reusable row map "
+            f"(strategy={gi.get('strategy')!r}); a multi-measure aggregate "
+            "with NULLs needs per-group row positions")
+    ends = np.empty(starts.size, dtype=np.int64)
+    ends[:-1] = starts[1:]
+    ends[-1] = int(gi["n"])
+    return np.add.reduceat(vi.astype(np.int64), starts).astype(np.int64)
+
+
+def _gi_sums(v, gi):
+    """Per-group sums over whichever grouping index the Planner chose.
+
+    dense_by_code holds no inverse and no sorted runs -- it aggregates
+    code-direct, through _fused_soa_by_code. The other two shapes are
+    _fused_sums_only's contract, verbatim. Anything else is refused rather
+    than fed to a lane that would read a shape it does not understand.
+    """
+    if gi.get("k64") is not None:
+        (_u, _c, (s,)) = _fused_soa_by_code(gi["k64"], [np.asarray(v)],
+                                           gi["m"], gi["ukeys"],
+                                           gi["counts_m"])
+        return s
+    if gi.get("inverse") is None and gi.get("starts") is None:
+        raise ValueError(
+            "grouping index carries no reusable row map "
+            f"(strategy={gi.get('strategy')!r}); a multi-measure aggregate "
+            "with NULLs needs per-group row positions")
+    return _fused_sums_only(np.asarray(v), gi)
+
+
 def _packed_width(name, canonical_dtype):
     """Packed bit-width for bool/enum dtypes; None for numeric (verbatim path)."""
     try:
@@ -3467,7 +3586,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                         fix="use sum/count/mean on tuple keys (min/max stay single-col)",
                     )
                 t0 = time.perf_counter()
-                m = _valid_mask(bufs, *p["inputs"])
+                m = _valid_mask(bufs, *p["inputs"]) if not multi else \
+                    _valid_mask(bufs, key_name)
                 keep = None if m is None else np.nonzero(np.asarray(m, dtype=bool))[0]
                 ccols = [(np.asarray(c) if keep is None else np.asarray(c)[keep])
                          for c in _tcols]
@@ -3476,8 +3596,17 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 ukeys, inv, counts = _composite_tuple_index(ccols)
                 gi_ms = (time.perf_counter() - t0) * 1000
                 t_a = time.perf_counter()
-                sums_d = {}
-                for c, vk in zip(cols, vks):
+                _pv = _measure_masks(bufs, cols, keep)
+                sums_d, counts_d = {}, {}
+                for c, vk, sub in zip(cols, vks, _pv):
+                    if sub is not None:
+                        # Own valid rows: this column's values, this column's
+                        # count. `inv` is the shared inverse, so the group set
+                        # and the group order stay the composite index's.
+                        vk = _measure_fill(vk, sub, "sum")
+                        counts_d[c] = np.bincount(
+                            np.asarray(inv)[sub],
+                            minlength=len(ukeys)).astype(np.int64)
                     s = _tuple_sums(vk, inv, len(ukeys))
                     if np.issubdtype(np.asarray(vk).dtype, np.integer):
                         s = np.ascontiguousarray(s).astype(np.int64, copy=False)
@@ -3487,7 +3616,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 # same result contract as the packed lane below. Mean stays
                 # derived sum/count, and it is now derived where it is asked
                 # for (ColumnCarry.means, cached) instead of eagerly here.
-                _carry = _ColumnCarry(ukeys, counts, sums_d)
+                _carry = _ColumnCarry(ukeys, counts, sums_d,
+                                      counts_d=counts_d or None)
                 if not multi:
                     _c0 = cols[0]
                     _carry_result(p["out"], bufs, _carry, params,
@@ -3503,10 +3633,23 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     "reason": "tuple path: validity AND + lex-sort unique + int64 sums/count",
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
-            m = _valid_mask(bufs, *p["inputs"])
+            # GROUP SET = the key's validity (3VL: a row with a NULL key is
+            # in no group). A measure column says what is MEASURED, not who
+            # is in a group, so it is deliberately NOT in this filter -- that
+            # AND is what made a multi-measure group share ONE row set, and
+            # therefore one count and mutually-losing sums. One measure keeps
+            # the old AND verbatim: there the two rules coincide, and §7 of
+            # KNOWN_LIMITATIONS (a group whose only rows are NULL vanishes)
+            # is pinned behaviour that must not move.
+            m = (_valid_mask(bufs, *p["inputs"]) if not multi
+                 else _valid_mask(bufs, key_name))
             keep = None if m is None else np.nonzero(m)[0]
             kk = k if keep is None else k[keep]
             vks = [(vv if keep is None else vv[keep]) for vv in vs]
+            # Per-measure validity, over the rows above. All-None when nothing
+            # is NULL, which is every fused lane's normal input.
+            _pv = _measure_masks(bufs, cols, keep)
+            _partial = any(sub is not None for sub in _pv)
             _need_mm = any("min" in ops_map[c] or "max" in ops_map[c]
                            for c in cols)
             if _need_mm:
@@ -3519,14 +3662,33 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 ukeys, ng = gi["ukeys"], gi["ukeys"].size
                 counts = _group_counts(gi)
                 t_a = time.perf_counter()
-                sums_d, mins_d, maxs_d = {}, {}, {}
-                for c, vk in zip(cols, vks):
+                sums_d, mins_d, maxs_d, counts_d = {}, {}, {}, {}
+                for c, vk, sub in zip(cols, vks, _pv):
                     ops = ops_map[c]
                     va = np.asarray(vk)
                     _lexc = bufs.get(c + "#dictionary")
                     if _lexc is None and isinstance(params.get("dictionaries"),
                                                    dict):
                         _lexc = params["dictionaries"].get(c)
+                    if sub is not None:
+                        # Own valid rows only, by identity fill: the shared
+                        # index serves this column too, so no group moves.
+                        _n = counts_d[c] = _measure_counts(gi, sub)
+                        _empty = bool((_n == 0).any())
+                        if "min" in ops:
+                            mins_d[c] = _empty_as_nan(
+                                _group_minmax(_measure_fill(va, sub, "min"),
+                                              gi, "min", dictionary=_lexc),
+                                _n, _empty)
+                        if "max" in ops:
+                            maxs_d[c] = _empty_as_nan(
+                                _group_minmax(_measure_fill(va, sub, "max"),
+                                              gi, "max", dictionary=_lexc),
+                                _n, _empty)
+                        if "sum" in ops or "mean" in ops:
+                            sums_d[c] = _gi_sums(
+                                _measure_fill(va, sub, "sum"), gi)
+                        continue
                     if "min" in ops:
                         mins_d[c] = _group_minmax(va, gi, "min",
                                                   dictionary=_lexc)
@@ -3543,7 +3705,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                             sums_d[c] = _fused_sums_only(va, gi)
                 agg_ms = (time.perf_counter() - t_a) * 1000
                 _carry = _ColumnCarry(ukeys, counts, sums_d,
-                                      mins_d or None, maxs_d or None)
+                                      mins_d or None, maxs_d or None,
+                                      counts_d or None)
                 if not multi:
                     c = cols[0]
                     _carry_result(p["out"], bufs, _carry, params,
@@ -3563,7 +3726,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             # Chain: native multi-aggregate -> ColumnCarry per col ->
             # explicit dict only. Fallback below runs verbatim.
             _hit = None
-            if plan_groupby is not None and _native_available():
+            counts_d = {}
+            if not _partial and plan_groupby is not None and _native_available():
                 _t = _mt_threads()
                 _karr = np.asarray(kk)
                 _varrs = [np.asarray(vk) for vk in vks]
@@ -3613,62 +3777,85 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             else:
                 # E-track: routed single-pass (one probe set + one Planner gate).
                 # None -> proven group_index + separate-aggregate chain verbatim.
-                _kind, _pay, gi_ms, agg_ms = _routed_aggregate(
-                    np.asarray(kk), [np.asarray(vk) for vk in vks],
-                    plan_groupby, naggs=len(cols))
-                if _kind == "dense":
-                    gi, gi_dec, counts, sums_list = _pay
-                    ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                    sums_d = {}
-                    for c, sums in zip(cols, sums_list):
-                        sums_d[c] = sums
-                elif _kind == "sorted":
-                    # 'sorted': single-column run kernel contract
-                    # (sorted_fused_aggregate is 1-col only); multi-col
-                    # sorted input downgrades to the proven chain below.
-                    # 'hash' was removed from this dispatch: routed_aggregate
-                    # never returns it (see DEAD-LANE-RETIRED in groupindex.py).
-                    if _kind == "sorted" and len(cols) != 1:
-                        gi, gi_dec, gi_ms = _group_index(
-                            np.asarray(kk), plan_groupby, naggs=len(cols))
+                if _partial:
+                    # Multi-measure + NULLs: the proven index, because the
+                    # fused lanes below carry ONE count for the whole carry
+                    # and cannot express per-measure validity. Fill, don't
+                    # subset -- one index, one group order, identity values.
+                    _gi, _gi_dec, _gi_ms = _group_index(
+                        np.asarray(kk), plan_groupby, naggs=len(cols))
+                    ukeys, ng = _gi["ukeys"], _gi["ukeys"].size
+                    _t_agg = time.perf_counter()
+                    counts = _group_counts(_gi)
+                    sums_d, counts_d = {}, {}
+                    for c, vk, sub in zip(cols, vks, _pv):
+                        if sub is None:
+                            sums_d[c] = _gi_sums(vk, _gi)
+                            continue
+                        counts_d[c] = _measure_counts(_gi, sub)
+                        sums_d[c] = _gi_sums(_measure_fill(vk, sub, "sum"), _gi)
+                    agg_ms = (time.perf_counter() - _t_agg) * 1000
+                    gi, gi_dec, gi_ms = _gi, _gi_dec, _gi_ms
+                    _pick = "per-measure-validity"
+                else:
+                    _kind, _pay, gi_ms, agg_ms = _routed_aggregate(
+                        np.asarray(kk), [np.asarray(vk) for vk in vks],
+                        plan_groupby, naggs=len(cols))
+                    if _kind == "dense":
+                        gi, gi_dec, counts, sums_list = _pay
+                        ukeys, ng = gi["ukeys"], gi["ukeys"].size
+                        sums_d = {}
+                        for c, sums in zip(cols, sums_list):
+                            sums_d[c] = sums
+                    elif _kind == "sorted":
+                        # 'sorted': single-column run kernel contract
+                        # (sorted_fused_aggregate is 1-col only); multi-col
+                        # sorted input downgrades to the proven chain below.
+                        # 'hash' was removed from this dispatch: routed_aggregate
+                        # never returns it (see DEAD-LANE-RETIRED in groupindex.py).
+                        if _kind == "sorted" and len(cols) != 1:
+                            gi, gi_dec, gi_ms = _group_index(
+                                np.asarray(kk), plan_groupby, naggs=len(cols))
+                            ukeys, ng = gi["ukeys"], gi["ukeys"].size
+                            sums_d = {}
+                            t_agg = time.perf_counter()
+                            _vks_arr = [np.asarray(vk) for vk in vks]
+                            _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
+                            sums_d[cols[0]] = _s0
+                            for c, vk in zip(cols[1:], _vks_arr[1:]):
+                                sums_d[c] = _fused_sums_only(vk, gi)
+                            agg_ms = (time.perf_counter() - t_agg) * 1000
+                        else:
+                            gi, counts, sums = _pay
+                            gi_dec = {"strategy": "sorted",
+                                      "reason": "sorted input: single-pass run accumulate"}
+                            ukeys, ng = gi["ukeys"], gi["ukeys"].size
+                            sums_d = {cols[0]: sums}
+                            # agg_ms already times the fused kernel in _pay.
+                    else:
+                        gi, gi_dec, gi_ms = _group_index(np.asarray(kk), plan_groupby,
+                                                          naggs=len(cols))
                         ukeys, ng = gi["ukeys"], gi["ukeys"].size
                         sums_d = {}
                         t_agg = time.perf_counter()
-                        _vks_arr = [np.asarray(vk) for vk in vks]
-                        _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
-                        sums_d[cols[0]] = _s0
-                        for c, vk in zip(cols[1:], _vks_arr[1:]):
-                            sums_d[c] = _fused_sums_only(vk, gi)
+                        if gi["strategy"] == "dense_by_code":
+                            _uk, counts, sums_list = _fused_soa_by_code(
+                                gi["k64"], [np.asarray(vk) for vk in vks],
+                                gi["m"], ukeys, gi["counts_m"])  # one traversal, shared counts (SoA)
+                            for c, sums in zip(cols, sums_list):
+                                sums_d[c] = sums
+                        else:
+                            _vks_arr = [np.asarray(vk) for vk in vks]
+                            _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
+                            sums_d[cols[0]] = _s0
+                            for c, vk in zip(cols[1:], _vks_arr[1:]):
+                                sums_d[c] = _fused_sums_only(vk, gi)
                         agg_ms = (time.perf_counter() - t_agg) * 1000
-                    else:
-                        gi, counts, sums = _pay
-                        gi_dec = {"strategy": "sorted",
-                                  "reason": "sorted input: single-pass run accumulate"}
-                        ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                        sums_d = {cols[0]: sums}
-                        # agg_ms already times the fused kernel in _pay.
-                else:
-                    gi, gi_dec, gi_ms = _group_index(np.asarray(kk), plan_groupby,
-                                                      naggs=len(cols))
-                    ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                    sums_d = {}
-                    t_agg = time.perf_counter()
-                    if gi["strategy"] == "dense_by_code":
-                        _uk, counts, sums_list = _fused_soa_by_code(
-                            gi["k64"], [np.asarray(vk) for vk in vks],
-                            gi["m"], ukeys, gi["counts_m"])  # one traversal, shared counts (SoA)
-                        for c, sums in zip(cols, sums_list):
-                            sums_d[c] = sums
-                    else:
-                        _vks_arr = [np.asarray(vk) for vk in vks]
-                        _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
-                        sums_d[cols[0]] = _s0
-                        for c, vk in zip(cols[1:], _vks_arr[1:]):
-                            sums_d[c] = _fused_sums_only(vk, gi)
-                    agg_ms = (time.perf_counter() - t_agg) * 1000
-                carry_ms, merge_ms, _tn, _pick = 0.0, 0.0, 1, "fallback"
+                    _pick = "fallback"
+                carry_ms, merge_ms, _tn = 0.0, 0.0, 1
                 _nmeta = None
-            _carry = _ColumnCarry(ukeys, counts, sums_d)
+            _carry = _ColumnCarry(ukeys, counts, sums_d,
+                                  counts_d=counts_d or None)
             if not multi:
                 c = cols[0]
                 _carry_result(p["out"], bufs, _carry, params,

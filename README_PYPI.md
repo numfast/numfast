@@ -62,7 +62,7 @@ declare.
 ## Read this before you rely on it
 
 **The API is 44 names.** It is small on purpose, and it is **new in 0.2.1**.
-`window`, `or_`, `join`, `replace` and `fill_null` are **not** in it. Each absence
+`window`, `or_`, `replace` and `fill_null` are **not** in it (`join` is: `nf.join`). Each absence
 has a stated reason; `Expr.or_` exists and raises rather than returning an empty
 frame.
 

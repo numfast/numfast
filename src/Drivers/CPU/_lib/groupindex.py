@@ -559,12 +559,15 @@ def group_index(keys, plan_fn=None, budget_bytes=None,
                                     max_load=hash_max_load, growth=hash_growth)
             if gi["strategy"] == "hash":
                 return gi, dec
+            prev = dec.get("reason", "")
             dec = {"strategy": "unique",
-                   "reason": "hash table overflowed 2^30 slots; unique fallback"}
+                   "reason": f"{prev}; hash lane delegated to unique "
+                             f"(no hash-table overflow observed on this path)"}
         except Exception as e:  # noqa: BLE001 -- fallback must never raise
             gi = None
+            prev = dec.get("reason", "") if isinstance(dec, dict) else ""
             dec = {"strategy": "unique",
-                   "reason": f"hash failed ({e!r}); unique fallback"}
+                   "reason": f"{prev}; hash failed ({e!r}); unique fallback"}
     if gi is None:
         gi = unique_fallback_index(keys)
     gi["strategy"] = "unique"

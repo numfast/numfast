@@ -3,10 +3,12 @@
 """ColumnCarry: primary internal groupby result (spec DELTA result-path).
 
 ukeys (int64 sorted) + counts (int64) + sums per column (int64/float64).
-Mean is always derived sum/count (vectorized, cached) — never a second
-pass, never a per-key Python stage. Python dict is explicit compatibility
-materialization only (to_dict_*), never built on the hot path unless the
-caller asks for result='dict'.
+`counts` is the group-set size and is shared; when measure columns carry
+NULLs each one counts its OWN valid rows, so those counts are kept per column
+and read back through counts_of(col). Mean is always derived sum/count
+(vectorized, cached) — never a second pass, never a per-key Python stage.
+Python dict is explicit compatibility materialization only (to_dict_*),
+never built on the hot path unless the caller asks for result='dict'.
 
 STANDALONE module: numpy stdlib only, no Builder/Extension imports
 (NO INTERNAL IMPORTS rule). Materializers are the proven _dict_* shapes
@@ -21,11 +23,14 @@ from concurrent.futures import ThreadPoolExecutor
 class ColumnCarry:
     """Columnar groupby result: ukeys/counts/sums, mean derived."""
 
-    __slots__ = ("_keys", "_ukeys", "counts", "sums", "_means", "mins", "maxs")
+    __slots__ = ("_keys", "_ukeys", "counts", "_counts_d", "sums", "_means",
+                 "mins", "maxs")
 
-    def __init__(self, ukeys, counts, sums, mins=None, maxs=None):
+    def __init__(self, ukeys, counts, sums, mins=None, maxs=None, counts_d=None):
         self._keys, self._ukeys = _key_store(ukeys)
         self.counts = np.ascontiguousarray(np.asarray(counts, dtype=np.int64))
+        self._counts_d = ({c: np.ascontiguousarray(np.asarray(n, dtype=np.int64))
+                           for c, n in (counts_d or {}).items()})
         self.sums = {c: np.ascontiguousarray(np.asarray(s)) for c, s in sums.items()}
         self._means = {}
         self.mins = ({c: np.ascontiguousarray(np.asarray(s))
@@ -52,61 +57,84 @@ class ColumnCarry:
     def ngroups(self):
         return int(self.ukeys.shape[0])
 
+    def counts_of(self, col):
+        """The count lane of ONE measure column, in that column's own terms.
+
+        `counts` is the group-set size: the number of rows that survived the
+        validity AND over every input, and it is therefore ONE array for the
+        whole carry. That is the right answer for a single measure column, and
+        for no others: a multi-measure group where one column has NULLs counts
+        each column over its OWN valid rows, and those counts differ per
+        column. Columns without a per-column lane fall back to the shared
+        array -- same object, so nothing is recomputed and a no-NULL carry
+        behaves exactly as before.
+        """
+        n = self._counts_d.get(col)
+        return self.counts if n is None else n
+
     def means(self, col):
-        """Derived mean sums/counts (vectorized f64, cached per column)."""
+        """Derived mean sums/counts (vectorized f64, cached per column).
+
+        A group with no valid row for THIS column has count 0, and its mean
+        is NaN -- an empty mean, never a divide warning. Counts are >= 1 for
+        every group otherwise, so this never fires on a carry without
+        per-column counts.
+        """
         m = self._means.get(col)
         if m is None:
-            m = np.ascontiguousarray(
-                self.sums[col].astype(np.float64) / self.counts)
-            self._means[col] = m
+            n = self.counts_of(col)
+            s = self.sums[col].astype(np.float64)
+            m = np.full(s.shape, np.nan, dtype=np.float64)
+            np.divide(s, n, out=m, where=n > 0)
+            self._means[col] = m = np.ascontiguousarray(m)
         return m
 
     # ---- explicit compatibility materialization (dict shapes) ----
 
     def to_dict_flat(self, op, threads=1):
         """{key: scalar} for op in sum/count/mean/min/max (groupby legacy shape)."""
+        col = _flat_col(self)
         if op == "count":
-            return _dict_from_cols(self._keys, self.counts, None, None,
+            return _dict_from_cols(self._keys, self.counts_of(col), None, None,
                                    "count", threads)
         if op == "mean":
-            return _dict_from_cols(self._keys, self.counts, None,
-                                   self.means(_only_col(self.sums)),
+            return _dict_from_cols(self._keys, self.counts_of(col), None,
+                                   self.means(col),
                                    "mean", threads)
         if op == "min":
-            col = _only_col(self.mins)
-            return _dict_from_cols(self._keys, self.counts, self.mins[col],
+            return _dict_from_cols(self._keys, self.counts_of(col), self.mins[col],
                                    None, "sum", threads)
         if op == "max":
-            col = _only_col(self.maxs)
-            return _dict_from_cols(self._keys, self.counts, self.maxs[col],
+            return _dict_from_cols(self._keys, self.counts_of(col), self.maxs[col],
                                    None, "sum", threads)
-        col = _only_col(self.sums)
-        return _dict_from_cols(self._keys, self.counts, self.sums[col],
+        return _dict_from_cols(self._keys, self.counts_of(col), self.sums[col],
                                None, "sum", threads)
 
     def to_dict_single(self, col, ops, threads=1):
         """{key: {op: val}} (groupby_multi single-column legacy shape)."""
+        counts = self.counts_of(col)
         mins = self.mins.get(col) if "min" in ops else None
         maxs = self.maxs.get(col) if "max" in ops else None
         if mins is None and maxs is None:
-            return _dict_single_from(self._keys, self.counts,
+            return _dict_single_from(self._keys, counts,
                                      self.sums[col],
                                      self.means(col) if "mean" in ops else None,
                                      ops, threads)
-        return _dict_single_minmax(self._keys, self.counts,
+        return _dict_single_minmax(self._keys, counts,
                                    self.sums.get(col),
                                    self.means(col) if "mean" in ops else None,
                                    mins, maxs, ops, threads)
 
     def to_dict_multi(self, cols, ops_map, threads=1):
         """{key: {col: {op: val}}} (groupby_multi legacy shape)."""
+        counts_list = [self.counts_of(c) for c in cols]
         if not any("min" in ops_map[c] or "max" in ops_map[c] for c in cols):
             sums_list = [self.sums[c] for c in cols]
             means_list = [self.means(c) if "mean" in ops_map[c] else None
                           for c in cols]
-            return _dict_multi_from(self._keys, self.counts, cols, sums_list,
+            return _dict_multi_from(self._keys, counts_list, cols, sums_list,
                                     means_list, ops_map, threads)
-        return _dict_multi_minmax(self._keys, self.counts, cols, ops_map,
+        return _dict_multi_minmax(self._keys, counts_list, cols, ops_map,
                                   self.sums, self._means_lazy(cols, ops_map),
                                   self.mins, self.maxs, threads)
 
@@ -151,12 +179,21 @@ def _key_list(keys):
     return list(map(tuple, kl)) if kl and isinstance(kl[0], list) else kl
 
 
-def _only_col(sums):
-    if len(sums) != 1:
+def _flat_col(carry):
+    """The one measure column of a flat carry, whatever lane it came from.
+
+    The flat shapes have no column in the key, so they are only well defined
+    while exactly one column contributed a sum, a min or a max. A multi-
+    measure carry has no single answer -- that is the whole point of
+    counts_of -- so it is refused here rather than answered with whichever
+    array happens to be first.
+    """
+    cols = set(carry.sums) | set(carry.mins) | set(carry.maxs)
+    if len(cols) != 1:
         raise ValueError(
             "ColumnCarry.to_dict_flat needs single-column carry, "
-            f"got {sorted(sums)}")
-    return next(iter(sums))
+            f"got {sorted(cols)}")
+    return next(iter(cols))
 
 
 def _chunks(n, threads):
@@ -253,28 +290,38 @@ def _dict_single_from(ukeys, counts, sums, means, ops, threads):
     return res
 
 
-def _dict_multi_from(ukeys, counts, cols, sums_list, means_list, ops_map,
+def _count_lists(counts_list):
+    """tolist() each column's count lane, sharing one call when they are the
+    same array. The shared object is the no-NULL / single-measure case and
+    the overwhelmingly common one, so it keeps costing exactly one tolist."""
+    first = counts_list[0] if counts_list else None
+    shared = first.tolist() if first is not None and all(
+        c is first for c in counts_list) else None
+    return [shared if shared is not None else c.tolist() for c in counts_list]
+
+
+def _dict_multi_from(ukeys, counts_list, cols, sums_list, means_list, ops_map,
                      threads):
     """Multi-column {key: {col: {op: val}}}: columns tolist once, one pass."""
     kl = _key_list(ukeys)
     if threads == 1:
-        cl = counts.tolist()
+        cl = _count_lists(counts_list)
         col_data = []
-        for c, sums, means in zip(cols, sums_list, means_list):
+        for j, (c, sums, means) in enumerate(zip(cols, sums_list, means_list)):
             ops = ops_map[c]
             sl = sums.tolist() if "sum" in ops else None
             ml = list(means.tolist()) if means is not None else None
-            col_data.append((c, sl, ml, ops))
+            col_data.append((c, sl, ml, cl[j], ops))
         n = len(kl)
         res = {}
         for i in range(n):
             cell = {}
-            for c, sl, ml, ops in col_data:
+            for c, sl, ml, clj, ops in col_data:
                 sub = {}
                 if "sum" in ops:
                     sub["sum"] = sl[i]
                 if "count" in ops:
-                    sub["count"] = cl[i]
+                    sub["count"] = clj[i]
                 if "mean" in ops:
                     sub["mean"] = ml[i]
                 cell[c] = sub
@@ -284,23 +331,23 @@ def _dict_multi_from(ukeys, counts, cols, sums_list, means_list, ops_map,
 
     def _one(b):
         a, e = b
-        cl = counts[a:e].tolist()
+        cl = [c.tolist() for c in (x[a:e] for x in counts_list)]
         col_data = []
-        for c, sums, means in zip(cols, sums_list, means_list):
+        for j, (c, sums, means) in enumerate(zip(cols, sums_list, means_list)):
             ops = ops_map[c]
             sl = sums[a:e].tolist() if "sum" in ops else None
             ml = means[a:e].tolist() if means is not None else None
-            col_data.append((c, sl, ml, ops))
+            col_data.append((c, sl, ml, cl[j], ops))
         kk = kl[a:e]
         out = {}
         for i, k in enumerate(kk):
             cell = {}
-            for c, sl, ml, ops in col_data:
+            for c, sl, ml, clj, ops in col_data:
                 sub = {}
                 if "sum" in ops:
                     sub["sum"] = sl[i]
                 if "count" in ops:
-                    sub["count"] = cl[i]
+                    sub["count"] = clj[i]
                 if "mean" in ops:
                     sub["mean"] = ml[i]
                 cell[c] = sub
@@ -341,28 +388,28 @@ def _dict_single_minmax(ukeys, counts, sums, means, mins, maxs, ops,
     return res
 
 
-def _dict_multi_minmax(ukeys, counts, cols, ops_map, sums_d, means_list,
+def _dict_multi_minmax(ukeys, counts_list, cols, ops_map, sums_d, means_list,
                        mins_d, maxs_d, threads):
     """Multi-column {key: {col: {op: val}}} with min/max lanes."""
     kl = _key_list(ukeys)
-    cl = counts.tolist()
+    cl = _count_lists(counts_list)
     col_data = []
-    for c, means in zip(cols, means_list):
+    for j, (c, means) in enumerate(zip(cols, means_list)):
         ops = ops_map[c]
         sl = sums_d[c].tolist() if c in sums_d and "sum" in ops else None
         ml = list(means.tolist()) if means is not None else None
         nl = mins_d[c].tolist() if c in mins_d and "min" in ops else None
         xl = maxs_d[c].tolist() if c in maxs_d and "max" in ops else None
-        col_data.append((c, sl, ml, nl, xl, ops))
+        col_data.append((c, sl, ml, cl[j], nl, xl, ops))
     res = {}
     for i in range(len(kl)):
         cell = {}
-        for c, sl, ml, nl, xl, ops in col_data:
+        for c, sl, ml, clj, nl, xl, ops in col_data:
             sub = {}
             if "sum" in ops:
                 sub["sum"] = sl[i]
             if "count" in ops:
-                sub["count"] = cl[i]
+                sub["count"] = clj[i]
             if "mean" in ops:
                 sub["mean"] = ml[i]
             if "min" in ops:

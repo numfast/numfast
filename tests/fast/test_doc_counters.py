@@ -91,7 +91,7 @@ DOC_CLAIMS = (
 #: adding one is a deliberate act and not an accident this file would then flag.
 #: Each was confirmed by reading its line during the search.
 OTHER_COUNTS = (
-    ("README.md", r"Absent \| (\d+) names", "the four names deliberately left out"),
+    ("README.md", r"Absent \| (\d+) names", "the names deliberately left out (3 since nf.join landed)"),
     ("README_PYPI.md", r"a (\d+)-name expression vocabulary",
      "the expression vocabulary, a subset of the surface"),
 )
@@ -131,7 +131,8 @@ def test_the_non_surface_counts_are_still_what_the_docs_say():
     for rel, pattern, claim in OTHER_COUNTS:
         m = re.search(pattern, _text(rel))
         assert m, f"{rel} no longer states {claim}"
-        # 4 = names absent from v0 (README); 23 = the expression vocabulary.
-        assert int(m.group(1)) in (4, 23), (
+        # 3 = names absent from v0 (README; was 4 before nf.join landed in
+        # 0.2.2); 23 = the expression vocabulary.
+        assert int(m.group(1)) in (3, 23), (
             f"{rel} changed {claim} to {m.group(1)}. If that is a correction, "
             f"update this file with the new value and say why in the commit.")

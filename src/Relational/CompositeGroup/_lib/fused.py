@@ -253,7 +253,10 @@ def _field_vector(carry, plan, field):
     new naming rules to order by one.
     """
     if field in plan.get("group_ops", ()):
-        return np.asarray(carry.counts)
+        # group_ops are requested on the carrier column, so the count is the
+        # carrier's own -- not the carry-wide group-set size, which is a
+        # different array as soon as measure columns carry NULLs.
+        return np.asarray(carry.counts_of(plan["group_carrier"]))
     name, _, op = field.rpartition(".")
     if not name or name not in plan["values"] or op not in _VALUE_OPS:
         raise _err(f"unknown order_by field '{field}'.",

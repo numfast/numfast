@@ -27,7 +27,7 @@ Read this page to decide whether it is useful to you in thirty seconds:
   That is not a footnote, it is the main performance fact.
 * **What works today, and what does not** — the 33 operations, the guards, and
   the one primitive (`CASE`) whose absence costs a real query shape.
-* **What is absent** — `window`, `or_`, `join` and `replace` are not in the API.
+* **What is absent** — `window`, `or_` and `replace` are not in the API (`join` arrived as `nf.join`).
   The reasons are named too.
 * **What the GPU does** — 15 of 33 operations, measured on one RTX 2060 over
   Vulkan. The other 18 run on the CPU. No GPU speedup is claimed anywhere.
@@ -149,7 +149,7 @@ are CPU-only and say so rather than falling back silently.**
 | | Count | Detail |
 |---|---|---|
 | Implemented | **33** | Every one raises rather than guessing: a fused indicator plan carrying a parameter key no operation consumes, an array exponent, a CPU-only op requested on the GPU — each refuses and names the cause. |
-| Absent | 4 names | `window`, `or_`, `join`, `replace` — reasons above. |
+| Absent | 3 names | `window`, `or_`, `replace` — reasons above. |
 | One shape we cannot express | — | a **conditional / `CASE` primitive**. There is no way to say "value if predicate else value", so a conditional aggregate or a pivot has to be expressed as several queries. This is a real gap, not a preference. |
 
 The one design decision that shows up as a limitation: logical values are
@@ -185,7 +185,7 @@ pandas entry point, the two public types, and the three disclosure functions.
 |---|---|
 | `window` (rolling) | the lowering loses exactness silently on int64 above 2⁵³. An operation that can only be wrong quietly is not shipped as if it were right. The fix is in frozen code. |
 | `or_` | `ir_mask(..., 'or')` AND-s the two operands' validity, so the filter drops rows Kleene logic keeps. `Expr.or_` exists and **raises**. Use `and_`, or run the two filters. |
-| `join` | the join primitives exist in the engine and are reachable through the kernel-level API. There is no consumer-facing spelling. |
+| `join` | present as `nf.join` (one int32 key, inner/left; kernel-level names stay unstable). |
 | `replace` | no method on `app` or a chain. Use `derive` with `isin` / `str_eq`. |
 | `fill_null` | filling is not chunkable over the current layout; it would be a row-count trap. |
 
@@ -340,7 +340,7 @@ reproduction; a tag without a reproduction is not a claim. The short version:
 
 | | Limitation |
 |---|---|
-| Absent | `window` (rolling), `or_`, `join`, `replace`, `fill_null` — reasons above |
+| Absent | `window` (rolling), `or_`, `replace`, `fill_null` — reasons above |
 | Refused | `group` on a NULL key — a NULL group is *absent*, not wrong, and cannot be told apart from an answer |
 | Refused | arithmetic on a TEXT column — it computed on dictionary codes (ranks, not values); all six operators now refuse, and `str_len()` is the honest route |
 | Silent | `group` drops a key whose measure is entirely NULL. Documented, not fixed: fixing it means changing the grouping path. |

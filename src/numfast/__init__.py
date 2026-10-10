@@ -216,6 +216,13 @@ def lookup(build, probe, name=None):
     return _l(get_kernel(), build, probe, name)
 
 
+def join(left_keys, left_values, right_keys, right_values, how="inner",
+         threads=16, name=None):
+    from ._lib.join_api import join as _j
+    return _j(get_kernel(), left_keys, left_values, right_keys,
+              right_values, how=how, threads=threads, name=name)
+
+
 def app():
     """v0 consumer facade entry point (Extension Semantic/TableExpr).
 
@@ -281,6 +288,7 @@ __all__ = [
     "rolling_mean",
     "returns",
     "lookup",
+    "join",
 ]
 
 

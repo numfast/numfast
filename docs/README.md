@@ -7,10 +7,17 @@ the truth and the document is the bug.
 | Document | What it covers |
 |---|---|
 | [INSTALL.md](INSTALL.md) | how to install, all five channels: Python/PyPI, JavaScript/npm, Browser/WASM, Linux native, Windows native — what each gives you, and how to verify it |
-| [API.md](API.md) | the 44-name consumer surface, the package boundary, the kernel-level names, and every guard |
+| [API.md](API.md) | the 44-name consumer surface, the package boundary, the kernel-level names, every guard, and the `group` contract stated explicitly |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the IR, the Builder Extension model, the planner, the CPU driver, the native Rust kernels, the GPU split, the WASM path, and where the semantic contract lives |
 | [EXAMPLES.md](EXAMPLES.md) | runnable programs with their real output |
 | [`../showcase/README.md`](../showcase/README.md) | five executable notebooks: `Table`/`Series`, the GPU path, the WASM package, the comparative matrix, and a full task cross-checked against pandas |
+
+Agent-facing material — how to trace a public call to the real kernel, how to
+benchmark against an independent oracle, and what counts as evidence for a
+claim — lives outside the shipped wheel, in
+[`../../_specs/numfast/AGENT_GUARDRAILS.md`](../../_specs/numfast/AGENT_GUARDRAILS.md).
+It is reference material for work on NumFast, not documentation of the product,
+and putting it here would ship it to every user of the package.
 
 The repository root also carries [README.md](../README.md),
 [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md),

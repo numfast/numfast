@@ -94,7 +94,7 @@ Notes that matter:
 
 ### Absent, on purpose
 
-`window` (rolling), `or_`, `join`, `replace`, `fill_null`. Each is documented
+`window` (rolling), `or_`, `replace`, `fill_null`. Each is documented
 with its reason in [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) and summarised
 in the README. `or_` is the only one that exists as a method: it raises.
 
@@ -156,6 +156,40 @@ unless a measured calibration reports a strictly lower GPU host cost.
 
 ---
 
+### `join`
+
+```python
+r = nf.join(left_keys, left_values, right_keys, right_values, how="inner")
+r = nf.join(left_keys, left_values, right_keys, right_values, how="left")
+```
+
+One `int32` key; inner and left join with fixed semantics. All four
+inputs are NumFast `int32` Series (anything else is refused with a fix:
+`int64` keys included -- pack wide keys to `int32` first). The build
+(right) keys must be unique over valid rows -- dupes raise `ValueError:
+... not unique ...`; the probe (left) keys may repeat freely (one output
+row per probe row).
+
+`inner` drops unmatched probe rows and returns the survivors compacted in
+probe order; `left` keeps every probe row and adds a `valid` bool mask
+(miss means right payload 0 and valid False). Output keys are the probe
+keys. Invalid rows never match and never error: invalid build rows are
+excluded from the table, invalid probe rows are forced to miss even when
+the raw value coincides with a build key. Empty inputs are defined: an
+empty build gives inner 0 rows and left all-invalid rows; an empty probe
+gives 0-row outputs. No composite keys: join one key column (pack the
+grain yourself when it is multi-column; `np.isin` is point membership,
+never a substitute for a join).
+
+The result is `{"keys", "left", "right"}` (`int32` Series, plus `"valid"`
+for `how="left"`) with `"backend"` (the engine that ran) and `"ms"`
+(per-stage milliseconds). The engine is native when available and proven
+NumPy otherwise (`NUMFAST_NATIVE_DISABLE=1` forces NumPy; both give the
+same rows). Stable within 0.2.x; the `join_*` kernel aliases stay
+unstable Layer 3.
+
+---
+
 ## Layer 3 — kernel-level names (unstable)
 
 These are in `numfast.__all__`, are not part of the 44-name registry, and may
@@ -189,7 +223,7 @@ refusals you can rely on. Each is pinned by a named test.
 | Situation | Behaviour |
 |---|---|
 | `group` on a key column containing NULL | `ValueError`, names the column and the NULL count, and says to filter first. A NULL group is *absent*, not wrong. |
-| `group` with more than one measure column | `ValueError`, naming the offending keys. One measure column per call. |
+| `group` with more than one measure column | **In released 0.2.1** this raises `ValueError`, naming the offending keys. One measure column per call. **In this tree it works**, and the multi-measure lowering is unreleased — see the note below. |
 | arithmetic on a TEXT column, all six operators | `ValueError` **before any node is emitted**. The DAG holds a `dictionary_encode` code vector and codes are ranks, not values. |
 | ordering a TEXT column (`< <= > >=`) | `ValueError` at `filter`: it needs a collation the engine does not define. |
 | array exponent (`col ** col`) | `ValueError`: `pow` is scalar-exponent only. |
@@ -204,3 +238,54 @@ After a `group`, check that the output row count equals the number of distinct
 keys you expected; `count` alone will not tell you, because it reports the
 surviving rows, not the missing group. See
 [KNOWN_LIMITATIONS.md §8](../KNOWN_LIMITATIONS.md).
+
+### The group contract, stated so you do not have to guess it
+
+Everything below was executed against this tree.
+
+**The aggregates are exactly `sum`, `count`, `mean`, `min`, `max`, plus
+`nunique`.** `mean` is in the registry — check `plan.GROUPBY_OPS` before
+concluding an aggregate is missing. All of these spellings work:
+
+```python
+group("k", {"v": "mean"})             # -> ['k', 'v.mean']
+group("k", {"v": ("mean", "sum")})    # -> ['k', 'v.mean', 'v.sum']
+group("k", {"v": ["mean"]})           # -> ['k', 'v.mean']
+group("k", {"v": ("nunique", "sum")}) # -> ['k', 'v.nunique', 'v.sum']
+```
+
+`"avg"` and `"average"` are not spellings of anything and refuse loudly:
+
+```
+ValueError: group: unknown aggregate 'avg' for 'v'.
+Fix: use one of sum/count/mean/min/max/nunique.
+```
+
+`nunique` needs an integer column; over a float column it raises rather than
+guessing.
+
+**`group` takes exactly ONE key column.** `group("k", ...)` and `group(["k"], ...)`
+are the two accepted spellings. Two keys raise — a composite key has no
+TableExpr lowering, so **pack it yourself**:
+
+```python
+t.query()
+ .derive("ck", app.c("id1") * 1000003 + app.c("id2"))
+ .group("ck", {"v": ("sum", "count")})
+```
+
+Pick a multiplier larger than the maximum value of the right-hand key. The rule
+is *one key column*, not *one integer key*: a text key works too, and comes back
+as decoded strings rather than codes.
+
+**`from_pandas` is a module-level function.** `nf.from_pandas(frame)`. There is
+no `Table.from_pandas` — `nf.Table` has `column`, `names`, `ncols`, `query`,
+`schema`, `to_arrow`, `to_numpy`, `to_pandas`, and nothing else.
+
+**`jobs()` and `explain()` cannot be used to count traversals.** `group()`
+returns a *new* chain built from the materialised result, so the chain you get
+back reports `jobs() == []` and `explain()` prints `GRAPH nodes=0`. That is true
+before and after `compile()`, and it is true even though the group-by itself
+ran. To count how many times a group-by traversed, wrap
+`kernel.alias["ir_groupby_multi"]` and count calls — and see the agent
+reference for why `sys.modules` is the wrong place to look.

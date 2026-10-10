@@ -247,7 +247,131 @@ path) Fix: run this op with backend='cpu'.
 
 ---
 
-## 8. Comparing a result with pandas
+## 8. Grouping: what the contract actually is
+
+Everything below was executed against this tree. The aggregates are exactly
+`sum`, `count`, `mean`, `min`, `max`, plus `nunique` — and all of these
+spellings of the same request work:
+
+```python
+import numfast as nf, pandas as pd
+
+df = pd.DataFrame({"k": ["a", "b", "a"], "v": [1.0, 2.0, 3.0]})
+
+for aggs in ({"v": "mean"}, {"v": ("mean", "sum")}, {"v": ["mean"]}):
+    out = nf.from_pandas(df).query().group("k", aggs).compile()
+    print(list(nf.to_pandas(out).columns))
+
+# ['k', 'v.mean']
+# ['k', 'v.mean', 'v.sum']
+# ['k', 'v.mean']
+```
+
+```python
+print(nf.to_pandas(
+    nf.from_pandas(df).query().group("k", {"v": "mean"}).compile()
+).to_string(index=False))
+```
+
+```
+k  v.mean
+a     2.0
+b     2.0
+```
+
+`"avg"` is not a spelling of anything and refuses loudly:
+
+```
+ValueError: group: unknown aggregate 'avg' for 'v'.
+Fix: use one of sum/count/mean/min/max/nunique.
+```
+
+### `group` takes exactly one key
+
+`group("k", ...)` and `group(["k"], ...)` are the accepted spellings. Two keys
+raise, because a composite key has no TableExpr lowering — **pack it yourself**:
+
+```python
+composite = pd.DataFrame({"id1": [1, 1, 2, 2],
+                          "id2": [10, 20, 10, 20],
+                          "v":   [1.0, 2.0, 3.0, 4.0]})
+app = nf.app()
+
+print((nf.from_pandas(composite).query()
+       .derive("ck", app.c("id1") * 1000003 + app.c("id2"))
+       .group("ck", {"v": ("sum", "count")})
+       .compile().to_pandas().to_string(index=False)))
+```
+
+```
+     ck  v.sum  v.count
+1000013    1.0        1
+1000023    2.0        1
+2000016    3.0        1
+2000026    4.0        1
+```
+
+The multiplier must exceed the maximum value of the right-hand key, or two
+different pairs collide into one group. `1000003` is safe here because
+`id2 < 1000003`.
+
+### More than one measure column
+
+```python
+m = pd.DataFrame({"k": ["a", "b", "a"],
+                  "x": [1.0, 2.0, 3.0], "y": [10.0, 20.0, 30.0]})
+print(nf.to_pandas(
+    nf.from_pandas(m).query().group("k", {"x": ("sum", "count"), "y": "sum"}).compile()
+).to_string(index=False))
+```
+
+```
+k  x.sum  x.count  y.sum
+a    4.0        2   40.0
+b    2.0        1   20.0
+```
+
+**This raises `ValueError` on released 0.2.1** and works in this tree. The
+multi-measure lowering is unreleased; check which one you are describing before
+you put it in a claim.
+
+---
+
+## 9. Join is kernel-level, and unstable
+
+There is no `join` on `app` or on a `Chain` — see
+[KNOWN_LIMITATIONS.md §3](../KNOWN_LIMITATIONS.md). The engine has it, reachable
+only through `kernel.alias`, which is below the version promise:
+
+```python
+K = nf.get_kernel().alias
+import numpy as np
+
+x_keys = np.array([10, 20, 20, 40], dtype=np.int32)
+x_v1   = np.array([9,   1,  2,  3],  dtype=np.int32)
+
+b, build_ms = K["join_build"](np.array([10, 20, 30], dtype=np.int32),
+                              np.array([1,  2,  3],  dtype=np.int32))
+(ok, out_x_v1, out_payload), _ = K["join_inner"](x_keys, x_v1, b)
+
+print(out_x_v1, out_payload)   # [9 1 2] [1 2 2]
+```
+
+INNER drops the row whose key `40` had no match, and the surviving rows come
+back **compacted in probe order**, not input order — `out_x_v1` is the x-side
+payload, `out_payload` is the build-side payload. The join keys themselves are
+not returned; recover them with the same compaction (`x_keys[:3]` here).
+
+`join_build` returns a **2-tuple** `(build, ms)`; passing that tuple where a
+build belongs gives `AttributeError: 'tuple' object has no attribute 'u'`.
+`join_left` returns a fourth element, a validity mask. Build-side keys must be
+unique or it raises.
+
+Treat anything built on these three names as version-local.
+
+---
+
+## 10. Comparing a result with pandas
 
 ```python
 got  = result.to_pandas()

@@ -55,14 +55,51 @@ predicate alone. FROZEN; refused loudly instead.
 filters as two separate steps and re-check that the row count is what you
 expect.
 
-## 3. `join` is absent from the consumer surface — **PROVEN**
+## 3. `join` lives at the package boundary, not on a chain — **PROVEN**
 
-Neither `app` nor a chain exposes any `join*` method. **MEASURED** 2026-10-04:
-the join primitives exist in the engine (`src/Relational/Join`) and are
-reachable through the kernel, but there is no consumer-facing spelling.
+Neither `app` nor a chain exposes any `join*` method: there is no
+`Chain.join`, and none is planned for 0.2.x. **Since 0.2.2** the stable
+spelling is `nf.join(left_keys, left_values, right_keys, right_values,
+how="inner"|"left")` (package boundary, stable within 0.2.x; contract in
+`docs/API.md`, gate in `tests/fast/test_public_join_contract.py`): one
+`int32` key, build keys unique (dupes raise), probe order preserved,
+invalid rows never match (invalid build rows excluded, invalid probe rows
+forced to miss), empty inputs defined. Controlled refusals, never
+undefined behaviour: non-`int32` keys (incl. `int64`), composite keys and
+anything but `how="inner"|"left"` raise with a fix. Native when available,
+proven NumPy when disabled (`NUMFAST_NATIVE_DISABLE=1`); both give the
+same rows and the backend that ran is reported per call. An empty build or
+an empty probe short-circuits without an engine call (the native fused
+lane refuses an empty table, `rc=-3`): `backend` then reads
+`"none (empty input, no engine call)"`.
 
-**Consequence for you.** Do joins through the kernel-level API, or outside
-NumFast.
+**MEASURED** 2026-10-04: the join primitives exist in the engine
+(`src/Relational/Join`) and are reachable through the kernel; that
+kernel-level spelling below stays unstable Layer 3.
+
+**The kernel-level spelling that works, verified 2026-10-09.** It is Layer 3 —
+unstable, not in the v0 registry, and not covered by the version promise:
+
+```python
+K = nf.get_kernel().alias
+b, ms = K["join_build"](right_keys, right_payload)      # int32, keys must be unique
+(ok, out_x_v1, out_payload), ms = K["join_inner"](x_keys, x_v1, b)
+(ok, out_x_v1, out_payload, valid), ms = K["join_left"](x_keys, x_v1, b)
+```
+
+INNER drops unmatched x rows and returns the survivors compacted in probe
+order; the join keys are not returned, so recover them with the same
+compaction. `join_left` keeps every x row and adds the `valid` mask.
+
+Two things bite: `join_build` returns a **2-tuple** `(build, ms)`, so passing
+that tuple where a build is expected raises
+`AttributeError: 'tuple' object has no attribute 'u'`; and duplicate keys in
+the build side raise `ValueError: CpuJoin build keys not unique: dupes
+collapse`.
+
+**Consequence for you.** Do joins through `nf.join` (stable), or outside
+NumFast. Treat anything you build on the three kernel-level names as
+version-local.
 
 ## 4. `replace` is absent — **PROVEN**
 
@@ -161,28 +198,77 @@ the surviving row's own numbers are right; what is missing is the group.
 equals the number of distinct keys you expected. `count` alone will not tell
 you — compare the key set.
 
+**Scope: ONE measure column.** §8b records the multi-measure case, where this
+does **not** happen: with two or more measures the group set comes from the KEY
+alone, so a key whose measures are all NULL is still a group — each measure
+reports `count=0`, `sum=0`, `mean=NaN` there. The single-measure behaviour is
+the pinned one and is unchanged.
+
 **Not fixed here.** Same reason as §7: the fix is in the grouping path, outside
 the publication gate's write scope. Recorded, not fixed.
 
-## 8b. `group` with more than one measure column raises — **PROVEN**
+## 8b. Multi-measure `group` with NULLs — **FIXED (was silent corruption)**
 
-**MEASURED** 2026-10-04. `group('region', {'revenue': ('sum',), 'units': ('sum',)})`
-— two measures — raises:
+`group(key, {colA: ('sum','count'), colB: ('sum','count')})` on columns with
+NULLs returned **wrong sums and wrong counts, silently** — no exception, no
+warning, plausible numbers. Reproduced on released 0.2.1 through a hand-built
+IR node, so it was pre-existing and not a regression of the multi-measure
+lowering.
+
+**MEASURED** 2026-10-09, 20 000 rows, 7 groups, `a` 29.9% NULL, `b` 5.0%
+NULL. `a` and `b` came back with the *same* count array, and neither matched
+its own column:
 
 ```
-ValueError: groupby_multi multi-col ops must be {col: (ops)}
-for ['s_revenue_2', 's_units_3'], got {'revenue': ('sum',), 'units': ('sum',)}
+a.sum    got=[95713, 95662, 94364]  exp=[100323, 100203, 100226]
+a.count  got=[ 1924,  1904,  1893]  exp=[ 2027,  2002,  2001]
+b.sum    got=[93185, 94873, 95913]  exp=[133456, 137710, 138554]
+b.count  got=[ 1924,  1904,  1893]  exp=[ 2749,  2734,  2743]
 ```
 
-The error is loud and names the offending keys, which is the good case, but the
-capability the message promises ("pass e.g. {'v1': ('sum',), 'v3': ('mean',)}")
-does not work. Verified pre-existing at commit `f2af608`, i.e. not introduced by
-the `sort` guard removal.
+**Cause.** The CPU driver built ONE row set for the whole aggregate by ANDing
+the validity sidecar of every input — the measures and the key together
+(`_valid_mask`, `src/Drivers/CPU/_lib/cpu.py`) — and gave every measure column
+that one set. So each column measured only the rows valid in *all* columns: two
+different row sets collapsed into their intersection. `count` then read
+`ColumnCarry.counts`, a single per-group array that was never keyed by column,
+so every measure reported the same number; `sums` read `carry.sums[node]`, which
+*is* keyed, and lost the rows that were NULL only in a sibling column. One
+column per call hid it: the AND over a single measure is exactly right.
 
-**Consequence for you.** Aggregate one measure column per `group()` call.
+**FIXED 2026-10-09.** The GROUP SET is the key's validity alone (3VL: a NULL key
+is in no group); a measure column's NULLs decide what *that measure sees*, not
+who is in a group. Each measure is resolved over its own valid rows — by
+identity fill (0 / +inf / -inf), not by subsetting, so one grouping index, one
+group order and one traversal still serve every column — and `count` is keyed by
+column. `ColumnCarry` gained `counts_of(col)`: `counts` stays the group-set size
+and remains the answer when there are no NULLs (same array object, no extra
+work), and the flat dict shapes now refuse a multi-measure carry instead of
+returning whichever array happens to be shared.
 
-**Not fixed here.** The lowering of a multi-measure `group` is outside the
-publication gate's write scope. Recorded, not fixed.
+Pinned by `tests/fast/test_ops_groupby_multicol_nulls.py`. The executable
+equivalent, where the suite cannot run (`framework-builder/` absent), is
+`develop/h2o-bench/repro/multi_col_nulls.py`.
+
+**Not changed.** Multi-measure `group` no longer raises — the `ValueError` this
+section used to record is gone, because the lowering works and the numbers were
+the problem, not the shape. Single-measure `group` keeps its §8 behaviour, and a
+multi-measure `group` with no NULLs is byte-identical to before.
+
+**Release state: this fix is UNCOMMITTED and UNRELEASED.** Released 0.2.1
+raises on every multi-measure `group` and has no `counts_of` at all, so
+everything above describes this tree only.
+
+**Consequence for you.** If you read a `ColumnCarry` directly, read a count with
+`carry.counts_of(col)`. `carry.counts` is the group-set size and is one array
+for the whole carry.
+
+**GPU. Still open, and not reachable from the facade today.** The same
+validity-AND is at `src/Drivers/GPU/_lib/gpu.py:3067` (`_gb_keep` at `:1921`).
+`groupby_multi` with `result='carry'` is CPU-only and the GPU driver refuses it
+loudly (`gpu.py:3044`), so the facade cannot reach a silent answer there — but a
+hand-built `result='dict'` GPU node still ANDs every input's validity. Fixing
+the CPU side does not fix this.
 
 ## 9. `sort` is stable, but a tie is not broken by anything — **PROVEN (FROZEN)**
 
