@@ -24,7 +24,48 @@ must use only the public nf.* names listed in __all__.
 _FALLBACK_VERSION = "0.2.1"
 
 
+def _read_pyproject_version():
+    """Version from the checkout's pyproject.toml (cwd-independent).
+
+    Single source of truth is ``pyproject.toml`` next to the package root
+    (``<root>/pyproject.toml`` for a checkout, where root holds full.toml).
+    importlib.metadata is intentionally NOT consulted first: it scans
+    sys.path, so ``python -c`` (cwd on path, finds ./numfast.egg-info) and
+    ``python script.py`` (script dir on path, finds src/*.egg-info) report
+    different versions for the same loaded file. Returns (version|None).
+    """
+    try:
+        from pathlib import Path
+        here = Path(__file__).resolve().parent
+        cands = [here / "pyproject.toml", here.parents[1] / "pyproject.toml"]
+        for cand in cands:
+            try:
+                text = cand.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            try:
+                import tomllib  # py>=3.11
+                ver = tomllib.loads(text).get("project", {}).get("version")
+            except Exception:
+                ver = None
+                for line in text.splitlines():
+                    s = line.strip()
+                    if s.startswith("version") and "=" in s:
+                        v = s.split("=", 1)[1].strip().strip("\"'")
+                        if v and v[0].isdigit():
+                            ver = v
+                            break
+            if ver:
+                return str(ver)
+    except Exception:
+        pass
+    return None
+
+
 def _resolve_version():
+    ver = _read_pyproject_version()
+    if ver:
+        return ver
     try:
         from importlib.metadata import PackageNotFoundError, version
         try:
@@ -36,6 +77,7 @@ def _resolve_version():
 
 
 __version__ = _resolve_version()
+__version_source__ = "pyproject" if _read_pyproject_version() else "importlib-or-fallback"
 
 from ._lib.series import Series
 from ._lib.table import Table
@@ -263,6 +305,7 @@ def gpu_capabilities():
 
 __all__ = [
     "__version__",
+    "__version_source__",
     "Series",
     "Table",
     "get_kernel",
