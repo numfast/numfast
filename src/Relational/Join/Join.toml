@@ -1,10 +1,12 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
 name = "Join"
-version = "0.1.0"
+version = "0.2.0"
 depends = ["Core", "IR", "CPU"]
-alias = ["join_build", "join_inner", "join_left", "join_pair", "join_chk"]
-mods = ["join_build", "join_inner", "join_left", "join_pair", "join_chk"]
+alias = ["join_build", "join_inner", "join_left", "join_pair", "join_chk",
+         "join_build_i64", "join_inner_i64", "join_left_i64"]
+mods = ["join_build", "join_inner", "join_left", "join_pair", "join_chk",
+        "join_build_i64", "join_inner_i64", "join_left_i64"]
 
 [metadata]
 level = "relational"

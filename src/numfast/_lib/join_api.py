@@ -28,6 +28,35 @@ def _need_series(label, value):
     return value
 
 
+def _int32_or_i64(series):
+    try:
+        return str(series.dtype) in ("int32", "int64")
+    except Exception:
+        return False
+
+
+def _key_width(series):
+    """'int64' when the key lane is the native_i64 lane, else '' (int32)."""
+    try:
+        return "_i64" if str(series.dtype) == "int64" else ""
+    except Exception:
+        return ""
+
+
+def _need_i32_i64(label, series):
+    """Keys: int32 (original lane) or int64 (native_i64 lane).
+
+    Anything else still refuses with a fix text, exactly as before. Adding
+    int64 does not widen the int32 contract; it selects a different, already
+    implemented lane (Relational/Join/_lib/native_i64.py).
+    """
+    if not _int32_or_i64(series):
+        raise ValueError(
+            f"join {label} needs an int32 or int64 NumFast Series, got "
+            f"{type(series).__name__}. Fix: pass nf.from_numpy(arr) with "
+            f"int32 or int64 keys.")
+
+
 def _need_int32(label, series):
     if series.dtype != "int32":
         raise ValueError(
@@ -39,9 +68,13 @@ def _need_int32(label, series):
     return series
 
 
-def _valid_values(series):
-    """(values int32, validity bool|None) with invalid rows made explicit."""
-    vals = np.ascontiguousarray(np.asarray(series.to_numpy(), dtype=np.int32))
+def _valid_values(series, dtype=np.int32):
+    """(values, validity bool|None) with invalid rows made explicit.
+
+    Keys follow the lane dtype (int64 on the i64 lane); payload values
+    stay int32. The default keeps the original int32 contract.
+    """
+    vals = np.ascontiguousarray(np.asarray(series.to_numpy(), dtype=dtype))
     valid = series.validity
     if valid is not None:
         valid = np.ascontiguousarray(np.asarray(valid, dtype=bool))
@@ -122,10 +155,16 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     _need_series("left_values", left_values)
     _need_series("right_keys", right_keys)
     _need_series("right_values", right_values)
-    _need_int32("left_keys", left_keys)
+    _need_i32_i64("left_keys", left_keys)
     _need_int32("left_values", left_values)
-    _need_int32("right_keys", right_keys)
+    _need_i32_i64("right_keys", right_keys)
     _need_int32("right_values", right_values)
+    if _key_width(left_keys) != _key_width(right_keys):
+        raise ValueError(
+            "join: left and right keys must have the SAME width; got "
+            f"{getattr(left_keys, 'dtype', '?')} vs "
+            f"{getattr(right_keys, 'dtype', '?')}. "
+            "Fix: cast one side, or use nf.join on same-width keys.")
     if len(left_keys) != len(left_values):
         raise ValueError(
             f"join probe keys/values length "
@@ -138,14 +177,20 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             f"{len(right_keys)}!={len(right_values)}. "
             "Fix: pass equal-length Series."
         )
-    xk, xvalid = _valid_values(left_keys)
+    xk, xvalid = _valid_values(
+        left_keys,
+        dtype=np.int64 if _key_width(left_keys) else np.int32)
     xv, _ = _valid_values(left_values)
-    rk_arr, rvalid = _valid_values(right_keys)
+    rk_arr, rvalid = _valid_values(
+        right_keys,
+        dtype=np.int64 if _key_width(right_keys) else np.int32)
     rv_arr, _ = _valid_values(right_values)
     if rvalid is not None and not bool(rvalid.all()):
         rk_arr = np.ascontiguousarray(rk_arr[rvalid])
         rv_arr = np.ascontiguousarray(rv_arr[rvalid])
     tag = name or left_keys.name
+    lane = _key_width(left_keys)
+    kdt = "int64" if lane else "int32"
     if xk.size == 0 or rk_arr.size == 0:
         # Defined empty-input contract, no engine call: the native fused
         # lane refuses an empty table (rc=-3) and the engine's own
@@ -155,7 +200,7 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
         if how == "inner":
             result = {
                 "keys": Series(kernel, tag,
-                               np.zeros(0, dtype=np.int32), "int32",
+                               np.zeros(0, dtype=kdt), kdt,
                                backend="cpu"),
                 "left": Series(kernel, left_values.name,
                                np.zeros(0, dtype=np.int32), "int32",
@@ -168,7 +213,7 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             n = int(xk.size)
             result = {
                 "keys": Series(kernel, tag,
-                               np.ascontiguousarray(xk), "int32",
+                               np.ascontiguousarray(xk, dtype=kdt), kdt,
                                backend="cpu"),
                 "left": Series(kernel, left_values.name,
                                np.ascontiguousarray(xv), "int32",
@@ -185,10 +230,10 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             _time.perf_counter() - t0) * 1000)}
         return result
     a = kernel.alias
-    build, _build_ms = a["join_build"](rk_arr, rv_arr)
+    build, _build_ms = a["join_build" + lane](rk_arr, rv_arr)
     if how == "inner":
-        (ok, o1, o2), timing = a["join_inner"](xk, xv, build,
-                                               threads=threads)
+        (ok, o1, o2), timing = a["join_inner" + lane](xk, xv, build,
+                                                      threads=threads)
         if xvalid is not None and not bool(xvalid.all()):
             keep = _survivor_valid_mask(xk, xvalid, ok)
             ok = np.ascontiguousarray(ok[keep])
@@ -196,7 +241,7 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             o2 = np.ascontiguousarray(o2[keep])
         result = {
             "keys": Series(kernel, tag,
-                           np.ascontiguousarray(ok), "int32",
+                           np.ascontiguousarray(ok), kdt,
                            backend="cpu"),
             "left": Series(kernel, left_values.name,
                            np.ascontiguousarray(o1), "int32",
@@ -206,7 +251,7 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
                             backend="cpu"),
         }
     else:
-        (full_k, full_l, full_r, valid), timing = a["join_left"](
+        (full_k, full_l, full_r, valid), timing = a["join_left" + lane](
             xk, xv, build, threads=threads)
         if xvalid is not None and not bool(xvalid.all()):
             pv = np.asarray(xvalid, dtype=bool)
@@ -216,7 +261,7 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
                 np.where(pv, full_r, np.int32(0)))
         result = {
             "keys": Series(kernel, tag,
-                           np.ascontiguousarray(full_k), "int32",
+                           np.ascontiguousarray(full_k), kdt,
                            backend="cpu"),
             "left": Series(kernel, left_values.name,
                            np.ascontiguousarray(full_l), "int32",

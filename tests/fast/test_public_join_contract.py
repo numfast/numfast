@@ -92,12 +92,18 @@ def test_join_input_contract(nf):
         nf.join(np.array([1, 2], dtype=np.int32), v, k, v)
     with pytest.raises(ValueError, match="NumFast Series"):
         nf.join(k, v, k, np.array([1, 2], dtype=np.int32))
+    # int64 KEYS are a supported lane (native_i64, ADR-007 option A);
+    # every other key type still refuses.
     for arr in (np.array([1.0, 2.0]), np.array([True, False]),
-                np.array([1, 2], dtype=np.int64)):
-        with pytest.raises(ValueError, match="int32 keys"):
+                np.array(["a", "b"], dtype=object)):
+        with pytest.raises(ValueError, match="int32 or int64"):
             nf.join(_s(nf, arr, name="k"), v, k, v)
-    with pytest.raises(ValueError, match="int32 keys"):
-        nf.join(k, v, k, _s(nf, np.array(["a", "b"], dtype=object)))
+    # VALUES stay int32-only: int64 payloads are not a supported lane.
+    with pytest.raises(ValueError, match="int32"):
+        nf.join(k, _s(nf, np.array([10, 20], dtype=np.int64), name="v"), k, v)
+    # both key sides must share ONE lane; mixed width refuses loudly.
+    with pytest.raises(ValueError, match="SAME width"):
+        nf.join(_s(nf, np.array([1, 2], dtype=np.int64), name="k"), v, k, v)
     with pytest.raises(ValueError, match="how must be"):
         nf.join(k, v, k, v, how="outer")
     with pytest.raises(ValueError, match="threads must be"):
@@ -248,3 +254,117 @@ def test_join_native_and_disabled_parity(nf, monkeypatch):
     assert np.array_equal(nf.to_numpy(dis_left["valid"]),
                           nf.to_numpy(native_left["valid"]))
     print(f"\njoin parity stages ms: total={(time.perf_counter()-t0)*1000:.2f}")
+
+
+# ---------------------------------------------------------------------------
+# int64 key lane (native_i64, ADR-007 option A). The int32 lane above is
+# untouched; these pin the second lane to the SAME public contract.
+# ---------------------------------------------------------------------------
+
+def _i(nf, arr, name="k"):
+    return _s(nf, np.asarray(arr, dtype=np.int64), name=name)
+
+
+def test_join_i64_inner_left_vs_pandas(nf):
+    import pandas as pd
+    lk = [1, 1, 2, 3, 3, 4, -7]
+    lv = [10, 11, 20, 30, 31, 40, 70]
+    rk = [2, 3, 5, -7]
+    rv = [200, 300, 500, 700]
+    L = pd.DataFrame({"k": lk, "v": lv})
+    R = pd.DataFrame({"k": rk, "w": rv})
+    r = nf.join(_i(nf, lk), _s(nf, lv, name="v1"), _i(nf, rk), _s(nf, rv, name="v2"),
+                how="inner")
+    assert r["keys"].dtype == "int64"
+    got = pd.DataFrame({"k": np.asarray(nf.to_numpy(r["keys"]), dtype=np.int64),
+                        "v": np.asarray(nf.to_numpy(r["left"]), dtype=np.int64),
+                        "w": np.asarray(nf.to_numpy(r["right"]), dtype=np.int64)})
+    exp = L.merge(R, on="k", how="inner").astype(
+        {"k": np.int64, "v": np.int64, "w": np.int64}).sort_values(
+            ["k", "v"], ignore_index=True)
+    assert got.sort_values(["k", "v"], ignore_index=True).equals(exp)
+    assert str(r["backend"]).endswith("i64")
+
+
+def test_join_i64_left_valid_mask(nf):
+    lk, rk = [1, 2, 3, 4], [2, 3]
+    r = nf.join(_i(nf, lk), _s(nf, [1, 2, 3, 4], name="v1"), _i(nf, rk),
+                _s(nf, [20, 30], name="v2"), how="left")
+    assert r["keys"].dtype == "int64" and r["valid"].dtype == "bool"
+    assert list(np.asarray(nf.to_numpy(r["valid"])).astype(int)) == [0, 1, 1, 0]
+    assert list(np.asarray(nf.to_numpy(r["keys"]))) == lk
+
+
+def test_join_i64_boundaries(nf):
+    big = np.array([-(2 ** 63), -1, 0, 1, 2 ** 63 - 1], dtype=np.int64)
+    rb = np.array([0], dtype=np.int64)
+    r = nf.join(_i(nf, big), _s(nf, [1, 2, 3, 4, 5], name="v1"), _i(nf, rb),
+                _s(nf, [9], name="v2"), how="inner")
+    assert list(np.asarray(nf.to_numpy(r["keys"]))) == [0]
+    r2 = nf.join(_i(nf, big), _s(nf, [1, 2, 3, 4, 5], name="v1"), _i(nf, rb),
+                 _s(nf, [9], name="v2"), how="left")
+    assert list(np.asarray(nf.to_numpy(r2["keys"])).astype(np.int64)) == list(big)
+    assert list(np.asarray(nf.to_numpy(r2["valid"])).astype(int)) == [0, 0, 1, 0, 0]
+
+
+def test_join_i64_probe_dupes_and_build_dupes(nf):
+    # probe keys may repeat: one output row per probe row
+    r = nf.join(_i(nf, [5, 5, 6]), _s(nf, [1, 2, 3], name="v1"), _i(nf, [5, 6]),
+                _s(nf, [50, 60], name="v2"), how="inner")
+    assert list(np.asarray(nf.to_numpy(r["keys"]))) == [5, 5, 6]
+    # build keys MUST stay unique; dupes refuse the documented contract
+    with pytest.raises(ValueError, match="not unique"):
+        nf.join(_i(nf, [1]), _s(nf, [1], name="v1"), _i(nf, [7, 7]),
+                _s(nf, [70, 71], name="v2"))
+
+
+def test_join_i64_empty_and_allmiss(nf):
+    r = nf.join(_i(nf, []), _s(nf, [], name="v1"), _i(nf, [1, 2]),
+                _s(nf, [10, 20], name="v2"), how="inner")
+    assert len(r["keys"]) == 0
+    r2 = nf.join(_i(nf, []), _s(nf, [], name="v1"), _i(nf, [1, 2]),
+                 _s(nf, [10, 20], name="v2"), how="left")
+    assert len(r2["keys"]) == 0
+    r3 = nf.join(_i(nf, [9, 9]), _s(nf, [1, 2], name="v1"), _i(nf, [1, 2]),
+                 _s(nf, [10, 20], name="v2"), how="left")
+    assert list(np.asarray(nf.to_numpy(r3["valid"])).astype(int)) == [0, 0]
+    assert len(nf.join(_i(nf, [9, 9]), _s(nf, [1, 2], name="v1"), _i(nf, [1, 2]),
+                       _s(nf, [10, 20], name="v2"), how="inner")["keys"]) == 0
+
+
+def test_join_i64_fuzz_vs_pandas(nf):
+    import pandas as pd
+    rng = np.random.default_rng(42)
+    cases = 1000
+    for t in range(cases):
+        nb = int(rng.integers(1, 40))
+        npb = int(rng.integers(0, 60))
+        pool = rng.choice(np.array([-5, -1, 0, 1, 2, 7, 9, 11], dtype=np.int64),
+                          size=max(nb, 4), replace=True)
+        rb = rng.choice(pool, size=nb, replace=False)
+        rb = np.unique(rb)
+        rb = rb.astype(np.int64)
+        pk = rng.choice(pool, size=npb)
+        rv = rng.integers(0, 100, size=rb.size).astype(np.int32)
+        lv = rng.integers(0, 100, size=pk.size).astype(np.int32)
+        L = pd.DataFrame({"k": pk, "v": lv})
+        R = pd.DataFrame({"k": rb, "w": rv})
+        for how in ("inner", "left"):
+            r = nf.join(_i(nf, pk), _s(nf, lv, name="v1"), _i(nf, rb),
+                        _s(nf, rv, name="v2"), how=how)
+            got = pd.DataFrame({
+                "k": np.asarray(nf.to_numpy(r["keys"])).astype(np.int64),
+                "v": np.asarray(nf.to_numpy(r["left"])),
+                "w": np.asarray(nf.to_numpy(r["right"]))})
+            exp = L.merge(R, on="k", how=how)
+            if how == "inner":
+                assert got.sort_values(["k", "v"], ignore_index=True).equals(
+                    exp.sort_values(["k", "v"], ignore_index=True)), t
+            else:
+                assert len(got) == len(exp)
+                assert got["k"].tolist() == exp["k"].tolist()
+                assert got["w"].tolist() == [
+                    (int(x) if pd.notna(x) else 0) for x in exp["w"]]
+                assert np.array_equal(
+                    np.asarray(nf.to_numpy(r["valid"])).astype(int),
+                    exp["w"].notna().astype(int).to_numpy()), t
