@@ -21,7 +21,8 @@ such modules is NOT blocked (introspection still works), but new code
 must use only the public nf.* names listed in __all__.
 """
 
-_FALLBACK_VERSION = "0.2.1"
+_UNKNOWN_VERSION = "0.0.0+unknown"
+_AMBIGUOUS_VERSION = "0.0.0+ambiguous"
 
 
 def _read_pyproject_version():
@@ -29,10 +30,8 @@ def _read_pyproject_version():
 
     Single source of truth is ``pyproject.toml`` next to the package root
     (``<root>/pyproject.toml`` for a checkout, where root holds full.toml).
-    importlib.metadata is intentionally NOT consulted first: it scans
-    sys.path, so ``python -c`` (cwd on path, finds ./numfast.egg-info) and
-    ``python script.py`` (script dir on path, finds src/*.egg-info) report
-    different versions for the same loaded file. Returns (version|None).
+    Anchored at ``__file__``: the current working directory never
+    influences the result. Returns (version|None).
     """
     try:
         from pathlib import Path
@@ -62,22 +61,83 @@ def _read_pyproject_version():
     return None
 
 
+def _read_installed_version():
+    """Version from metadata beside the LOADED package (cwd-proof).
+
+    Only the directory holding this ``__file__``'s package is searched
+    (``<site>/numfast-*.dist-info/METADATA`` or ``<site>/numfast*.egg-info/
+    PKG-INFO`` where ``<site>`` is the parent of the ``numfast`` package
+    directory). ``sys.path`` and the current working directory are never
+    consulted, so a foreign ``numfast.egg-info`` in the cwd cannot leak in.
+    Returns (version, source) with source ``dist-info``/``egg-info``, or
+    (None, None) when absent, or (None, "ambiguous") when that one
+    directory holds conflicting versions.
+    """
+    try:
+        from pathlib import Path
+        pkg = Path(__file__).resolve().parent
+        site = pkg.parent
+        try:
+            entries = list(site.iterdir())
+        except OSError:
+            return None, None
+        found = []
+        for entry in entries:
+            lname = entry.name.lower()
+            if not lname.startswith("numfast"):
+                continue
+            is_dist = lname.endswith(".dist-info") and entry.is_dir()
+            is_egg = lname.endswith(".egg-info") and entry.is_dir()
+            if not (is_dist or is_egg):
+                continue
+            meta = entry / ("METADATA" if is_dist else "PKG-INFO")
+            ver = None
+            try:
+                text = meta.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            for line in text.splitlines():
+                if line.lower().startswith("version:"):
+                    v = line.split(":", 1)[1].strip()
+                    if v:
+                        ver = v
+                    break
+            if ver is None:
+                # Fall back to the directory name itself
+                # (e.g. numfast-0.2.1.dist-info).
+                stem = entry.name
+                if "-" in stem:
+                    tail = stem.rsplit("-", 1)[1]
+                    tail = tail[: -len(".dist-info")] if is_dist else tail[: -len(".egg-info")]
+                    tail = tail.strip()
+                    if tail and tail[0].isdigit():
+                        ver = tail
+            if ver:
+                found.append((str(ver), "dist-info" if is_dist else "egg-info"))
+        if not found:
+            return None, None
+        distinct = sorted({v for v, _ in found})
+        if len(distinct) > 1:
+            return None, "ambiguous"
+        src = sorted({s for v, s in found if v == distinct[0]})[0]
+        return distinct[0], src
+    except Exception:
+        return None, None
+
+
 def _resolve_version():
     ver = _read_pyproject_version()
     if ver:
-        return ver
-    try:
-        from importlib.metadata import PackageNotFoundError, version
-        try:
-            return version("numfast")
-        except PackageNotFoundError:
-            return _FALLBACK_VERSION
-    except Exception:
-        return _FALLBACK_VERSION
+        return ver, "pyproject"
+    ver2, src2 = _read_installed_version()
+    if ver2:
+        return ver2, src2
+    if src2 == "ambiguous":
+        return _AMBIGUOUS_VERSION, "ambiguous"
+    return _UNKNOWN_VERSION, "unknown"
 
 
-__version__ = _resolve_version()
-__version_source__ = "pyproject" if _read_pyproject_version() else "importlib-or-fallback"
+__version__, __version_source__ = _resolve_version()
 
 from ._lib.series import Series
 from ._lib.table import Table
