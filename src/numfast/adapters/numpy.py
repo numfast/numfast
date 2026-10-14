@@ -13,6 +13,8 @@ Zero-copy: contiguous int32/float32/float64/bool arrays without missing
 values are kept BY REFERENCE (no copy). Copy happens (explicitly) when:
 non-contiguous input, int64 narrowing, or missing values (NaN/None/NA ->
 validity sidecar + zero fill). to_numpy() copies (caller owns the result).
+to_numpy_view() is the non-copying read-only alternative, for the cases where
+the stored buffer IS the logical values; it raises TypeError otherwise.
 """
 
 import numpy as np

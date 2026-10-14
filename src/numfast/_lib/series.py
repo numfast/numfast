@@ -142,6 +142,88 @@ class Series:
             out[~self._validity] = np.nan
         return out
 
+    def to_numpy_view(self):
+        """Read-only NON-COPYING ndarray view of the logical values.
+
+        `to_numpy()` copies; this does not. The returned array shares the
+        Series' own buffer, so it is only handed out when the Series already
+        stores the logical values verbatim -- no decode, no restore, no
+        recast. Anything else raises TypeError rather than silently
+        returning a private copy: a caller who asked for a view and got a
+        copy would mutate it believing it writes through, and would never
+        learn the buffer is private.
+
+        Preconditions, all checked at call time (never assumed):
+          * logical != "text"          -- text stores int32 CODES + a
+            dictionary sidecar; the codes are not the logical values
+          * `_values` is 1-D, C-contiguous, offset 0 inside its owner
+          * no NULL restoration is due -- that is: validity is None, or
+            validity is all-true, or the dtype is not float. Only float
+            to_numpy() writes NaN into invalid rows, so only float is
+            refused when some row is invalid.
+
+        WRITE PROHIBITION SCOPE. `writeable` is False on the RETURNED
+        ndarray only. It is not an immutability guarantee: when the Series
+        was ingested zero-copy (`_shared`, e.g. nf.from_numpy on a plain
+        contiguous array) the caller still holds the original array and can
+        write through it, and any other alias of the same buffer can be
+        written too. This method promises you cannot write through YOUR
+        handle -- it does not promise the bytes are frozen.
+
+        Validity is NOT represented in the view. An invalid row is
+        indistinguishable from a valid one there: it reads as whatever the
+        buffer holds (0 after a NaN-float ingest; after an explicit
+        validity= ingest the original bytes are kept). That is exactly what
+        to_numpy() reads for non-float dtypes -- the two agree bit for bit.
+        Read `.validity` for the sidecar.
+
+        Fix: use to_numpy() when any precondition fails; it always copies
+        and always restores NaN for float invalid rows.
+        """
+        if self._logical == "text":
+            raise TypeError(
+                f"Series '{self._name}' is text: a view would expose int32 "
+                f"dictionary CODES, not the decoded strings. "
+                f"Fix: call to_numpy() (decodes via Dictionary)."
+            )
+        v = self._values
+        if v.ndim != 1 or not v.flags["C_CONTIGUOUS"]:
+            raise TypeError(
+                f"Series '{self._name}' buffer is rank-{v.ndim} / "
+                f"C-contiguous={v.flags['C_CONTIGUOUS']}: a 1-D view cannot be "
+                f"taken. Fix: call to_numpy() (materialises a contiguous copy)."
+            )
+        root, depth = v, 0
+        while isinstance(root.base, np.ndarray):
+            root = root.base
+            depth += 1
+            if depth > 64:
+                break
+        offset_ok = (root.base is None and depth <= 64
+                     and int(root.__array_interface__["data"][0])
+                     == int(v.__array_interface__["data"][0]))
+        if not offset_ok:
+            raise TypeError(
+                f"Series '{self._name}' buffer starts {depth} level(s) into a "
+                f"larger owner buffer (offset != 0): the view would alias a "
+                f"window into data the Series does not own. "
+                f"Fix: call to_numpy() (returns the Series' own extent)."
+            )
+        if (self._validity is not None and v.dtype.kind == "f"
+                and not bool(self._validity.all())):
+            raise TypeError(
+                f"Series '{self._name}' is {self._logical} with "
+                f"{int((~self._validity).sum())} invalid row(s): to_numpy() "
+                f"restores NaN into them, so the logical values are NOT the "
+                f"stored buffer. Fix: call to_numpy(), or to_masked()."
+            )
+        # .view() keeps `v` reachable as the returned array's .base, and `v`
+        # keeps its own .base reachable, so the buffer outlives every handle
+        # the caller may drop. numpy owns that reference; nothing to pin.
+        out = v.view()
+        out.flags.writeable = False
+        return out
+
     def to_masked(self):
         """np.ma.MaskedArray (mask = invalid rows)."""
         mask = (np.zeros(len(self), dtype=bool) if self._validity is None
