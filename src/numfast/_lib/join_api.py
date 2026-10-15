@@ -98,13 +98,37 @@ def _valid_values(series, dtype=np.int32):
     (Relational/Join/_lib/join.py, native.py), and `Series` has no
     in-place write on `_values` anywhere in src/.
 
-    ALIASING CONSEQUENCE, stated not hidden: `native_i64.join_left` returns
-    the probe keys array unchanged (native_i64.py:371), so on the LEFT path
-    the returned `keys` Series now SHARES memory with the caller's
-    `left_keys` Series instead of with a private temporary. The bytes are
-    identical and `to_numpy()` still copies, but a caller who mutates their
-    own zero-copy source after the join now mutates the result. That is the
-    same aliasing rule `nf.from_numpy` already has.
+    ALIASING CONSEQUENCE, restated now that it no longer escapes: the view
+    handed to an engine IS the caller's buffer, and that is an INPUT-side
+    fact only. The LEFT boundary normalises ownership of `keys` and `left`
+    through `_own`, so no buffer that enters an engine can come back out of
+    `join()` as the caller's own array.
+
+    What it used to be, MEASURED, so the guard is not taken on faith. On
+    the `native_i64` lane `join_left` returns the probe keys unchanged
+    (native_i64.py:371), so the LEFT `keys` Series SHARED memory with the
+    caller's `left_keys`, and a write to the input after the join silently
+    rewrote the already-returned result. On the int32 probe+gather and
+    NumPy lanes the same held for `left` (native.py:374, native.py:463,
+    join.py:162). The fused int32 lane allocates its own buffers for both
+    (native.py:531), which is why int32 LOOKED independent -- an accident
+    of which backend happened to be loaded, not a contract, and it would
+    have changed silently if the fused lane were unavailable. The i64
+    `left` lane looked independent only because `_as_i32_payload` widens
+    to int64 and narrows back (native_i64.py:227,231), another accident.
+    Hence the guard is at the LEFT boundary, not per backend.
+
+    INDEPENDENCE OF THE RESULT AND ZERO-COPY ON THE INPUT DO NOT CONFLICT.
+    `nf.from_numpy` stays zero-copy: `_ingest_1d` (adapters/numpy.py:116,
+    126-127) makes `Series._values` the caller's array. What the caller
+    gives is still not copied; what `join()` gives back is always its own.
+    The boundary copy buys the second promise and costs one copy of the
+    LEFT `keys` and `left` lanes -- paid once, at the boundary, never
+    inside `from_numpy` and never inside an engine.
+
+    The `int64 / INNER` optimisation is untouched: inner keys come from
+    `xk[hit]` and both payloads are gathered (native_i64.py:356-358), so
+    they are already fresh arrays and `join()` does not copy them again.
 
     `to_numpy_view()` REFUSES rather than falling back -- text, a
     non-zero-offset window, float-with-NULL, rank/contiguity. Those Series
@@ -126,6 +150,20 @@ def _valid_values(series, dtype=np.int32):
                 "Fix: report as a bug (adapter contract violation)."
             )
     return vals, valid
+
+
+def _own(arr, dtype):
+    """Fresh OWNED C-contiguous WRITEABLE array -- never `arr` itself.
+
+    `np.ascontiguousarray` is deliberately not used here: on an already
+    contiguous, dtype-matching array it returns the SAME object (measured,
+    numpy 2.5.1), so it can separate contents but never ownership.
+    `np.array(..., copy=True)` always allocates, which is the whole point:
+    the LEFT boundary must not depend on which backend ran, and a backend
+    that returns its probe keys unchanged must not be able to leak the
+    caller's buffer into the result.
+    """
+    return np.array(arr, dtype=dtype, order="C", copy=True)
 
 
 def _survivor_valid_mask(xk, xvalid, survivors):
@@ -188,6 +226,17 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     and "ms" (per-stage milliseconds). Output keys follow the key lane
     dtype (int32 or int64); payloads are int32. No composite keys: pass
     one key column (pack it yourself when the grain is multi-column).
+
+    Result ownership, on every backend and both key lanes: every array in
+    the returned dict is OWNED by the caller. Writing to the input buffers
+    after this call cannot change the result, and writing to the result
+    cannot change the inputs. `keys` and `left` are normalised at the LEFT
+    boundary because an engine may return its probe lanes unchanged;
+    `right` and `valid` were always fresh and stay as they were. This is
+    independent of `nf.from_numpy` remaining zero-copy on ingest -- what
+    the caller gives is still never copied, what `join()` returns always
+    is. The guarantee holds for how="inner" too: inner keys and payloads
+    come back gathered, so they are fresh arrays and are not copied again.
     """
     if how not in ("inner", "left"):
         raise ValueError(
@@ -262,10 +311,10 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             n = int(xk.size)
             result = {
                 "keys": Series(kernel, tag,
-                               np.ascontiguousarray(xk, dtype=kdt), kdt,
+                               _own(xk, kdt), kdt,
                                backend="cpu"),
                 "left": Series(kernel, left_values.name,
-                               np.ascontiguousarray(xv), "int32",
+                               _own(xv, "int32"), "int32",
                                backend="cpu"),
                 "right": Series(kernel, right_values.name,
                                 np.zeros(n, dtype=np.int32), "int32",
@@ -310,10 +359,10 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
                 np.where(pv, full_r, np.int32(0)))
         result = {
             "keys": Series(kernel, tag,
-                           np.ascontiguousarray(full_k), kdt,
+                           _own(full_k, kdt), kdt,
                            backend="cpu"),
             "left": Series(kernel, left_values.name,
-                           np.ascontiguousarray(full_l), "int32",
+                           _own(full_l, "int32"), "int32",
                            backend="cpu"),
             "right": Series(kernel, right_values.name,
                             np.ascontiguousarray(full_r), "int32",
