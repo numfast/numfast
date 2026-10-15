@@ -82,8 +82,40 @@ def _valid_values(series, dtype=np.int32):
 
     Keys follow the lane dtype (int64 on the i64 lane); payload values
     stay int32. The default keeps the original int32 contract.
+
+    The values come from `to_numpy_view()` -- a read-only NON-COPYING view
+    -- so the array handed to the engine IS the Series' own buffer when the
+    dtype already matches (both lanes always do: keys are int32 or int64,
+    payloads int32). `ascontiguousarray` is what decides that: on an
+    already-contiguous, already-matching array it returns the SAME object
+    (measured, numpy 2.5.1), so no copy is made and the view survives to
+    the FFI call unchanged. A dtype change still copies there, structurally.
+
+    A view is admissible because nothing on the path writes its input:
+    the native backend takes every input as `*const` -> `&[T]`
+    (numfast-native/src/lib.rs:1080,1114,1160,1197,1262,2760,2795 ->
+    core/buffers.rs:18), the NumPy lane only indexes
+    (Relational/Join/_lib/join.py, native.py), and `Series` has no
+    in-place write on `_values` anywhere in src/.
+
+    ALIASING CONSEQUENCE, stated not hidden: `native_i64.join_left` returns
+    the probe keys array unchanged (native_i64.py:371), so on the LEFT path
+    the returned `keys` Series now SHARES memory with the caller's
+    `left_keys` Series instead of with a private temporary. The bytes are
+    identical and `to_numpy()` still copies, but a caller who mutates their
+    own zero-copy source after the join now mutates the result. That is the
+    same aliasing rule `nf.from_numpy` already has.
+
+    `to_numpy_view()` REFUSES rather than falling back -- text, a
+    non-zero-offset window, float-with-NULL, rank/contiguity. Those Series
+    still take `to_numpy()`, so the set of Series `nf.join` accepts is
+    unchanged.
     """
-    vals = np.ascontiguousarray(np.asarray(series.to_numpy(), dtype=dtype))
+    try:
+        src = series.to_numpy_view()
+    except TypeError:
+        src = series.to_numpy()
+    vals = np.ascontiguousarray(np.asarray(src, dtype=dtype))
     valid = series.validity
     if valid is not None:
         valid = np.ascontiguousarray(np.asarray(valid, dtype=bool))
