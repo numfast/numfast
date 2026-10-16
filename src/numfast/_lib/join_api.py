@@ -128,7 +128,10 @@ def _valid_values(series, dtype=np.int32):
 
     The `int64 / INNER` optimisation is untouched: inner keys come from
     `xk[hit]` and both payloads are gathered (native_i64.py:356-358), so
-    they are already fresh arrays and `join()` does not copy them again.
+    they are already fresh arrays. The INNER branch now routes them through
+    `_own` with `require_own=False` -- so independence has an ENFORCING SITE
+    instead of resting on engine construction, and `int64 INNER` still copies
+    0 bytes, exactly as before.
 
     `to_numpy_view()` REFUSES rather than falling back -- text, a
     non-zero-offset window, float-with-NULL, rank/contiguity. Those Series
@@ -152,18 +155,54 @@ def _valid_values(series, dtype=np.int32):
     return vals, valid
 
 
-def _own(arr, dtype):
-    """Fresh OWNED C-contiguous WRITEABLE array -- never `arr` itself.
+def _own(arr, dtype, disjoint_from=(), require_own=True):
+    """Output-lane normaliser: INDEPENDENCE always, OWNERSHIP where owed.
 
-    `np.ascontiguousarray` is deliberately not used here: on an already
-    contiguous, dtype-matching array it returns the SAME object (measured,
-    numpy 2.5.1), so it can separate contents but never ownership.
-    `np.array(..., copy=True)` always allocates, which is the whole point:
-    the LEFT boundary must not depend on which backend ran, and a backend
-    that returns its probe keys unchanged must not be able to leak the
-    caller's buffer into the result.
+    Two clauses, enforced at this one call site:
+
+    1. INDEPENDENCE (`disjoint_from`) -- `arr` must not share memory with any
+       ALREADY-FINALISED output lane. The caller finalises the lanes in a
+       fixed order and passes the earlier ones in, so the LAST lane is
+       checked against every earlier one and every unordered pair is covered
+       by construction. `join` finalises keys, left, right, then `valid`
+       (LEFT only), so LEFT covers six pairs and INNER covers three.
+       Violation -> COPY ONCE.
+    2. OWNERSHIP (`require_own`) -- LEFT `keys`/`left` must come back strictly
+       owned (`owndata is True`, `base is None`) as C5 demands; `right`,
+       `valid` and every INNER lane pass `require_own=False` and are owed
+       independence only. Requirement -> COPY ONCE.
+
+    WHY THE TWO ARE SEPARATE CLAUSES AND NEED SEPARATE SITES. C5 says a lane is
+    owned; it says nothing about whether the ENGINE handed back the SAME
+    allocation for two lanes. `owndata=True, base is None, writeable=True` are
+    properties of ONE array and cannot see that. P1's `fused_left` allocates
+    `ok`/`o1`/`o2` as three separate `np.zeros(n)` (native.py:517-519) -- the
+    exact buffer shape the ownership clause accepts -- so ownership alone
+    cannot distinguish
+
+        safe:   the engine allocated two arrays, and
+        unsafe: the engine returned one array twice.
+
+    C6b therefore needs its own clause, and the old unconditional
+    `np.array(..., copy=True)` supplied it by accident rather than by
+    statement. `disjoint_from` states it.
+
+    `np.ascontiguousarray` is deliberately NOT used on the `require_own=True`
+    path: on an already contiguous, dtype-matching array it returns the SAME
+    object (measured, numpy 2.5.1), so it can separate contents but never
+    ownership, and the LEFT boundary must not depend on which backend ran --
+    a backend that returns its probe keys unchanged must not be able to leak
+    the caller's buffer into the result. It IS used on the
+    `require_own=False` path, where independence has already been checked and
+    no ownership is owed: a lane that is already the right dtype and
+    contiguous is returned as-is, so INNER pays no extra bytes for a guarantee
+    it never lacked.
     """
-    return np.array(arr, dtype=dtype, order="C", copy=True)
+    if any(np.shares_memory(arr, b) for b in disjoint_from):
+        return np.array(arr, dtype=dtype, order="C", copy=True)
+    if require_own:
+        return np.array(arr, dtype=dtype, order="C", copy=True)
+    return np.ascontiguousarray(arr, dtype=dtype)
 
 
 def _survivor_valid_mask(xk, xvalid, survivors):
@@ -237,6 +276,25 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     the caller gives is still never copied, what `join()` returns always
     is. The guarantee holds for how="inner" too: inner keys and payloads
     come back gathered, so they are fresh arrays and are not copied again.
+
+    OUTPUT-PAIR INDEPENDENCE (C6b) IS ENFORCED ON BOTH `how` VALUES, BY THE
+    SAME MECHANISM. Every output lane is finalised through `_own` in a fixed
+    order -- keys, left, right, then `valid` on LEFT -- each checked against
+    every already-finalised lane, so all unordered pairs are covered at the
+    step of the later member. LEFT has four lanes and therefore six pairs;
+    INNER has three (`keys`, `left`, `right`; there is no `valid`) and
+    therefore three. Without this, C6b would rest on engine freshness alone
+    on INNER and be broken silently by the next engine that stops
+    allocating, while all 144 INNER cells still scored as verified.
+
+    C5 -- strict ownership (`owndata is True`, `base is None`) remains
+    **LEFT-only**, for `keys` and `left` only, exactly as before. INNER
+    passes `require_own=False` on all three lanes: an inner output is allowed
+    to be a VIEW of an engine-owned buffer (I1 legitimately returns `ok[:m]`),
+    and demanding ownership there would copy every inner output on every path
+    for a guarantee nobody asked for. `_own` therefore enforces on INNER the
+    SAME thing it enforces on LEFT -- independence -- and the ownership half
+    stays where the spec put it.
     """
     if how not in ("inner", "left"):
         raise ValueError(
@@ -309,18 +367,26 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             }
         else:
             n = int(xk.size)
+            # Same finalisation order and the same pairwise-independence
+            # rule as the engine branch below: keys, then left against
+            # keys, then right and valid against everything already
+            # finalised. The engine is absent here, so `xk`/`xv` are the
+            # caller's own buffers and C5 owes them a copy; the two
+            # `np.zeros` are fresh, independent allocations and are owed
+            # independence only.
+            o_keys = _own(xk, kdt)
+            o_left = _own(xv, "int32", (o_keys,))
+            o_right = _own(np.zeros(n, dtype=np.int32), "int32",
+                           (o_keys, o_left), require_own=False)
+            o_valid = _own(np.zeros(n, dtype=bool), "bool",
+                           (o_keys, o_left, o_right), require_own=False)
             result = {
-                "keys": Series(kernel, tag,
-                               _own(xk, kdt), kdt,
+                "keys": Series(kernel, tag, o_keys, kdt, backend="cpu"),
+                "left": Series(kernel, left_values.name, o_left, "int32",
                                backend="cpu"),
-                "left": Series(kernel, left_values.name,
-                               _own(xv, "int32"), "int32",
-                               backend="cpu"),
-                "right": Series(kernel, right_values.name,
-                                np.zeros(n, dtype=np.int32), "int32",
+                "right": Series(kernel, right_values.name, o_right, "int32",
                                 backend="cpu"),
-                "valid": Series(kernel, tag + "#valid",
-                                np.zeros(n, dtype=bool), "bool",
+                "valid": Series(kernel, tag + "#valid", o_valid, "bool",
                                 backend="cpu"),
             }
         result["backend"] = "none (empty input, no engine call)"
@@ -337,15 +403,29 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             ok = np.ascontiguousarray(ok[keep])
             o1 = np.ascontiguousarray(o1[keep])
             o2 = np.ascontiguousarray(o2[keep])
+        # C6b ON INNER, identical in mechanism to LEFT: finalise in the fixed
+        # order keys -> left -> right, each checked against every
+        # ALREADY-FINALISED one, so the three unordered pairs INNER can have
+        # (keys/left, keys/right, left/right) are all covered at the step of
+        # the later member. LEFT has six because it also has `valid`; INNER
+        # returns three lanes, so three pairs is its whole set -- nothing is
+        # left uncovered, there is simply no `valid` lane to pair with.
+        #
+        # `require_own=False` on ALL THREE: C5 is a LEFT-branch clause and is
+        # deliberately NOT widened here. I1 legitimately returns VIEWS
+        # (`ok[:m]` into the engine's own `np.zeros(n)`, native.py:497), and
+        # demanding ownership would force a copy of every inner output on
+        # every path -- the exact regression C4 forbids. Independence is what
+        # INNER owes. A view has `owndata is False`, so it is accepted and
+        # only `disjoint_from` stands between it and C6b, which is the point.
+        o_keys = _own(ok, kdt, require_own=False)
+        o_left = _own(o1, "int32", (o_keys,), require_own=False)
+        o_right = _own(o2, "int32", (o_keys, o_left), require_own=False)
         result = {
-            "keys": Series(kernel, tag,
-                           np.ascontiguousarray(ok), kdt,
+            "keys": Series(kernel, tag, o_keys, kdt, backend="cpu"),
+            "left": Series(kernel, left_values.name, o_left, "int32",
                            backend="cpu"),
-            "left": Series(kernel, left_values.name,
-                           np.ascontiguousarray(o1), "int32",
-                           backend="cpu"),
-            "right": Series(kernel, right_values.name,
-                            np.ascontiguousarray(o2), "int32",
+            "right": Series(kernel, right_values.name, o_right, "int32",
                             backend="cpu"),
         }
     else:
@@ -357,20 +437,28 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
                 np.asarray(valid, dtype=bool) & pv)
             full_r = np.ascontiguousarray(
                 np.where(pv, full_r, np.int32(0)))
+        # FINALISATION ORDER IS LOAD-BEARING: the four LEFT outputs are
+        # normalised keys -> left -> right -> valid, each checked against
+        # every already-finalised one, so the six unordered pairs of C6b
+        # (keys/left, keys/right, keys/valid, left/right, left/valid,
+        # right/valid) are all covered at the step of the later member.
+        # `keys`/`left` carry `require_own=True` for C5; `right`/`valid`
+        # carry `require_own=False`, so no ownership obligation is added to
+        # lanes that never had one -- they are separated by independence
+        # alone. C1-C5 are otherwise unchanged.
+        o_keys = _own(full_k, kdt)
+        o_left = _own(full_l, "int32", (o_keys,))
+        o_right = _own(full_r, "int32", (o_keys, o_left), require_own=False)
+        o_valid = _own(valid, "bool", (o_keys, o_left, o_right),
+                       require_own=False)
         result = {
-            "keys": Series(kernel, tag,
-                           _own(full_k, kdt), kdt,
+            "keys": Series(kernel, tag, o_keys, kdt, backend="cpu"),
+            "left": Series(kernel, left_values.name, o_left, "int32",
                            backend="cpu"),
-            "left": Series(kernel, left_values.name,
-                           _own(full_l, "int32"), "int32",
-                           backend="cpu"),
-            "right": Series(kernel, right_values.name,
-                            np.ascontiguousarray(full_r), "int32",
+            "right": Series(kernel, right_values.name, o_right, "int32",
                             backend="cpu"),
-            "valid": Series(kernel, tag + "#valid",
-                            np.ascontiguousarray(
-                                np.asarray(valid, dtype=bool)),
-                            "bool", backend="cpu"),
+            "valid": Series(kernel, tag + "#valid", o_valid, "bool",
+                            backend="cpu"),
         }
     result["backend"] = str(timing.get("backend", "unknown"))
     result["ms"] = {k: float(v) for k, v in timing.items()
