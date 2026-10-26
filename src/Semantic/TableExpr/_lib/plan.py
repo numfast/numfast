@@ -78,6 +78,12 @@ MAP_FN = {
 REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
 GROUPBY_OPS = ("sum", "count", "mean", "min", "max")
 
+# The exact logical width (rule 02 / README: logical values are int32). An
+# operand outside this window has no honest int32 answer, so every guard that
+# protects the width reads the SAME two numbers from here.
+INT32_MIN = -(2 ** 31)
+INT32_MAX = 2 ** 31 - 1
+
 TEXT_OP_NODE = {
     "str_len": "text_length",
     "str_contains": "text_contains",

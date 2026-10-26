@@ -16,6 +16,105 @@ _MAP_FNS = {"add": "add", "sub": "sub", "mul": "mul", "div": "div",
 _REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
 _CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
 
+# The exact logical width, and therefore the only window in which an integer
+# operand narrows to nothing. Outside it an int32 column has no honest answer,
+# and `docs/API.md` promises a ValueError rather than a narrowing.
+_INT32_MIN = -(2 ** 31)
+_INT32_MAX = 2 ** 31 - 1
+
+
+def _text_right_operand_error(node_op, other):
+    """A TEXT Series on the RIGHT of an elementwise op / comparison.
+
+    THE SELF-SIDE GUARD IS NOT ENOUGH. `_elementwise` and `compare` both check
+    `self._logical == "text"` and nothing else, so a NUMERIC Series on the left
+    and a TEXT Series on the right went straight to the driver: `ir_map`'s
+    second operand is a buffer, and `Series._source` emits a text Series as
+    its int32 dictionary CODES. Those codes are RANKS.
+
+    MEASURED, `n = [1, 2, 3]` int32, `p = ['b','a','c']` text (sidecar
+    `['a','b','c']`, codes `[1, 0, 2]`):
+
+        n + p -> [2, 2, 5]      n - p -> [0, 2, 1]
+        n * p -> [1, 0, 6]      n / p -> [1, -2147483648, 2]
+        n == p -> [True, False, False]   n != p -> [False, True, True]
+        n <  p -> [False, False, False]  n <= p -> [True, False, False]
+        n >  p -> [False, True, True]    n >= p -> [True, True, True]
+
+    Every one of the ten is a correct-shaped wrong number with no exception.
+    pandas raises `TypeError` for all ten -- there is no defined result --
+    which is asserted in the tests next to this message.
+    """
+    return ValueError(
+        f"{node_op} with the RIGHT operand Series {other.name!r} (text) is "
+        "refused: a text Series is a dictionary_encode CODE vector, and those "
+        "codes are RANKS, not values. Measured on ['b','a','c'] (codes "
+        "[1, 0, 2]) against [1, 2, 3]: + -> [2, 2, 5], - -> [0, 2, 1], "
+        "* -> [1, 0, 6], / -> [1, -2147483648, 2], == -> [True, False, "
+        "False], < -> [False, False, False], >= -> [True, True, True]. "
+        "The oracle is not uniform and is not claimed to be: pandas raises "
+        "TypeError for + - / < <= > >=, but it DEFINES * as string "
+        "repetition (['b','aa','ccc']) and == / != as real answers "
+        "([False,False,False] / [True,True,True]) -- neither of which is "
+        "what the codes produce. ir_map has no text mode: it is one numeric "
+        "buffer plus a scalar, so there is no lowering that could be "
+        "correct. Fix: decode the text first -- to_numpy() returns the "
+        "strings, and `* 2` then means what pandas says it means -- or keep "
+        "the arithmetic on a query chain and measure the text with "
+        "q.c(name).str_len(), which is an int32 code-point COUNT and is "
+        "defined to add to."
+    )
+
+
+def _int32_literal_error(node_op, name, value):
+    """An int LITERAL outside the int32 window on an int32 Series.
+
+    `docs/API.md` guards table: "a BIGINT key or literal above 2**31 ->
+    ValueError rather than silent narrowing". MEASURED, `[1,2,3]` int32:
+    every literal outside `[-2**31, 2**31-1]` -- 2**31, -2**31-1, 2**40 --
+    raised CPython's own `OverflowError: Python int too large to convert to C
+    long` from inside `Drivers/CPU/_lib/cpu.py` (`r = a + b`). It is not the
+    engine's error, names no column, carries no `Fix:`, and arrives from a
+    FROZEN driver, so the refusal belongs HERE, where the literal is in hand.
+    """
+    return ValueError(
+        f"{node_op} with the literal {value!r} on int32 Series {name!r} is "
+        f"refused: {value} is outside the int32 window [{_INT32_MIN}, "
+        f"{_INT32_MAX}] and int32 is the exact logical width. Without this "
+        "guard the FROZEN CPU driver raises CPython's own 'OverflowError: "
+        "Python int too large to convert to C long', which names no column "
+        "and carries no fix. Fix: load the column as int64 (nf.from_pandas / "
+        "nf.from_numpy with int64 values) and do the arithmetic there, or use "
+        "to_pandas() and let pandas hold the int64."
+    )
+
+
+def _int32_series_narrow_error(node_op, other, narrowed):
+    """An int64 SERIES outside the int32 window, on an int32 Series.
+
+    This is the WORSE of the two BIGINT leaks, because it does not raise: it
+    narrows, and answers a plausible wrong number. `ir_map` computes on the
+    LEFT operand's dtype, so the right operand is cast to int32 first --
+    `4294967295 mod 2**32 == -1` -- and `[-1, 0, 1] + [4294967295]*3` answers
+    `[-2, -1, 0]` where the correct answer is `[4294967294, 4294967295,
+    4294967296]`. MEASURED, both `Series` and `Chain`, on add / sub / mul /
+    div. `== != < <= > >=` are NOT affected: they were measured against the
+    pandas oracle on the same fixture and agree row for row, so they carry no
+    guard.
+    """
+    return ValueError(
+        f"{node_op} with the RIGHT operand Series {other.name!r} (int64, "
+        f"holding {other.to_numpy().tolist()}) on an int32 Series is refused: "
+        f"its values are outside the int32 window [{_INT32_MIN}, "
+        f"{_INT32_MAX}] and narrow to {narrowed}, and ir_map computes on the "
+        "LEFT operand's dtype, so the result is a plausible wrong number with "
+        "no exception (measured: [-1, 0, 1] + [4294967295] answers [-2, -1, "
+        "0] where the answer is [4294967294, 4294967295, 4294967296]). "
+        "Fix: make BOTH operands int64 -- reload the int32 column as int64 "
+        "(nf.from_pandas / nf.from_numpy with int64 values) so the left "
+        "dtype is int64 too."
+    )
+
 
 def _materialize(buf):
     """Engine buffer -> C-contiguous numpy (BitPack included via __array__)."""
@@ -280,12 +379,49 @@ class Series:
         return Series(self._kernel, out, values, logical, validity=valid,
                       sidecar=sidecar, backend=info["actual"])
 
+    def _refuse_operand(self, fn, other):
+        """Every way the RIGHT operand can be wrong, before any node exists.
+
+        Three refusals, one cause each, and none of them can be made after the
+        jobs are built: `ir_map` / `ir_compare` take the second operand as a
+        BUFFER, so a text Series arrives as its dictionary codes and an int64
+        Series is cast to the left operand's dtype -- see
+        `_text_right_operand_error` and `_int32_series_narrow_error`, which
+        carry the measured wrong answers. The literal case is
+        `_int32_literal_error`.
+
+        `side` is "right" for every one of them: `_elementwise` and `compare`
+        put the buffer on the left by construction (`ir_map(out, inp, fn,
+        value)`), so the narrowing and the codes both land on the right.
+        """
+        if isinstance(other, Series):
+            if other._logical == "text":
+                raise _text_right_operand_error(fn, other)
+            if self._logical == "int32" and other._logical == "int64":
+                vals = np.asarray(other._values, dtype=np.int64)
+                if (vals.size
+                        and (int(vals.min()) < _INT32_MIN
+                             or int(vals.max()) > _INT32_MAX)):
+                    # the wrap the driver actually performs, shown to the user
+                    narrowed = (((vals + (2 ** 31)) % (2 ** 32)) - (2 ** 31))
+                    raise _int32_series_narrow_error(fn, other,
+                                                     narrowed.tolist())
+            return
+        # An int LITERAL wider than int32 on an int32 column. `bool` is a
+        # subclass of `int` and is deliberately exempt: pandas defines
+        # `True + 1`, and it is inside the window anyway.
+        if (self._logical == "int32" and isinstance(other, int)
+                and not isinstance(other, bool)
+                and not (_INT32_MIN <= other <= _INT32_MAX)):
+            raise _int32_literal_error(fn, self._name, other)
+
     def _elementwise(self, fn, other):
         if self._logical == "text":
             raise ValueError(
                 f"Text Series '{self._name}' has no arithmetic (codes are not values). "
                 "Fix: filter/sort/to_numpy only."
             )
+        self._refuse_operand(fn, other)
         a = self._kernel.alias
         jobs = [self._source("s")]
         if isinstance(other, Series):
@@ -325,6 +461,15 @@ class Series:
             raise ValueError(
                 f"unknown compare op {op!r}: use one of {list(_CMP_OPS)}."
             )
+        # A TEXT Series on the right is the same trap the arithmetic path had
+        # and for the same reason: `ir_compare` takes its right operand as a
+        # BUFFER, and a text Series IS a buffer -- of dictionary codes, which
+        # are ranks. All six operators answered a number before this check.
+        # The int32 window is NOT re-checked here: `ir_compare` was measured
+        # against the pandas oracle on an int32-vs-int64-out-of-range fixture
+        # and agrees row for row, so it does not narrow and carries no guard.
+        if isinstance(other, Series) and other._logical == "text":
+            raise _text_right_operand_error(op, other)
         a = self._kernel.alias
         jobs = [self._source("s")]
         if isinstance(other, Series):

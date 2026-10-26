@@ -446,6 +446,34 @@ class Chain:
         right_is_expr = isinstance(right, Expr)
         right_is_str = isinstance(right, str)
         if not left_is_text:
+            # A TEXT column on the RIGHT is the same trap the `bin` family
+            # closed in `_refuse_text_bin`, on the comparison side and for
+            # the same reason: `ir_compare` takes its right operand as a
+            # BUFFER NAME (`Drivers/CPU/_lib/cpu.py:3139`), and a text column
+            # IS a buffer -- of `dictionary_encode` codes, which are RANKS.
+            # MEASURED on `n = [1,2,3]` (int32), `p = ['b','a','c']` (codes
+            # `[1,0,2]`), BEFORE this check:
+            #     n <  p -> 0 rows    n == p -> 1 row ['b']
+            #     n >= p -> 3 rows    n != p -> 2 rows ['a','c']
+            # Right shape, plausible rows, no exception; pandas raises
+            # TypeError for all four because there is no defined answer.
+            rtype = self._dtype_of(right, op) if right_is_expr else None
+            if rtype == "text":
+                colname = right.name if isinstance(right, Expr) else right
+                raise plan.fail(
+                    op,
+                    f"{_CMP_TO_NODE[cmp_op]} on TEXT column {colname!r} (the "
+                    "right operand) is refused: a text column is a "
+                    "dictionary_encode CODE vector in the DAG, and those "
+                    "codes are RANKS, not values, so comparing a numeric "
+                    "column against them answers a different question. "
+                    "Measured on n=[1,2,3] against p=['b','a','c']: "
+                    "'<' kept 0 rows, '==' kept 1, '>=' kept 3, '!=' kept 2 "
+                    "-- all plausible, none correct. v0 has no "
+                    "text-to-numeric comparison node.",
+                    f"compare membership instead: "
+                    f"q.c({colname!r}).str_eq('...') or "
+                    f"q.c({colname!r}).isin([...])")
             if right_is_str:
                 raise plan.fail(
                     op,
@@ -707,6 +735,77 @@ class Chain:
         return cmp_op, left, right
 
     # -- expression binding ---------------------------------------------
+    def _refuse_int32_bin(self, fn, left, right, op):
+        """The int32 exactness window, on the `bin` family.
+
+        `docs/API.md` guards table promises "a BIGINT key or literal above
+        2**31 -> ValueError rather than silent narrowing". MEASURED on this
+        tree, BEFORE this guard, `a = [-1, 0, 1]` (int32) with a literal or an
+        int64 column of `4294967295`:
+
+        * LITERAL `a + 2**31`, `a + 2**40`, `a - 2**31-1` -> the FROZEN CPU
+          driver raised CPython's own `OverflowError: Python int too large to
+          convert to C long` from `Drivers/CPU/_lib/cpu.py:3151` (`r = a + b`)
+          -- names no column, offers no fix, and is not the engine's error;
+        * COLUMN `a + g` where `g` is int64 `4294967295` -> **no exception at
+          all**: `ir_map` computes on the LEFT operand's dtype, so `g` is cast
+          to int32 first (`4294967295 mod 2**32 == -1`) and the answer is
+          `[-2, -1, 0]` where the correct answer is `[4294967294, 4294967295,
+          4294967296]`. Measured identically on add / sub / mul / div, on
+          both the Chain and the `Series` boundary.
+
+        `== != < <= > >=` are deliberately NOT guarded: `ir_compare` was
+        measured against the pandas oracle on this exact fixture and agrees
+        row for row, so it does not narrow.
+
+        The value read is the SAME out-of-graph `material()` read `_bind_isin`
+        and `_refuse_null_key` already perform, so no new mechanism enters
+        this facade.
+        """
+        if self._dtype_of(left, op) != "int32":
+            return
+        window = (plan.INT32_MIN, plan.INT32_MAX)
+        if isinstance(right, Expr):
+            if self._dtype_of(right, op) != "int64":
+                return
+            col = self._col(right.name, op)
+            values, _ = self.material(col)
+            arr = np.asarray(values, dtype=np.int64)
+            if not arr.size:
+                return
+            lo, hi = int(arr.min()), int(arr.max())
+            if window[0] <= lo and hi <= window[1]:
+                return
+            narrowed = ((((arr + (2 ** 31)) % (2 ** 32)) - (2 ** 31))).tolist()
+            raise plan.fail(
+                op,
+                f"{plan.MAP_FN[fn]} on int32 column "
+                f"{left.name if isinstance(left, Expr) else left!r} with "
+                f"int64 column {col.name!r} holding {arr.tolist()}: those "
+                f"values are outside the int32 window {list(window)} and "
+                f"narrow to {narrowed}. ir_map computes on the LEFT operand's "
+                "dtype, so this answers a plausible wrong number with no "
+                f"exception (measured: [-1, 0, 1] + [4294967295] answers "
+                "[-2, -1, 0] where the answer is [4294967294, 4294967295, "
+                "4294967296]). docs/API.md promises ValueError rather than "
+                "silent narrowing.",
+                "make BOTH operands int64: reload the int32 column as int64 "
+                "(from_pandas / from_numpy with int64 values) so the left "
+                "dtype is int64 too")
+        if (isinstance(right, int) and not isinstance(right, bool)
+                and not (window[0] <= right <= window[1])):
+            raise plan.fail(
+                op,
+                f"{plan.MAP_FN[fn]} with the literal {right} on int32 column "
+                f"{left.name if isinstance(left, Expr) else left!r}: {right} "
+                f"is outside the int32 window {list(window)}, and the FROZEN "
+                "CPU driver answers CPython's own 'OverflowError: Python int "
+                "too large to convert to C long' (Drivers/CPU/_lib/cpu.py:"
+                "3151), which names no column and carries no fix. "
+                "docs/API.md promises a shaped ValueError here.",
+                "load the column as int64 (from_pandas / from_numpy with "
+                "int64 values) and do the arithmetic there")
+
     def _bind(self, expr, op="filter"):
         """Expr -> (node name, declared logical dtype or None).
 
@@ -741,6 +840,7 @@ class Chain:
                 # BEFORE any bind: the guards must not even emit the left
                 # operand's own node, so a refusal leaves jobs[] untouched.
                 self._refuse_text_bin(left, right, plan.MAP_FN[fn], op)
+                self._refuse_int32_bin(fn, left, right, op)
                 if fn == "truediv":
                     self._refuse_int_div(left, op)
                 lnode, _ = self._bind(left, op)
