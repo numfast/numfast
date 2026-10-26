@@ -16,7 +16,8 @@ exists because a number taken by eye in that document was once a lie.
 | **HYPOTHESIS** | believed, not checked. Do not rely on it. |
 | **UNKNOWN** | nobody has established this. Treated as broken. |
 
-Audit date: **2026-10-04**, commit `f2af608`, Windows, Python 3.14.6,
+Audit date: **2026-10-18** (guard fixes in §7 and §11; earlier entries audited
+2026-10-04 at commit `f2af608`), Windows, Python 3.14.6,
 numpy 2.5.1, pandas 3.0.3, CPU backend.
 Reproduction for every **PROVEN**/**MEASURED** row:
 
@@ -148,7 +149,7 @@ reads the validity sidecar and is correct.
 **Consequence for you.** If a column can hold NULL, compare with
 `to_pandas()` or read `Series.validity` — never with `to_numpy()`.
 
-## 7. Arithmetic on a text column computed on dictionary codes — **FIXED 2026-10-04; kept here because the before-state is the evidence**
+## 7. Arithmetic on a text column computed on dictionary codes — **FIXED 2026-10-04; found STILL LIVE on the Series boundary 2026-10-18 and fixed there too**
 
 **MEASURED 2026-10-04, before the fix.** Column `k` = `["b","a","c"]` (text),
 column `v` = `[1.0, 2.0, 3.0]`. **No guard fired on any of these**, and the
@@ -164,9 +165,7 @@ answer was a correct-shaped wrong number:
 | `**` | `q.c('k') ** q.c('v')` | raises | blocked by an unrelated driver guard ("array exponent"), **not** by a text guard |
 
 Five of the six arithmetic operators were unguarded on text; `pow` was blocked
-for a different reason and needed its own check. Six of six are now guarded —
-measured 6 of 6 on the `["b","a","c"] + [1,2,3]` fixture, the codes being
-`[1, 0, 2]` because the sidecar is sorted. Note that `==`/`!=` were already
+for a different reason and needed its own check. Note that `==`/`!=` were already
 guarded against text misuse, and so are `<`/`<=`/`>`/`>=` (refused: ordering on
 text needs a collation the engine does not define).
 
@@ -175,16 +174,56 @@ text needs a collation the engine does not define).
 either operand is a TEXT column, **before any node is emitted**, naming the
 column, the side it was on, and the cause: a text column is a
 `dictionary_encode` code vector in the DAG and those codes are **ranks, not
-values**. All six now raise `ValueError` in the engine's own error shape;
-`tests/fast/test_release_blockers.py::test_3_arithmetic_on_text_refuses_loudly`
-and `::test_3_text_column_against_a_numeric_column_refuses` pin it.
+values**.
+
+**MEASURED 2026-10-18 — that fix was HALF of the claim, and the half that was
+missing is the half the table above is written in.** The table spells `q.c(...)`,
+which is the `Chain`. The same question is also askable on a `Series`, and
+`Series._elementwise` / `Series.compare`
+(`src/numfast/_lib/series.py`) each checked `self._logical == "text"` **and
+nothing else**. So a NUMERIC Series on the left and a TEXT Series on the right
+went straight to the driver — `ir_map` / `ir_compare` take the right operand as
+a BUFFER, and a text Series *is* a buffer, of dictionary codes. On
+`n = [1, 2, 3]` (int32) against `p = ['b','a','c']` (codes `[1, 0, 2]`):
+
+| Op | NumFast answered | pandas says |
+|---|---|---|
+| `n + p` | `[2, 2, 5]` | `TypeError` |
+| `n - p` | `[0, 2, 1]` | `TypeError` |
+| `n * p` | `[1, 0, 6]` | `['b', 'aa', 'ccc']` (string repetition) |
+| `n / p` | `[1, -2147483648, 2]` | `TypeError` |
+| `n == p` | `[True, False, False]` | `[False, False, False]` |
+| `n != p` | `[False, True, True]` | `[True, True, True]` |
+| `n < p` | `[False, False, False]` | `TypeError` |
+| `n <= p` | `[True, False, False]` | `TypeError` |
+| `n > p` | `[False, True, True]` | `TypeError` |
+| `n >= p` | `[True, True, True]` | `TypeError` |
+
+Ten operators, ten plausible numbers, no exception — and for `==`/`!=` a correct
+answer existed and was not produced. The same one-sided guard was in
+`Chain._cmp_guard`: it tested the LEFT operand for text and then only the RIGHT
+for `str`, so `filter(n < p)` kept **0 rows**, `n == p` kept **1**,
+`n >= p` kept **3**, `n != p` kept **2** out of three — plausible row counts,
+none of them the answer to the question asked.
+
+**FIXED 2026-10-18.** `Series._refuse_operand` (`src/numfast/_lib/series.py`)
+refuses a TEXT Series on the right of `_elementwise` and `compare`, before any
+node is built; `Chain._cmp_guard` refuses a TEXT column on the right of a
+comparison the same way `_refuse_text_bin` does. All name the column, the side
+and the cause. Pinned by
+`tests/fast/test_consumer_silent_wrong_answers.py`, which **recomputes each
+wrong answer live** from the engine's own codes before asserting that the guard
+fires — a test that only asserts the refusal would pass just as well if the
+underlying arithmetic had been correct all along.
 
 **Consequence for you.** Arithmetic on a text column is no longer possible by
-accident. The honest route is to measure the text first: `q.c('k').str_len()`
-returns an int32 code-point **count**, and arithmetic on a count is defined —
-`q.c('k').str_len() + 1` means what it says and matches `df['k'].str.len() + 1`
-exactly. `ir_map` has no text mode: it is one numeric buffer plus a scalar, so
-there is no lowering that would have been correct.
+accident, on either boundary. The honest route is to measure the text first:
+`q.c('k').str_len()` returns an int32 code-point **count**, and arithmetic on a
+count is defined — `q.c('k').str_len() + 1` means what it says and matches
+`df['k'].str.len() + 1` exactly. `ir_map` has no text mode: it is one numeric
+buffer plus a scalar, so there is no lowering that would have been correct.
+On a `Series`, decode with `to_numpy()` first; `* 2` then means what pandas
+says it means.
 
 ## 8. `group` silently drops a key whose measure is entirely NULL — **PROVEN, and it is silent**
 
@@ -298,10 +337,423 @@ No `fill_null` on the surface, and it is not in the v0 registry.
 be applied consistently across chunk boundaries, and the chunk planner cannot
 express that. Until it can, `fill_null` would be a row-count or value trap.
 
+## 11. The BIGINT guard leaked, and one half of it narrowed silently — **FIXED 2026-10-18; both halves were PROVEN before the fix**
+
+`docs/API.md` guards table promised, and the README repeats, that "a BIGINT key
+or literal above 2³¹ raises, naming the column, rather than narrowing
+silently". **MEASURED 2026-10-18 on commit `d9c8751`, it did not.** Two ways,
+one loud and one quiet.
+
+### 11a. The literal — the documented `ValueError` was CPython's `OverflowError`
+
+An int **literal** outside `[-2**31, 2**31-1]` on an int32 column did not raise
+the engine's shaped error. It raised CPython's own, from inside the FROZEN CPU
+driver (`Drivers/CPU/_lib/cpu.py:3151`, `r = a + b`):
+
+```
+>>> q.query(t).derive('z', q.c('a') + 2**40)      # accepted, no error
+>>> q.query(t).derive('z', q.c('a') + 2**40).compile()
+OverflowError: Python int too large to convert to C long
+```
+
+Measured for `2**31`, `-(2**31)-1` and `2**40`, on **both** the `Chain`
+(`compile()`) and the `Series` boundary. It is not a `ValueError`, it names no
+column, it carries no `Fix:`, and it arrives two calls away from where the
+literal was written.
+
+### 11b. The key — no exception at all, and a wrong number
+
+Worse, and this is the one that matters. An int64 **column** on the right of an
+int32 column did not raise anything: `ir_map` computes on the **LEFT** operand's
+dtype, so the right operand is cast to int32 first. `4294967295 mod 2**32` is
+`-1`, and the arithmetic then proceeds on the rank:
+
+```
+a = [-1, 0, 1]   (int32)          g = [4294967295]*3   (int64)
+
+a + g -> [-2, -1, 0]     correct: [4294967294, 4294967295, 4294967296]
+a - g -> [ 0,  1, 2]     a * g -> [1, 0, -1]     a / g -> [0, 0, 0]
+```
+
+Correct answers are `[4294967294, 4294967295, 4294967296]`. Measured identically
+through `Series` and through `Chain`, on add / sub / mul / div.
+
+`== != < <= > >=` are **not** affected: `ir_compare` was measured against the
+pandas oracle on the same fixture and agrees row for row, so it does not
+narrow. They carry no guard, and a test asserts they still work — a guard wider
+than the defect is its own lie.
+
+**FIXED 2026-10-18.** Two guards, both at the boundary where the operand is
+still in hand, both before any node is emitted:
+
+* `Series._refuse_operand` (`src/numfast/_lib/series.py`) — a TEXT Series, an
+  out-of-window int literal, or an out-of-window int64 Series on the right;
+* `Chain._refuse_int32_bin` (`src/Semantic/TableExpr/_lib/chain.py`) — the same
+  two integer cases on the `bin` family, reusing the out-of-graph `material()`
+  read that `_bind_isin` and `_refuse_null_key` already perform.
+
+Both name the offending value (including the value it narrows to, computed and
+shown), the operator, the int32 window, and the fix. The window itself lives in
+one place per boundary (`_INT32_MIN`/`_INT32_MAX`, and `plan.INT32_MIN`/
+`plan.INT32_MAX`).
+
+Pinned by `tests/fast/test_consumer_silent_wrong_answers.py`, which replays the
+narrowing in numpy to show `[-2, -1, 0]` is what the driver computes, asserts
+it differs from the oracle, and only then asserts the refusal.
+
+**Consequence for you.** An int32 column can no longer be combined with
+something wider. Make **both** operands int64 — reload the int32 column as
+int64 (`from_pandas` / `from_numpy` with int64 values) so the *left* dtype is
+int64 too. int64 on both sides is exact and is what `README` and
+`KNOWN_LIMITATIONS.md` have always promised.
+**MEASURED** 2026-10-04: absent from `Chain` and from `Expr`.
+
+**Why.** Filling is not chunkable over the current layout: a fill value has to
+be applied consistently across chunk boundaries, and the chunk planner cannot
+express that. Until it can, `fill_null` would be a row-count or value trap.
+
 **What to do instead.** `filter(q.c('k').is_null().not_())` to drop NULL rows,
 or `derive` a replacement column with `isin` / `str_eq`.
 
 ---
+
+## 12. `window` on the v0 surface is still absent — the frozen-driver fix is still OWED; an EXACT Layer-3 path exists in `develop/` only — **PROVEN (develop) / still owed (v0)**
+
+**This entry does not change §1.** `app.window` is still absent from the
+consumer facade and still not in the v0 registry. The pinning test
+`test_consumer_surface.py::test_v0_is_44_names_and_has_no_window_or_or`
+(v0 = 44 names) and the "Absent, on purpose" note in `docs/API.md` are
+untouched by the Layer-3 work below.
+
+**What is PROVEN (2026-10-18, `develop/rolling_window/`).** An exact rolling
+path now exists at Layer 3 — `develop/`, not shipped, not in the wheel, not in
+v0 — reachable via `kernel.alias` once the Builder mounts the Extension. It
+provides `rolling_sum`, `rolling_mean`, `rolling_min`, `rolling_max`,
+`rolling_stddev` over ROW POSITION and accumulates in exact Python `int`, never
+float64:
+
+* **Exactness above 2^53 — PROVEN.** A window sum of `2^53 + 1` is returned
+  EXACTLY. The test asserts the exact integer AND asserts
+  `float64(2^53+1) == 2^53`, i.e. that no float64 round-trip occurred.
+* **Absence is a mask, not a value — PROVEN.** The first `w-1` rows have no
+  window yet: values `0`, `validity False`, so a consumer can tell "no window
+  yet" from "a window of zeros". `w > len(series)` ⇒ ALL rows absent; empty
+  input ⇒ empty output, all absent, no exception.
+* **No silent narrowing — PROVEN.** A sum outside int64 raises a shaped
+  `ValueError` naming the exact value, the cause and a `Fix:`, rather than
+  returning a wrong number.
+
+**What is still OWED, and is NOT done here.** The reason `window` is withheld
+(§1) is that the CANONICAL/frozen `ir_rolling_sum` accumulates in float64 and
+loses exactness silently. **That driver is FROZEN and has NOT been fixed.**
+This work deliberately sits ABOVE the frozen driver, on buffers: it does not
+patch `Runtime` / `Planner` / `GPU_Driver` / `CPU_Driver` / `NumericSeries` and
+changes no frozen ABI. Consequence: `window` remains absent from the v0 surface
+by design. Bringing `window` into v0 still requires the frozen-driver exactness
+fix, which is owed as separate work and is not delivered by anything above.
+
+**Stddev formula differs from the frozen primitive (deliberate).**
+`ROLLINGSTDDEV_SLICE_SPEC` S98 pins the frozen `_lib/rolling_stddev` to the
+naive float formula `E[X²]−E[X]²` (AS-IS, "Welford out of scope"). This Layer-3
+`rolling_stddev` instead uses the exact two-moment identity
+`var = (w·Σx² − (Σx)²)/w²` with Python-int accumulators, so there is no
+catastrophic cancellation. It does not touch the frozen primitive; the two are
+separate paths and are not bit-identical.
+
+**Reproduction (Windows, one process):**
+
+```bash
+export PYTHONPATH="C:/App/numfast/numfast/src;C:/App/numfast/app-builder"
+python -m pytest develop/rolling_window/_lib/test_rolling_window.py -q
+```
+
+---
+
+## 13. A GPU linear-recurrence scan exists in `develop/` — exact inside a MEASURED domain, and it is NOT the EMA row — **PROVEN (develop)**
+
+**What it is.** `develop/gpu_linscan/` is a Builder Extension (`.toml` + entry +
+`_lib/`) that computes a first-order linear recurrence on the GPU with an
+**exact i64 accumulator** and **per-tile scaling**:
+
+    A[i] = weight * A[i-1] + values[i]          A[-1] = seed
+
+The state is the canonical oracle's exact pair `num/divisor` with a **fixed**
+denominator (`trading/extensions/_lib/exact.py::rat_recurse`, which never
+divides), the numerator evolves as `num[i] = weight*num[i-1] + divisor*B[i]`,
+and the row is written with **one** correctly-rounded division — the same count
+as the oracle's `exact_ratio`. Its own wgpu device requests `shader-int64` and
+`shader-f64` explicitly, because `Fused`'s device has an EMPTY feature set
+(`Fused/_lib/fused.py::_DeviceContext.__init__` calls `request_device_sync()`
+with no `required_features`). **`Fused` was not modified.**
+
+**The two passes, and where the serial dependency is.** Pass 1 reduces every
+tile to one affine monoid `(P, C)` from zero, fully parallel over tiles. Pass
+1b scans the tile monoids into the per-tile carries — **this is the serial
+pass**: one step per tile, grouped into constant-scale segments that the host
+chains in exact Python integers. Pass 2 re-runs every tile from its true start
+state and is parallel over tiles. **MEASURED: 512 rows over 8 tiles collapse
+the serial chain to 16 elements (32x); inside a tile the cross-thread part is
+resolved by the 6-step workgroup scan and each thread still walks its own
+`chunk` rows.** The chain is the tile, not the series.
+
+**The measured domain (MEASURED 2026-10-20, `weight=1`, `divisor=1`, values in
+[90, 110], 10 trials each).** Bit-identical to the canonical oracle on **every
+row** for 400 rows (10/10 trials) and 500 rows (5/5 trials). **REFUSED** at
+row **592** for 600 rows (5/5 trials); with `divisor=2` the state is twice as
+wide and the refusal moves to row **296** (300-row series, 5/5). The refusal
+is an `OverflowError` naming the row — the scan never wraps.
+
+**Every measured failure mode.**
+
+* **The state leaves i64 — MEASURED.** The exact state of a prefix sum grows
+  by ~2**53 per row, so the domain is bounded by the **state size**, not by the
+  tile size: 500 rows fit, 592 is the wall for values around 100. The scan
+  refuses with the row number instead of narrowing.
+* **The per-tile scale buys range and costs a hand-off — MEASURED.** On a
+  series whose level steps up (the global scale needs **82 bits**, 10/10
+  trials), the per-tile policy scans **10/10** trials and the bit-exact policy
+  **refuses 10/10**. The per-tile hand-off re-expresses the carried state in
+  the next tile's scale; when that scale rises the re-expression drops bits,
+  and the row lands within **one ulp** of the exact value (measured: no row
+  deviated by more than 1 ulp). The number of such hand-offs is counted and
+  returned in the result's `info`.
+* **A wide range inside EVERY tile is not rescued — MEASURED.** The same
+  fixture with random exponents: the per-tile policy refuses 10/10, because
+  the tile's own span is still too wide for i64.
+* **The Wilder/EMA row is NOT in the domain — MEASURED, and this is the
+  finding.** The EMA row `A_i = ((p-1)A_{i-1} + 2V_i)/(p+1)` divides by
+  `period+1` at **every** step, so its exact state carries the denominator
+  `(period+1)**i`, which does not cancel. The exact state therefore leaves i64
+  after **5 rows** (period 2), **3** (period 5), **2** (period 14) and **2**
+  (period 20) — measured, and matching `(62-53)//log2(period+1)`. A parallel
+  scan removes the SERIAL dependency; it cannot remove a STATE-SIZE dependency.
+  **So the scan does not make the exact EMA/RSI/ATR/ADX/MACD long-series
+  exact.** It makes the exact bounded-state family (cumsum, weighted sums)
+  exact and parallel.
+* **The scan's own row has no decay, so it has no warm-up shortcut — PROVEN
+  by construction.** `A[i] = weight*A[i-1] + values[i]` does not contract, so
+  the seed's influence never vanishes and starting from a window average would
+  change the answer. The scan starts at row 0 with `A[-1] = seed` (default
+  `0.0`), and the tiles near the start carry that seed exactly. The DECAYING
+  row does have a bound: the seed's contribution drops below one ulp of the
+  signal after `k = ceil(53*ln2/ln(divisor/weight))` rows. **MEASURED:**
+  decay 1/2 → 53 rows (bound 53), 13/14 → 480 (bound 496), 19/21 → 361 (368),
+  9/10 → 336 (349) — the measurement is at or under the derived bound in every
+  case.
+
+**Reproduction (Windows, one process):**
+
+```bash
+export PYTHONPATH="C:/App/numfast/numfast/src;C:/App/numfast/app-builder"
+python -m pytest develop/gpu_linscan/_lib/test_linscan.py -q
+```
+
+The discriminating test is
+`test_cross_thread_scan_is_bit_exact_and_a_per_row_implementation_is_not`:
+it runs the same bytes through the scan at four tile shapes and through a
+per-row reference that cannot see a previous row, asserts the per-row
+reference visibly disagrees with the oracle (else the test is void), asserts
+the scan agrees with the oracle bit-for-bit at every tile shape, and asserts
+the scan's answer does not depend on the tile shape — which a per-row-thread
+kernel cannot do.
+
+## 14. A GPU float64 affine-recurrence scan exists in `develop/` — INEXACT by construction, inside a MEASURED domain — **PROVEN (develop)**
+
+**What it is.** `develop/gpu_floatscan/` is a Builder Extension (`.toml` + entry +
+`_lib/`) that computes a first-order affine recurrence on the GPU in **float64**:
+
+    A[i] = step(A[i-1], x[i])                      A[-1] = seed
+
+with the two named trading rows — `ema_row(p)` = `((p-1)A + 2x)/(p+1)` and
+`wilder_row(p, k)` = `((p-1)A + kx)/p` — and two evaluation modes: `affine`
+(`A = decay*A + coeff*x`, float64 coefficients) and `scaled`
+(`A = (W*A + K*x)/Q`, exact integers, one division). Its own wgpu device
+requests `shader-f64` explicitly, because `Fused`'s device has an EMPTY
+feature set (`Fused/_lib/fused.py::_DeviceContext.__init__` calls
+`request_device_sync()` with no `required_features`). **`Fused` was not
+modified.** Device: NVIDIA GeForce RTX 2060, Vulkan, driver 617.14, wgpu-py
+0.31.1; the device granted exactly `['shader-f64']`.
+
+**Why it exists, given §13.** §13's scan is EXACT, and that is exactly why it
+cannot compute the Wilder/EMA row: that row divides by `period+1` at **every**
+step, so its exact state carries the denominator `(period+1)**i`, which does not
+cancel, and it leaves i64 after a measured 2-5 rows. A parallel scan removes
+the SERIAL dependency; it cannot remove a STATE-SIZE dependency. **This
+primitive is the other answer: carry the state in float64, where the
+denominator never appears, and pay a MEASURED inexactness instead of an
+exactness that runs out of bits.** It is inexact by construction, and the
+inaccuracy is characterised below rather than assumed.
+
+**The two passes, and where the serial dependency is.** Pass 1 reduces every
+tile to one affine monoid `(P, C)` from zero, fully parallel over tiles. Pass
+1b scans the tile monoids into the per-tile carries — **this is the serial
+pass**: one step per tile. Unlike §13 it is **ONE dispatch**, because a float
+carry needs no rescaling and there is therefore nothing for the host to chain.
+Pass 2 re-runs every tile from its true start state and is parallel over
+tiles.
+
+**The measured serial collapse.** At `n = 65536`, `chunk = 8`: 128 tiles, and
+the serial chain is **22 elements** (6 workgroup-scan steps + 2 tiles per
+propagate thread + 8 rows per apply thread + 6 workgroup-scan steps) against
+65536 — a **2979x** structural collapse. **MEASURED in wall clock on the same
+device, against the same arithmetic run serially (one thread, one row at a
+time, the `serial_rows` entry point): 3.76 ms vs 39.92 ms — 10.6x.** At
+`n = 1048576`: 2048 tiles, chain **52** elements (**20165x** structural),
+**measured 26.2 ms vs 500.8 ms — 19.1x.** The measured speed-up is smaller
+than the structural collapse because at these sizes the scan is bound by its
+three dispatches and the read-back, not by the arithmetic; the measured number
+is the one reported.
+
+**The measured error matrix** (EMA row `((p-1)A + 2x)/(p+1)`, canonical
+trading initialisation `A[0] = x[0]`, `chunk = 8`, seed 42, cent-denominated
+prices; `scaled` mode; the `affine` mode is within a factor 1.1 of it
+throughout). `scan_rel` is the max relative deviation from the **canonical
+exact oracle** (`trading/extensions/_lib/exact.py::rat_recurse` +
+`mean_exact`, one correctly-rounded division per row, loaded read-only by
+path); `scan_ulp` is the same deviation in float64 spacings; `ser_rel` is the
+**plain serial float64 recurrence** against the same oracle — the error
+FLOATING POINT adds, which the scan neither causes nor can remove; and
+`scan_vs_ser` is the error the **PARALLELISM** adds, which is the number that
+says whether the collapse is free.
+
+| n | p | scan_rel | scan_ulp | ser_rel | scan_vs_ser |
+|---|---|---|---|---|---|
+| 1024 | 2 | 2.894e-16 | 2.0 | 1.559e-16 | 3.031e-16 |
+| 1024 | 5 | 4.186e-16 | 3.0 | 2.975e-16 | 5.581e-16 |
+| 1024 | 14 | 5.708e-16 | 4.0 | 4.368e-16 | 5.820e-16 |
+| 1024 | 20 | 5.670e-16 | 4.0 | 7.031e-16 | 7.131e-16 |
+| 1024 | 50 | 8.363e-16 | 6.0 | 7.143e-16 | 1.283e-15 |
+| 1024 | 200 | 6.839e-15 | 48.0 | 1.715e-15 | 7.266e-15 |
+| 1024 | 1000 | 2.111e-14 | 147.0 | 1.630e-15 | 2.182e-14 |
+| 1024 | 10000 | 3.610e-14 | 237.0 | 2.285e-15 | 3.411e-14 |
+| 4096 | 2 | 2.894e-16 | 2.0 | 1.566e-16 | 3.031e-16 |
+| 4096 | 14 | 5.708e-16 | 4.0 | 5.735e-16 | 7.082e-16 |
+| 4096 | 200 | 6.875e-15 | 48.0 | 2.145e-15 | 7.828e-15 |
+| 4096 | 1000 | 2.490e-14 | 175.0 | 3.127e-15 | 2.771e-14 |
+| 4096 | 10000 | 1.087e-13 | 737.0 | 3.040e-15 | 1.109e-13 |
+| 16384 | 2 | 2.894e-16 | 2.0 | 1.568e-16 | 3.085e-16 |
+| 16384 | 14 | 5.782e-16 | 4.0 | 5.785e-16 | 7.292e-16 |
+| 16384 | 200 | 7.004e-15 | 49.0 | 2.145e-15 | 8.548e-15 |
+| 16384 | 1000 | 2.510e-14 | 176.0 | 3.277e-15 | 2.778e-14 |
+| 16384 | 10000 | 1.889e-13 | 1325.0 | 7.163e-15 | 1.915e-13 |
+| 65536 | 2 | 2.969e-16 | 2.0 | 1.570e-16 | 3.111e-16 |
+| 65536 | 14 | 5.815e-16 | 4.0 | 5.877e-16 | 8.658e-16 |
+| 65536 | 200 | 7.012e-15 | 49.0 | 2.417e-15 | 8.625e-15 |
+| 65536 | 1000 | 2.514e-14 | 177.0 | 3.838e-15 | 2.844e-14 |
+| 65536 | 10000 | 1.981e-13 | 1394.0 | 1.251e-14 | 2.102e-13 |
+
+**The tolerance, and where it holds.** The stated tolerance is **1e-13
+relative** and **200 float64 spacings**, and it is the measured envelope, not a
+wish:
+
+* **It HOLDS (MEASURED)** for finite inputs, a **contracting** row
+  (`0 <= decay < 1`), **period 2..1000** and **series length 1024..65536**. The
+  largest deviation measured inside that domain is **2.54e-14 relative /
+  178 ulps** (period 1000, `affine` mode) — a factor of 4 inside the
+  tolerance.
+* **The deviation does NOT grow with the series length — MEASURED.** For every
+  period up to 1000 the numbers above are the same at 1024, 4096, 16384 and
+  65536 rows. The reason is structural: the row contracts, the state
+  converges, and the rounding noise is bounded by the row's **memory length**
+  `1/(1-d**2)`, not by the size of the state. **This is the decisive
+  difference from §13**, whose domain was bounded by the state size and
+  refused to go past ~600 rows.
+* **The `affine` mode's rounded coefficients cost a BOUNDED amount —
+  MEASURED.** The float64 rendering of the decay factor is off by up to half
+  an ulp, and one might expect that error to be multiplied by the number of
+  rows the state travels. It is not: the measured drift between the two modes
+  is **at most 1.33e-15** over every `(n, p)` measured, because a contractive
+  row's fixed point depends on the coefficients, not on the journey. The
+  `scaled` mode avoids the question entirely (its coefficients are exact
+  integers) and is the one to use when the coefficient rounding must not be
+  there at all.
+
+**Every measured failure mode.**
+
+* **A long memory leaves the tolerance — MEASURED.** The deviation grows with
+  the row's memory length `1/(1-d**2)`. At **period 10000** it is
+  **1.98e-13 relative / 1394 ulps** at 65536 rows — **outside both stated
+  tolerances** (and it grows with `n` there, because the memory length
+  5000 rows becomes comparable to the series length: 3.61e-14 at 1024 rows →
+  1.98e-13 at 65536).
+* **The state crossing zero leaves the tolerance — MEASURED.** On a level step
+  from `+1e4` to `-1e4` with the Wilder row at period 200 (decay 0.995), the
+  state crosses zero and the relative deviation at the rows it crosses is
+  **8.93e-13** (the exact value at the worst row is 14.17 out of a 1e4
+  scale) — outside the tolerance. The **absolute** deviation there is
+  2.18e-11, i.e. the ordinary float rounding of the inputs, and that is the
+  number to look at on such a series. A relative tolerance is not a tolerance
+  on a series whose state passes through zero.
+* **A row with no decay leaves float64 — MEASURED.** `decay >= 1` has no
+  warm-up bound and no bounded state: with `decay = 2` the first non-finite
+  output is at **row 1017** and **3079 of 4096** outputs are non-finite. The
+  scan does not refuse such a row — the row is well defined — it **reports**
+  the non-finite count in the result's `info`.
+* **An exact cancellation in the row's step is computed EXACTLY — MEASURED
+  NEGATIVE.** With `x[1] = -w*x[0]/k` the row's step subtracts two nearly
+  equal large numbers. The deviation there is not small, it is **0.0** — the
+  products by the row's small integer coefficients are exactly representable
+  whenever the cancellation is exact, so there is no rounding left for a
+  deviation to come from. The failure mode that was expected ("the relative
+  deviation is unbounded where the state is near zero") **does not occur for a
+  contractive row**; a measured negative is a result too.
+* **The state in the subnormal range — MEASURED, and it does not break the
+  relative tolerance.** With the state decaying into the subnormals the
+  absolute deviation is one subnormal ulp (4.94e-324) and the relative
+  deviation is 4.94e-24.
+
+**The warm-up — MEASURED, against §13's rows and bound.** The seed's
+contribution falls below one ulp after `k = ceil(sigma*ln2/ln(q/w))` rows.
+**The bound is the SAME NUMBER in both primitives** — the decay factor is a
+property of the row, not of the representation — and the measurement on the
+**same four rows** §13 measured gives:
+
+| w/q | decay | float scan (bit identity) | float scan (one ulp) | bound | §13 measured | §13 bound |
+|---|---|---|---|---|---|---|
+| 1/2 | 0.500000 | 53 | 53 | 53 | 53 | 53 |
+| 13/14 | 0.928571 | 482 | 482 | 496 | 480 | 496 |
+| 19/21 | 0.904762 | 366 | 366 | 368 | 361 | 368 |
+| 9/10 | 0.900000 | 339 | 339 | 349 | 336 | 349 |
+
+The float scan's measured warm-up is **at or under the derived bound in every
+case** and within **5 rows** of §13's measurement. (The `(19,21)` row is
+`ema_row(20)`, not `wilder_row(21)` — `w = q-2`, not `q-1`; using the wrong
+row moves the bound from 368 to 753 and the comparison is meaningless.)
+
+**The discriminating test** is
+`test_the_scan_resolves_the_dependency_and_a_per_row_implementation_does_not`:
+it runs the same bytes through the scan at four tile shapes and through a
+per-row reference that cannot see a previous row, asserts the per-row
+reference visibly disagrees with the oracle (else the test is void), asserts
+the scan agrees with the oracle **within the stated tolerance** at every tile
+shape, and asserts the scan's answers agree with each other across tile
+shapes — which a per-row-thread kernel cannot do. The breaking cases are
+pinned too: `test_the_broken_cases_are_measured_not_hidden`,
+`test_an_exact_cancellation_is_computed_exactly`.
+
+**Reproduction (Windows, one process):**
+
+```bash
+export PYTHONPATH="C:/App/numfast/numfast/src;C:/App/numfast/app-builder"
+python -m pytest develop/gpu_floatscan/_lib/test_floatscan.py -q
+```
+
+The full error matrix is regenerated (not transcribed) by the Extension's own
+public entry point:
+
+```bash
+export PYTHONPATH="C:/App/numfast/develop/gpu_floatscan;C:/App/numfast/numfast/src;C:/App/numfast/app-builder"
+python -c "import json; from gpu_floatscan import float_error_matrix; print(json.dumps(float_error_matrix(), indent=1))"
+```
+
+**One note on how to run it.** A `pytest develop/` sweep over the whole tree was
+already broken before this primitive existed — five sibling extensions
+(`columnar_io`, `gpu_int_acc_probe`, `gpu_linscan`, `rolling_window`,
+`sql_null`) carry the same `_lib/` package name, and pytest's package
+detection gives them all the same top-level module name, so they cannot be
+collected in one sweep. `develop/gpu_floatscan` is the sixth instance of that
+pattern, not a new kind of breakage. **The per-extension invocation above is
+the supported one** — it is what the other five extensions document too.
 
 ## Also true, not enumerated above
 
@@ -320,6 +772,9 @@ or `derive` a replacement column with `isin` / `str_eq`.
 * **BIGINT keys and literals raise** rather than narrowing. Logical values are
   `int32`, so a key or literal past 2³¹ is refused with the column named. Use
   `to_pandas()`/`from_pandas()` and let pandas hold the `int64`.
+  **Measured 2026-10-18: this was FALSE until then** — the literal raised a raw
+  CPython `OverflowError` and an int64 key narrowed silently. Both are fixed;
+  see §11.
 * **From-pandas dtype round-trip is not identity.** NumFast returns a *nullable*
   dtype where pandas' own `.loc[...] = None` upcast produced a plain float64
   with NaN. Values and order match; the dtype label may not. Use
