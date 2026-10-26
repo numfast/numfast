@@ -1,8 +1,27 @@
 # NumFast calibration profile -- ALL numbers measured (seed 42).
 # Regenerate: alias['calibrate'](force=True). Never hand-edit.
+#
+# HOW THIS FILE WAS PRODUCED. Every number under [cost] and [metrics] was
+# measured on this machine by the Planner's OWN calibration harness --
+# src/Runtime/Planner/_lib/calibrate.py, measure_matrix() + fit_profile(),
+# seed 42, reps 5, warmup 3 -- with the op list widened to the operations
+# the profile had never covered: map, cumsum, shift, groupby_multi. The
+# harness was loaded, not edited; the extension that loaded it lives in the
+# outer dev-env at develop/tests/tmp/calib5.
+#
+# [provenance] ties those numbers to the build they came from: the commit,
+# the sha256 of the GPU backend binary that ran them, the machine, and a
+# result digest over the measured tables. [refusals] names every operation
+# that is NOT on the GPU, and why.
+#
+# REGENERATION. The harness's own 'Regenerate' line above is incomplete on
+# its own: alias['calibrate'](force=True) re-measures the body, but the
+# harness's writer has no vocabulary for [provenance] or [refusals] and
+# DROPS them. Re-run the calib5 extension to get them back: a profile
+# without [provenance] is a profile that cannot be tied to a build.
 model_version = "calibrated_v1"
 profile_version = 2
-generated = "2026-09-10T21:07:19.522407+00:00"
+generated = "2026-10-20T14:34:04.530124+00:00"
 source = "measured:seed42"
 quick = false
 
@@ -17,91 +36,115 @@ vram_mb = "unknown"
 vram_source = "unknown"
 
 [cost]
-compare_cpu_a = 3.027098653983926e-07
-compare_cpu_b = 0.047272334605128655
+compare_cpu_a = 3.7655899665462654e-07
+compare_cpu_b = 0.049260738739806575
 compare_cpu_compile_ms = 0.0
-compare_gpu_a = 1.5331367570917452e-05
-compare_gpu_b = 2.18368765504737
-compare_gpu_compile_ms = 0.6466000049840659
-filter_cpu_a = 1.6139445508521068e-05
-filter_cpu_b = 0.06519401023276838
+compare_gpu_a = 1.0498531368050897e-05
+compare_gpu_b = 2.2020329171099284
+compare_gpu_compile_ms = 0.17359999765176326
+cumsum_cpu_a = 1.425923792150925e-06
+cumsum_cpu_b = 0.030174667140421274
+cumsum_cpu_compile_ms = 0.0
+cumsum_gpu_a = 2.1044236294100582e-05
+cumsum_gpu_b = 6.411488375109556
+cumsum_gpu_compile_ms = 0.7722000009380281
+filter_cpu_a = 1.5200716199618644e-05
+filter_cpu_b = 0.04262607227789861
 filter_cpu_compile_ms = 0.0
-filter_gpu_a = 3.9680687782399535e-05
-filter_gpu_b = 6.254238967323783
-filter_gpu_compile_ms = 0.1925000105984509
-gather_cpu_a = 5.750487666060963e-06
-gather_cpu_b = 0.005027056378245964
+filter_gpu_a = 2.8121384464323866e-05
+filter_gpu_b = 6.065210461716489
+filter_gpu_compile_ms = 0.54600001021754
+gather_cpu_a = 4.83436122740576e-07
+gather_cpu_b = 0.05950061902584092
 gather_cpu_compile_ms = 0.0
-gather_gpu_a = 1.9094851614985647e-05
-gather_gpu_b = 2.4350299653037535
-gather_gpu_compile_ms = 0.3301000106148422
-groupby_M100000_cpu_a = 2.13527177087648e-05
-groupby_M100000_cpu_b = 6.581061109803462
+gather_gpu_a = 1.3700429780625767e-05
+gather_gpu_b = 2.492880630006339
+gather_gpu_compile_ms = 0.5189999938011169
+groupby_M100000_cpu_a = 1.845396397253932e-05
+groupby_M100000_cpu_b = 5.0296333299936835
 groupby_M100000_cpu_compile_ms = 0.0
-groupby_M100000_gpu_a = 3.931848349984156e-05
-groupby_M100000_gpu_b = 13.92772777035134
-groupby_M100000_gpu_compile_ms = 3.505000000586733
-groupby_M10000_cpu_a = 4.038033033679198e-06
-groupby_M10000_cpu_b = 1.2800944435487809
+groupby_M100000_gpu_a = 2.9944669672563483e-05
+groupby_M100000_gpu_b = 12.656172221694659
+groupby_M100000_gpu_compile_ms = 1.8333000043639913
+groupby_M10000_cpu_a = 4.113723721698502e-06
+groupby_M10000_cpu_b = 1.189288891004657
 groupby_M10000_cpu_compile_ms = 0.0
-groupby_M10000_gpu_a = 2.5565450454855135e-05
-groupby_M10000_gpu_b = 6.158383328713372
-groupby_M10000_gpu_compile_ms = 0.0
-groupby_M100_cpu_a = 1.944729723749464e-06
-groupby_M100_cpu_b = 0.2349833375774324
+groupby_M10000_gpu_a = 1.7855075070342223e-05
+groupby_M10000_gpu_b = 5.238788887961871
+groupby_M10000_gpu_compile_ms = 1.193699994473718
+groupby_M100_cpu_a = 1.6290090199246692e-06
+groupby_M100_cpu_b = 0.2251666608370011
 groupby_M100_cpu_compile_ms = 0.0
-groupby_M100_gpu_a = 2.610390390716591e-05
-groupby_M100_gpu_b = 4.631688885436031
-groupby_M100_gpu_compile_ms = 0.32459998328704387
+groupby_M100_gpu_a = 1.684072070951537e-05
+groupby_M100_gpu_b = 4.284633339719019
+groupby_M100_gpu_compile_ms = 0.4427999956533313
 groupby_cardinalities = [100, 10000, 100000]
-mask_cpu_a = 3.1361763622694763e-07
-mask_cpu_b = 0.05556769654216474
+groupby_multi_cpu_a = 1.8563397356650807e-06
+groupby_multi_cpu_b = 0.22195164108730958
+groupby_multi_cpu_compile_ms = 0.0
+groupby_multi_gpu_a = 1.8376521792251485e-05
+groupby_multi_gpu_b = 4.445571064752408
+groupby_multi_gpu_compile_ms = 0.6139000033726916
+map_cpu_a = 1.266861993190863e-06
+map_cpu_b = 0.03170408446152895
+map_cpu_compile_ms = 0.0
+map_gpu_a = 1.0776669964343595e-05
+map_gpu_b = 2.345879921169928
+map_gpu_compile_ms = 0.5294000002322719
+mask_cpu_a = 2.1840615727144745e-07
+mask_cpu_b = 0.0630876935128778
 mask_cpu_compile_ms = 0.0
-mask_gpu_a = 2.756403089258387e-05
-mask_gpu_b = 2.161215415191549
-mask_gpu_compile_ms = 1.5046000044094399
-pack_keys_cpu_a = 1.0206246248732373e-05
-pack_keys_cpu_b = -0.06357777763494354
+mask_gpu_a = 1.851309837432399e-05
+mask_gpu_b = 2.39363692848673
+mask_gpu_compile_ms = 0.3228999994462356
+pack_keys_cpu_a = 7.1731681529783526e-06
+pack_keys_cpu_b = -0.16233888082852976
 pack_keys_cpu_compile_ms = 0.0
-pack_keys_gpu_a = 1.968812312507462e-05
-pack_keys_gpu_b = 5.178761109871427
-pack_keys_gpu_compile_ms = 0.232299993513152
-reduce_cpu_a = 9.064954566782036e-07
-reduce_cpu_b = 0.0631958842166655
+pack_keys_gpu_a = 1.4307792796669444e-05
+pack_keys_gpu_b = 4.715950000293863
+pack_keys_gpu_compile_ms = 1.0162000107811764
+reduce_cpu_a = 7.369720408432313e-07
+reduce_cpu_b = 0.10428101820957214
 reduce_cpu_compile_ms = 0.0
-reduce_gpu_a = 2.825265331728561e-06
-reduce_gpu_b = 2.54863255370573
-reduce_gpu_compile_ms = 0.574999998207204
-rng_fill_i32_cpu_a = 6.061451889864171e-05
-rng_fill_i32_cpu_b = 0.07516737719759448
+reduce_gpu_a = 2.0088733665668913e-06
+reduce_gpu_b = 2.454185417337893
+reduce_gpu_compile_ms = 0.0
+rng_fill_i32_cpu_a = 6.211515071940997e-05
+rng_fill_i32_cpu_b = 0.08464188249431714
 rng_fill_i32_cpu_compile_ms = 0.0
-rng_fill_i32_gpu_a = 1.13015010287053e-05
-rng_fill_i32_gpu_b = 2.2099830882010525
-rng_fill_i32_gpu_compile_ms = 0.4636999947251752
-slice_cpu_a = -5.597132467341777e-08
-slice_cpu_b = 0.02922081256513271
+rng_fill_i32_gpu_a = 7.87464485456617e-06
+rng_fill_i32_gpu_b = 2.208892392485184
+rng_fill_i32_gpu_compile_ms = 0.21209999977145344
+shift_cpu_a = 1.1651582508612775e-06
+shift_cpu_b = 0.02657729578039275
+shift_cpu_compile_ms = 0.0
+shift_gpu_a = 1.1032501984263678e-05
+shift_gpu_b = 2.3946975736538585
+shift_gpu_compile_ms = 0.41179999243468046
+slice_cpu_a = -7.432985919435018e-08
+slice_cpu_b = 0.030794572784456554
 slice_cpu_compile_ms = 0.0
-slice_gpu_a = 4.168741067543083e-06
-slice_gpu_b = 5.475673868691866
-slice_gpu_compile_ms = 0.2759000053629279
-sort_cpu_a = 7.75335328607698e-05
-sort_cpu_b = -1.23943310970121
+slice_gpu_a = -1.8395468480356423e-06
+slice_gpu_b = 5.294878040250251
+slice_gpu_compile_ms = 0.0008999923011288047
+sort_cpu_a = 6.144572320638022e-05
+sort_cpu_b = -0.6616043045344071
 sort_cpu_compile_ms = 0.0
-sort_gpu_a = 3.8856549345426504e-05
-sort_gpu_b = 43.58076799162801
-sort_gpu_compile_ms = 0.0
-transfer_d2h_a_ms_per_byte = 1.3356485195271475e-06
-transfer_d2h_b_ms = 4.782526353294259
+sort_gpu_a = 3.1639644928599084e-05
+sort_gpu_b = 40.023727663472
+sort_gpu_compile_ms = 0.009399984264746308
+transfer_d2h_a_ms_per_byte = 1.2998457119874794e-06
+transfer_d2h_b_ms = -2.4042411565112616
 transfer_d2h_coverage_bytes = 1073741824
 transfer_d2h_fit_bytes = [1048576, 10485760, 104857600, 1073741824]
-transfer_h2d_a_ms_per_byte = 7.870665540731547e-07
-transfer_h2d_b_ms = -0.31716666611222166
+transfer_h2d_a_ms_per_byte = 5.133477059770742e-07
+transfer_h2d_b_ms = 0.0760222206331953
 transfer_h2d_coverage_bytes = 104857600
 transfer_h2d_fit_bytes = [1048576, 10485760, 104857600]
 
 [measurements]
 Ns = [1000, 10000, 100000, 1000000, 500000]
-quick = False
+quick = false
 validation_Ns = [500000]
 reps = 5
 warmup = 3
@@ -111,52 +154,125 @@ sort_Ns = [8192, 65536, 1048576, 4194304]
 slice_Ns = [100, 10000, 100000]
 pack_Ns = [10000, 100000, 1000000]
 transfer_bytes = [1048576, 10485760, 104857600, 1073741824]
+map_Ns = [1000, 10000, 100000, 1000000]
+cumsum_Ns = [1000, 10000, 100000, 1000000]
+shift_Ns = [1000, 10000, 100000, 1000000]
+groupby_multi_Ns = [1000, 10000, 100000, 1000000]
+groupby_multi_cardinality = 100
+seed = 42
+fit_selectivity = 0.5
+selectivities = [0.1, 0.5, 0.9]
 groupby_validation_N = 500000
 groupby_validation_M = 50000
 
 [metrics]
-compare_cpu_mape = 5.821672545099209
-compare_cpu_r2 = 0.9998491892879118
-compare_gpu_mape = 3.907283892941371
-compare_gpu_r2 = 0.9957394469092835
-filter_cpu_mape = 16.163312499427924
-filter_cpu_r2 = 0.9999425744597825
-filter_gpu_mape = 0.38562638223558243
-filter_gpu_r2 = 0.9978249591993226
-gather_cpu_mape = 5.686379063535998
-gather_cpu_r2 = 0.9995271266225573
-gather_gpu_mape = 7.188146997908058
-gather_gpu_r2 = 0.9994737411780635
-groupby_M100000_cpu_r2 = 0.8925434308086675
-groupby_M100000_gpu_r2 = 0.9783095001107588
-groupby_M10000_cpu_r2 = 0.9820993929645867
-groupby_M10000_gpu_r2 = 0.9989123863424177
-groupby_M100_cpu_r2 = 0.9989262312979471
-groupby_M100_gpu_r2 = 0.9999999766636992
-groupby_cpu_mape = 73.53491556522077
-groupby_gpu_mape = 34.16803004719266
-mask_cpu_mape = 5.554925618168291
-mask_cpu_r2 = 0.9992521385359671
-mask_gpu_mape = 1.8385404579783957
-mask_gpu_r2 = 0.9987989568295239
-pack_keys_cpu_r2 = 0.9998912203375598
-pack_keys_gpu_r2 = 0.9988629788844146
-reduce_cpu_mape = 6.390501499340899
-reduce_cpu_r2 = 0.9999100419076258
-reduce_gpu_mape = 0.939385051341214
-reduce_gpu_r2 = 0.9938856878961787
-rng_fill_i32_cpu_mape = 2.786401429293427
-rng_fill_i32_cpu_r2 = 0.9999978006397265
-rng_fill_i32_gpu_mape = 3.8865623870774435
-rng_fill_i32_gpu_r2 = 0.9950171456633193
-slice_cpu_r2 = 0.9945533628081596
-slice_gpu_r2 = 0.91530798610164
-sort_cpu_mape = 10.402359499028544
-sort_cpu_r2 = 0.9999734528750011
-sort_gpu_mape = 16.42808629022497
-sort_gpu_r2 = 0.9937589417438267
-transfer_d2h_r2 = 0.9999878663543061
-transfer_h2d_r2 = 0.9999170588919986
+compare_cpu_mape = 22.443416455004073
+compare_cpu_r2 = 0.9990766062889094
+compare_gpu_mape = 1.0793272789594992
+compare_gpu_r2 = 0.9991473249467987
+cumsum_cpu_mape = 7.6541445660674405
+cumsum_cpu_r2 = 0.9952998854288369
+cumsum_gpu_mape = 0.7554196665964114
+cumsum_gpu_r2 = 0.9984527440131571
+filter_cpu_mape = 6.884419381220246
+filter_cpu_r2 = 0.9998378498620947
+filter_gpu_mape = 5.3927133258143645
+filter_gpu_r2 = 0.9960129753346895
+gather_cpu_mape = 4.64745924470908
+gather_cpu_r2 = 0.9991007366335182
+gather_gpu_mape = 4.130348515215681
+gather_gpu_r2 = 0.9995804343358647
+groupby_M100000_cpu_r2 = 0.8972477275477984
+groupby_M100000_gpu_r2 = 0.9617882005831315
+groupby_M10000_cpu_r2 = 0.9868102369336863
+groupby_M10000_gpu_r2 = 0.999991927429554
+groupby_M100_cpu_r2 = 0.9983167992133487
+groupby_M100_gpu_r2 = 0.9999990474563789
+groupby_cpu_mape = 71.38139832587707
+groupby_gpu_mape = 39.99378848452238
+groupby_multi_cpu_mape = 1.350149552461074
+groupby_multi_cpu_r2 = 0.9999125944985634
+groupby_multi_gpu_mape = 8.858164604508941
+groupby_multi_gpu_r2 = 0.9999709958577411
+map_cpu_mape = 16.187616197361113
+map_cpu_r2 = 0.9996925530847413
+map_gpu_mape = 3.5342412516668706
+map_gpu_r2 = 0.9997740642980054
+mask_cpu_mape = 1.3225847926714893
+mask_cpu_r2 = 0.9977091918434225
+mask_gpu_mape = 1.666661834025911
+mask_gpu_r2 = 0.9996244956126186
+pack_keys_cpu_r2 = 0.9978822701404582
+pack_keys_gpu_r2 = 0.9985472647074256
+reduce_cpu_mape = 14.431305458070403
+reduce_cpu_r2 = 0.9964923338622254
+reduce_gpu_mape = 4.1932936050473595
+reduce_gpu_r2 = 0.9956680976114701
+rng_fill_i32_cpu_mape = 7.650142068524465
+rng_fill_i32_cpu_r2 = 0.999998629987023
+rng_fill_i32_gpu_mape = 1.2354804661848982
+rng_fill_i32_gpu_r2 = 0.9978962286514007
+shift_cpu_mape = 17.52553270826332
+shift_cpu_r2 = 0.9983599984255686
+shift_gpu_mape = 2.0073261320292617
+shift_gpu_r2 = 0.9987798788997112
+slice_cpu_r2 = 0.5799287547309924
+slice_gpu_r2 = 0.9997178112980012
+sort_cpu_mape = 18.070670224119233
+sort_cpu_r2 = 0.9999879503967225
+sort_gpu_mape = 20.55517813254159
+sort_gpu_r2 = 0.992092940379358
+transfer_d2h_r2 = 0.9998798590656348
+transfer_h2d_r2 = 0.999995596538693
 
+[provenance]
+binary = "wgpu_native-release.dll"
+binary_path = "C:/Users/Mikech/AppData/Local/Programs/Python/Python314/Lib/site-packages/wgpu/resources/wgpu_native-release.dll"
+binary_sha256 = "545f20a1a863264d09e106ab67e31c3a01787566e83fbe8a84e25e4071085df2"
+branch = "master"
+commit = "d9c8751b5e2612836e95efa4851398cd5d385e09"
+dataset_digest = "00689012b988da3ae16eb76b8dadbfdf0f0736fe685270e06c324d86e8585fbd"
+dataset_path = "C:/App/numfast/numfast/calibration_dataset.json"
+env_cpu = "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel"
+env_gpu_backend = "Vulkan"
+env_gpu_device = "NVIDIA GeForce RTX 2060"
+env_gpu_driver = "617.14"
+env_gpu_vendor = "NVIDIA"
+env_platform = "Windows-11-10.0.26100-SP0"
+env_python = "3.14.6"
+env_wgpu = "0.31.1"
+environment = "cpu=Intel64 Family 6 Model 79 Stepping 1, GenuineIntel; gpu_backend=Vulkan; gpu_device=NVIDIA GeForce RTX 2060; gpu_driver=617.14; gpu_vendor=NVIDIA; platform=Windows-11-10.0.26100-SP0; python=3.14.6; wgpu=0.31.1"
+harness = "src/Runtime/Planner/_lib/calibrate.py"
+harness_sha256 = "b75f84fe686a6d33aa7d270c75d0ee8894efae666c7bcced5d90e3d06f9f39c2"
+measured_at = "2026-10-20T14:34:04.530124+00:00"
+native_binary = "numfast_native.dll"
+native_path = "C:/App/numfast/numfast/src/numfast/_native/numfast_native.dll"
+native_sha256 = "e539461f58ab9c1225accd5943260467ab0e3760f523e73560ba43d89280d812"
+ops_measured = "compare,cumsum,filter,gather,groupby_multi,map,mask,pack_keys,reduce,rng_fill_i32,shift,slice,sort"
+ops_refused = "encode_pattern,group_count_distinct,lookup,map_round,rng_compat,rng_fill_f64,rng_permutation,rng_sample_no_replace,rolling_sum,series,text_contains,text_endswith,text_equals,text_length,text_regex_replace,text_startswith,unique,unique_inverse,where"
+result_digest = "ead029a2cb85f02687e9487d92ddf292ed0f0fe31589aaa4665b7e03f39645f0"
+result_digest_algorithm = "sha256 of json.dumps(tables, sort_keys=True, separators=(',',':')) over the tables named above, read from this file with tomllib"
+result_digest_covers = "cost,hardware,measurements,metrics"
+seed = 42
 
-#x
+[refusals]
+encode_pattern = "no GPU kernel: the driver refuses it explicitly (encode_pattern CPU-only, explicit error); the pattern encode is a host-side string operation over int32 codes"
+group_count_distinct = "global ordering: a distinct count per group needs the sorted (key,value) traversal and one vector scan over the compact (CPU sorted_dedup kernel); no GPU kernel exists for it"
+lookup = "no positions kernel: the GPU semi-lookup (lookup_mask/LookupTable) is mask-only with dupe-collapse set semantics, a different contract from this node (unique keys, positions+hit, dupe=error), and the driver refuses it by name"
+map_round = "explicit-f64 contract: banker's rounding produces float64 and the GPU map lanes are int32/float32; f64 needs the CPU"
+rng_compat = "strictly sequential MT19937 stream (Ripley init, twist, temper, fixup), chunkable=false; no GPU kernel exists for it"
+rng_fill_f64 = "explicit-f64 contract: 53-bit mantissa draws in float64 lanes, and the GPU RNG fills int32 lanes only"
+rng_permutation = "global ordering and a sequential draw stream: a full Yates permutation of 0..n, chunkable=false; no GPU kernel exists for it"
+rng_sample_no_replace = "sequential draw stream: a partial Yates sample in draw order is not row-chunkable (chunkable=false); no GPU kernel exists for it"
+rolling_sum = "sequential dependency: the window slides over the whole series and the chunked path needs a global halo, chunkable=false; no GPU kernel exists for it"
+series = "not an operation: the graph's input node (an ingest view). The cost model scores it structurally at 0.000/0.000 and the coverage gate skips it by design; its bytes ride the H2D transfer already inside every measured op fit. There is no series kernel to time and no series cost to fit -- a measured series cost would double-count the transfer"
+text_contains = "host-side string domain: UTF-8 substring search over the text column; the GPU has no text kernel"
+text_endswith = "host-side string domain: anchored suffix match over the text column; the GPU has no text kernel"
+text_equals = "host-side string domain: full-row string equality over the text column; the GPU has no text kernel"
+text_length = "host-side string domain: Unicode code-point counts over the text column; the GPU has no text kernel"
+text_regex_replace = "host-side string domain: DuckDB regexp_replace parity over the text column; the IR node is CPU-only in v1 by contract"
+text_startswith = "host-side string domain: anchored prefix match over the text column; the GPU has no text kernel"
+unique = "global ordering: the sorted distinct set is taken over the whole column (chunkable=false); no GPU kernel exists for it"
+unique_inverse = "global ordering: sorted unique plus the inverse map over the whole column (chunkable=false); no GPU kernel exists for it"
+where = "no GPU kernel: the fused compare->mask->select node is CPU-only observable in v1 and the driver's op set has no where node"
+

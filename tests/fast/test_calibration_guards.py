@@ -96,6 +96,26 @@ def test_selectivity_sizes_only_downstream(kernel):
         a["plan_filter"](10**6, selectivity=0.9)["strategy"]
 
 
+def _profile_without_measured_fit(op):
+    """The shipped profile with one operation's measured fit removed.
+
+    The coverage gate fires for an operation the engine CAN route to the
+    GPU but for which the profile carries no measured cost. The shipped
+    profile measures every GPU-capable operation now, so the gate is
+    exercised with a copy of that profile minus one fit -- which is
+    exactly what a profile that has not measured an operation looks
+    like. Read with the standard TOML reader: the digest in the profile
+    is taken over that reading, and the file has to be readable by it.
+    """
+    import tomllib
+    from pathlib import Path
+    fork = Path(__file__).resolve().parents[2]
+    prof = tomllib.loads((fork / "calibration.toml").read_text(encoding="utf-8"))
+    prof["cost"] = {k: v for k, v in prof["cost"].items()
+                    if k not in ("%s_gpu_a" % op, "%s_cpu_a" % op)}
+    return prof
+
+
 @pytest.mark.fast
 def test_gates_before_cost_and_coverage_observable(kernel):
     a = kernel.alias
@@ -105,28 +125,27 @@ def test_gates_before_cost_and_coverage_observable(kernel):
     sel = a["select_backend"](a["compile"](jobs), 3)
     assert sel["backend"] == "cpu" and sel["gpu_eligible"] is False
     assert sel["gpu_blockers"], sel
-    # Unmeasured-but-eligible op (groupby_multi): coverage gate, still
-    # explicit-gpu-able. The gate only fires when there IS a profile to check
-    # coverage against: the shipped profile is honoured on the machine that
+    # Unmeasured-but-eligible op: coverage gate, still explicit-gpu-able.
+    # The gate only fires when there IS a profile to check coverage
+    # against: the shipped profile is honoured on the machine that
     # measured it and refused elsewhere, and a stub selection reports
     # coverage.ok = True because there is nothing to be uncovered of. Stated
     # rather than assumed: pre-fix this asserted coverage.ok is False
     # unconditionally, and failed on any machine the shipped profile does not
     # describe -- including every non-measuring host -- while asserting
     # nothing about the gate it exists to pin.
+    #
+    # The exemplar moved with the profile. It used to be groupby_multi,
+    # which the shipped profile did not measure; it does now (the profile
+    # measures every GPU-capable operation), so the gate is exercised with
+    # the shipped profile minus one operation's fit.
+    prof = _profile_without_measured_fit("map")
     jobs = [a["ir_series"]("v", [1, 2, 2, 3]),
-            a["ir_series"]("k", [0, 0, 1, 1]),
-            a["ir_groupby_multi"]("g", "v", "k", ("sum",))]
-    sel = a["select_backend"](a["compile"](jobs), 4)
+            a["ir_map"]("m", "v", "add", 1)]
+    sel = a["select_backend"](a["compile"](jobs), 4, prof)
     assert sel["gpu_eligible"] is True
-    if sel["profile"]["version"] == "stub":
-        # No profile drives routing here: the cost comparison the gate guards
-        # never happens, and the selection must not claim calibrated costs.
-        assert sel["cost_estimate"] == {"cpu": None, "gpu": None}, sel
-        assert sel["reason"], sel
-    else:
-        assert sel["coverage"]["ok"] is False, sel
-        assert sel["backend"] == "cpu" and "calibrated" in sel["reason"]
+    assert sel["coverage"]["ok"] is False, sel
+    assert sel["backend"] == "cpu" and "calibrated" in sel["reason"], sel
     # f64-unscaled gate.
     jobs = [a["ir_series"]("v", [1.0, 2.0], "float64"),
             a["ir_reduce"]("r", "v", "sum")]

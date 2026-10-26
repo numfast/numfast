@@ -329,24 +329,35 @@ def test_backend_gpu_on_a_cpu_only_op_is_an_error_not_a_cpu_result():
 
 
 @pytest.mark.fast
-def test_backend_auto_resolves_to_the_cpu_on_an_uncovered_graph():
+def test_backend_auto_resolves_by_measured_cost_on_a_covered_graph():
     """The `auto` clause, as behaviour rather than as a docstring.
 
-    `map` is GPU-eligible but UNCOVERED by the measured calibration, so `auto`
-    must resolve to the CPU -- and must say why in `reason`, observably. This
-    is the state the disclosure describes; it is not a claim that `auto` can
-    never choose the GPU.
+    `map` is GPU-eligible and, since the calibration profile measured it,
+    COVERED. `auto` therefore no longer refuses it with "calibrated
+    routing has no measured cost for op:map" -- the choice is made from
+    the measured costs, and the reason says which comparison was made.
+    That is what makes the decision OBSERVABLE as a measurement rather
+    than as a refusal.
+
+    This is not a claim that `auto` always chooses the CPU: it chooses
+    the GPU wherever the measured GPU host cost is the lower one, on
+    whichever machine the profile describes. On the machine this profile
+    was measured on, `map` is one of the operations where the CPU wins,
+    and the reason carries both numbers.
     """
     import numfast as nf
     alias = nf.get_kernel().alias
     graph = alias["compile"]([alias["ir_series"]("v", [1, 2, 3]),
                               alias["ir_map"]("m", "v", "add", 1)])
     sel = alias["select_backend"](graph, 3, "auto")
-    assert sel["backend"] == "cpu", sel
+    assert sel["gpu_eligible"] is True, sel
+    assert "no measured cost" not in sel["reason"], sel["reason"]
+    assert sel["backend"] in ("cpu", "gpu"), sel
     assert sel["reason"], sel
     res = alias["evaluate"](graph, "auto", 3)
     assert res["execution_info"]["requested"] == "auto"
-    assert res["execution_info"]["actual"] == "cpu", res["execution_info"]
+    assert res["execution_info"]["actual"] == sel["backend"], \
+        res["execution_info"]
 
 
 # =============================================================================
