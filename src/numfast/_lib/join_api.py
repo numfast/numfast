@@ -128,10 +128,12 @@ def _valid_values(series, dtype=np.int32):
 
     The `int64 / INNER` optimisation is untouched: inner keys come from
     `xk[hit]` and both payloads are gathered (native_i64.py:356-358), so
-    they are already fresh arrays. The INNER branch now routes them through
-    `_own` with `require_own=False` -- so independence has an ENFORCING SITE
-    instead of resting on engine construction, and `int64 INNER` still copies
-    0 bytes, exactly as before.
+    they are already fresh arrays. The INNER branch still routes them
+    through `_own` -- but with `require_own=False` and only for C6b, so the
+    predicate is satisfied by an already-private, already-disjoint, already
+    contiguous buffer and NO copy is made. `int64 INNER` copies 0 bytes,
+    exactly as before; what changed is that the same independence now has an
+    enforcing site instead of resting on engine construction.
 
     `to_numpy_view()` REFUSES rather than falling back -- text, a
     non-zero-offset window, float-with-NULL, rank/contiguity. Those Series
@@ -156,53 +158,94 @@ def _valid_values(series, dtype=np.int32):
 
 
 def _own(arr, dtype, disjoint_from=(), require_own=True):
-    """Output-lane normaliser: INDEPENDENCE always, OWNERSHIP where owed.
+    """Private-output normaliser: reuse only when SAFE, else copy ONCE.
 
-    Two clauses, enforced at this one call site:
+    ====================================================================
+    WORK IN PROGRESS -- VARIANT 2 PROTOTYPE. NOT APPROVED. NOT BENCHMARKED.
+    No cost claim is made or implied: this changes allocation COUNT only,
+    and nothing in this repository has measured milliseconds for it.
+    ====================================================================
 
-    1. INDEPENDENCE (`disjoint_from`) -- `arr` must not share memory with any
-       ALREADY-FINALISED output lane. The caller finalises the lanes in a
-       fixed order and passes the earlier ones in, so the LAST lane is
-       checked against every earlier one and every unordered pair is covered
-       by construction. `join` finalises keys, left, right, then `valid`
-       (LEFT only), so LEFT covers six pairs and INNER covers three.
-       Violation -> COPY ONCE.
-    2. OWNERSHIP (`require_own`) -- LEFT `keys`/`left` must come back strictly
-       owned (`owndata is True`, `base is None`) as C5 demands; `right`,
-       `valid` and every INNER lane pass `require_own=False` and are owed
-       independence only. Requirement -> COPY ONCE.
+    Returning an engine's buffer AS IS is permitted only when BOTH hold:
 
-    WHY THE TWO ARE SEPARATE CLAUSES AND NEED SEPARATE SITES. C5 says a lane is
-    owned; it says nothing about whether the ENGINE handed back the SAME
-    allocation for two lanes. `owndata=True, base is None, writeable=True` are
-    properties of ONE array and cannot see that. P1's `fused_left` allocates
-    `ok`/`o1`/`o2` as three separate `np.zeros(n)` (native.py:517-519) -- the
-    exact buffer shape the ownership clause accepts -- so ownership alone
-    cannot distinguish
+    1. OWNERSHIP (`require_own`) -- the array satisfies what its output
+       lane owes: `dtype`, C-contiguous, writeable, and for `keys`/`left`
+       strict ownership (`owndata is True`, `base is None`) as C5 demands.
+    2. INDEPENDENCE (`disjoint_from`) -- the array shares no memory with
+       any ALREADY-FINALISED output, so clause C6b cannot be violated.
+
+    Condition 2 is not a formality. `owndata=True, base is None,
+    writeable=True` are properties of ONE array; they say nothing about
+    whether the engine handed back the SAME array twice. P1's `fused_left`
+    allocates `ok`/`o1`/`o2` as three separate `np.zeros(n)`
+    (native.py:517-519) -- the exact buffer shape the ownership predicate
+    accepts -- so ownership alone cannot distinguish
 
         safe:   the engine allocated two arrays, and
         unsafe: the engine returned one array twice.
 
-    C6b therefore needs its own clause, and the old unconditional
-    `np.array(..., copy=True)` supplied it by accident rather than by
-    statement. `disjoint_from` states it.
+    Under the OLD unconditional `np.array(..., copy=True)` that second case
+    was safe for a reason that had nothing to do with ownership: the copy
+    separated them. A conditional skip removes that accident, so
+    independence has to be asserted explicitly instead. Hence
+    `disjoint_from`: the caller finalises the outputs in a fixed order and
+    passes the already-finalised ones in, so the LAST output is checked
+    against every earlier one and every unordered pair is covered by
+    construction. `join` finalises in the order keys, left, right, valid;
+    the `valid` step is LEFT-only, so LEFT covers six pairs and INNER covers
+    three. BOTH branches call `_own`, which is what makes C6b one
+    patchable mechanism at one call-site family rather than two names with
+    two sets of controls.
 
-    `np.ascontiguousarray` is deliberately NOT used on the `require_own=True`
-    path: on an already contiguous, dtype-matching array it returns the SAME
-    object (measured, numpy 2.5.1), so it can separate contents but never
-    ownership, and the LEFT boundary must not depend on which backend ran --
-    a backend that returns its probe keys unchanged must not be able to leak
-    the caller's buffer into the result. It IS used on the
-    `require_own=False` path, where independence has already been checked and
-    no ownership is owed: a lane that is already the right dtype and
-    contiguous is returned as-is, so INNER pays no extra bytes for a guarantee
-    it never lacked.
+    `require_own=False` is for `right`/`valid`, and for EVERY INNER lane.
+    `right`/`valid` never owed C5 strict ownership, and INNER never owes it at
+    all -- C5 is a LEFT-branch clause and is not widened here. For all of them
+    no ownership requirement is introduced; independence plus
+    dtype/contiguity/writeability is all they need. It still buys the
+    disjointness check, so the protection stays ONE patchable mechanism at ONE
+    call site rather than two names.
+
+    What it costs on INNER: **zero bytes, on every path.** I1 returns
+    `ok[:m]`/`o1[:m]`/`o2[:m]`, three windows into three separate engine
+    allocations (native.py:517-519) -- contiguous, writeable, disjoint, so the
+    predicate is satisfied and the buffers pass through untouched. I2/I3/I4
+    return `xk[hit]`/`xv[hit]`/`pu[pos[hit]]`, which are fresh owndata=True
+    allocations, likewise disjoint. The clause costs one `shares_memory` call
+    per pair (3 on INNER, 6 on LEFT) and no copying at all unless something
+    actually overlaps.
+
+    What it costs per backend:
+
+    * P1 `fused_left` returns two DISTINCT private `np.zeros(n)` for
+      `keys`/`left` (native.py:517-518, returned unwrapped at :531), so
+      `disjoint_from` is satisfied -> NO COPY AT ALL. The copy it used to
+      pay here was compensating for a leak that lane never had.
+    * P2 `join_left_g` / P3 `join_left` / P4 `CpuJoin.join_left` return the
+      caller's own `to_numpy_view()` buffer (native.py:463, :374,
+      join.py:162) -- `base` is not None -> COPY, and the copy is required.
+    * P6 `native_i64.join_left` returns the caller's `keys` unchanged
+      (native_i64.py:371) -> COPY, required. Its `left` comes from
+      `_as_i32_payload`'s int32->int64->int32 round trip
+      (native_i64.py:227,231), which always allocates -> NO COPY, and it
+      is disjoint from the freshly copied `keys`.
+    * P5 (the empty short-circuit) has no engine at all and `xk`/`xv` are
+      the caller's buffers -> COPY, required.
+
+    `writeable` is part of the predicate and not an afterthought: a
+    `to_numpy_view()` buffer is read-only, and C0 requires the returned
+    lanes to be writeable, so passing one through would trade an
+    ownership violation for a writeability one.
+
+    The name is unchanged on purpose. Every negative control patches
+    `join_api._own` and asserts it is the load-bearing guard; a rename
+    would leave them patching a name nothing calls.
     """
-    if any(np.shares_memory(arr, b) for b in disjoint_from):
-        return np.array(arr, dtype=dtype, order="C", copy=True)
-    if require_own:
-        return np.array(arr, dtype=dtype, order="C", copy=True)
-    return np.ascontiguousarray(arr, dtype=dtype)
+    a = np.asarray(arr)
+    if (a.dtype == dtype and a.flags.c_contiguous and a.flags.writeable
+            and (not require_own or (a.flags.owndata and a.base is None))
+            and not any(np.shares_memory(a, b) for b in disjoint_from)):
+        return a          # already safe: private AND independent
+    return np.array(arr, dtype=dtype, order="C", copy=True)
 
 
 def _survivor_valid_mask(xk, xvalid, survivors):
@@ -277,24 +320,27 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     is. The guarantee holds for how="inner" too: inner keys and payloads
     come back gathered, so they are fresh arrays and are not copied again.
 
-    OUTPUT-PAIR INDEPENDENCE (C6b) IS ENFORCED ON BOTH `how` VALUES, BY THE
-    SAME MECHANISM. Every output lane is finalised through `_own` in a fixed
+    OUTPUT-PAIR INDEPENDENCE (C6b) IS ENFORCED ON BOTH `how` VALUES, by the
+    SAME mechanism. Every output lane is finalised through `_own` in a fixed
     order -- keys, left, right, then `valid` on LEFT -- each checked against
     every already-finalised lane, so all unordered pairs are covered at the
     step of the later member. LEFT has four lanes and therefore six pairs;
-    INNER has three (`keys`, `left`, `right`; there is no `valid`) and
-    therefore three. Without this, C6b would rest on engine freshness alone
-    on INNER and be broken silently by the next engine that stops
-    allocating, while all 144 INNER cells still scored as verified.
+    INNER has three lanes (`keys`, `left`, `right`; there is no `valid`) and
+    therefore three. `_own` exists at both sites precisely so an engine that
+    returns ONE allocation for two lanes cannot reach the caller: ownership
+    (`owndata`, `base is None`) is a property of a single array and cannot
+    see that, `disjoint_from` can. Without it, C6b would rest on engine
+    freshness alone and be broken silently by the next engine that stops
+    allocating.
 
-    C5 -- strict ownership (`owndata is True`, `base is None`) remains
+    C5 -- strict ownership (`owndata is True`, `base is None`) -- remains
     **LEFT-only**, for `keys` and `left` only, exactly as before. INNER
     passes `require_own=False` on all three lanes: an inner output is allowed
     to be a VIEW of an engine-owned buffer (I1 legitimately returns `ok[:m]`),
-    and demanding ownership there would copy every inner output on every path
-    for a guarantee nobody asked for. `_own` therefore enforces on INNER the
-    SAME thing it enforces on LEFT -- independence -- and the ownership half
-    stays where the spec put it.
+    and demanding ownership there would copy every inner output on every
+    path for a guarantee nobody asked for. `_own` therefore enforces the
+    SAME thing on INNER that it enforces on LEFT -- independence -- and the
+    ownership half stays where the spec put it.
     """
     if how not in ("inner", "left"):
         raise ValueError(
@@ -370,10 +416,9 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             # Same finalisation order and the same pairwise-independence
             # rule as the engine branch below: keys, then left against
             # keys, then right and valid against everything already
-            # finalised. The engine is absent here, so `xk`/`xv` are the
-            # caller's own buffers and C5 owes them a copy; the two
-            # `np.zeros` are fresh, independent allocations and are owed
-            # independence only.
+            # finalised. Here the engine is absent, so `xk`/`xv` are the
+            # caller's own buffers (COPY, required) and the two `np.zeros`
+            # are fresh allocations that are already disjoint (NO COPY).
             o_keys = _own(xk, kdt)
             o_left = _own(xv, "int32", (o_keys,))
             o_right = _own(np.zeros(n, dtype=np.int32), "int32",
@@ -416,8 +461,10 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
         # (`ok[:m]` into the engine's own `np.zeros(n)`, native.py:497), and
         # demanding ownership would force a copy of every inner output on
         # every path -- the exact regression C4 forbids. Independence is what
-        # INNER owes. A view has `owndata is False`, so it is accepted and
-        # only `disjoint_from` stands between it and C6b, which is the point.
+        # INNER owes, and `_own` with `require_own=False` enforces exactly
+        # independence plus dtype/contiguity/writeability. A view has
+        # `owndata is False`, so it passes the ownership clause and only
+        # `disjoint_from` stands between it and C6b, which is the point.
         o_keys = _own(ok, kdt, require_own=False)
         o_left = _own(o1, "int32", (o_keys,), require_own=False)
         o_right = _own(o2, "int32", (o_keys, o_left), require_own=False)
@@ -437,15 +484,17 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
                 np.asarray(valid, dtype=bool) & pv)
             full_r = np.ascontiguousarray(
                 np.where(pv, full_r, np.int32(0)))
-        # FINALISATION ORDER IS LOAD-BEARING: the four LEFT outputs are
-        # normalised keys -> left -> right -> valid, each checked against
-        # every already-finalised one, so the six unordered pairs of C6b
+        # WIP VARIANT 2 (not approved, not benchmarked): `_own` is now a
+        # predicate, not an unconditional copy -- see `_own`. FINALISATION
+        # ORDER IS THE WHOLE POINT: the four LEFT outputs are normalised
+        # keys -> left -> right -> valid, each checked against every
+        # already-finalised one, so the six unordered pairs of C6b
         # (keys/left, keys/right, keys/valid, left/right, left/valid,
         # right/valid) are all covered at the step of the later member.
-        # `keys`/`left` carry `require_own=True` for C5; `right`/`valid`
-        # carry `require_own=False`, so no ownership obligation is added to
-        # lanes that never had one -- they are separated by independence
-        # alone. C1-C5 are otherwise unchanged.
+        # `keys`/`left` additionally carry `require_own=True` for C5;
+        # `right`/`valid` carry `require_own=False`, so no ownership
+        # obligation is added to lanes that never had one -- they are
+        # separated by independence alone. C1-C6 are otherwise unchanged.
         o_keys = _own(full_k, kdt)
         o_left = _own(full_l, "int32", (o_keys,))
         o_right = _own(full_r, "int32", (o_keys, o_left), require_own=False)
