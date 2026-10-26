@@ -13,7 +13,7 @@ Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
 |---|---|---|
 | **Consumer facade** | the 44-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
 | **Package boundary** | `Series`, `Table`, `from_pandas`, `to_arrow`, `native_info()`, `gpu_capabilities()`, `get_kernel()` | Stable within 0.2.x |
-| **Kernel-level names** | `nf.cumsum`, `nf.shift`, `nf.unique`, `nf.lookup`, `nf.map_round`, `nf.rolling_mean`, `nf.returns`, `nf.rng_*` | **Unstable.** Lower-level, not in the v0 registry, may change shape. |
+| **Kernel-level names** | `nf.cumsum`, `nf.shift`, `nf.unique`, `nf.lookup`, `nf.map_round`, `nf.rolling_mean`, `nf.returns`, `nf.fused`, `nf.rng_*` | **Unstable.** Lower-level, not in the v0 registry, may change shape. |
 
 ---
 
@@ -219,6 +219,70 @@ window)`, `nf.returns(s)` and the `nf.rng_*` family (`rng_seed`, `rng_fill_f64`,
 layer. Every RNG entry point takes an explicit `seed`, and the same seed with
 the same stream and offset reproduces the same values.
 
+### `fused`
+
+```python
+s = nf.from_numpy(prices_f32, name="v")
+out = nf.fused(s, [
+    {"name": "sma20", "op": "sma",   "params": {"w": 20}},
+    {"name": "rsi14", "op": "rsi",   "params": {"w": 14}},
+    {"name": "up",    "op": "above_sma", "params": {"w": 20}},
+    {"name": "sig",   "op": "cond_and",  "params": {"a": "up", "b": "up"}},
+])
+out["sma20"]        # -> Series, float32
+out["up"]           # -> Series, int32 (a mask)
+out["dispatches"]   # -> 1
+```
+
+**The one-dispatch path.** Every op in the list is compiled into a **single**
+WGSL shader and evaluated by **one** dispatch, instead of K separate ones.
+Returns `{name: Series, ..., "dispatches": int}` — one `Series` per declared
+output, in declaration order, plus the dispatch count of the run (`1`, or `0`
+for an empty input). Every output carries `backend="gpu"`: `fused` owns a wgpu
+device and always executes on it, so there is no CPU path to fall back to.
+
+**Contract.**
+
+* **Bit-exact against separate dispatches.** `fused[K]` equals `separate[K × 1]`
+  **bit for bit** for every op — not within tolerance. Each output's body is
+  emitted from the same template either way, so a tolerance comparison would
+  hide the property being claimed. Pinned from the public path in
+  `tests/fast/test_fused_public_api.py`.
+* **float32 only, rank-1 only, one input series.** No silent casts.
+* **The op set is 20; a single dispatch is separately budgeted** at ≤ 7 int
+  params (windows / lags / ddofs) and ≤ 8 float params. The 20-op set asks for
+  15 int params, so it does **not** fit in one dispatch and is refused by the
+  budget. Use two `nf.fused` calls; each is one dispatch and each is bit-exact
+  against the other.
+* **N ≤ 16 776 960** rows (one dispatch dimension `x`). Over that is refused.
+* **NaN is a value, not a missingness.** It propagates through every op exactly
+  as the oracle propagates it.
+* **`cond_and` is the only cross-output dependency** and it must name earlier
+  `above_sma` / `rsi_lt` / `rsi_gt` / `cond_and` masks.
+* **A `Series` carrying a validity sidecar is refused.** `fused` has no
+  validity channel and its outputs carry none, so an invalid row would come
+  back as a number the caller reads as real. The fix is to pass the
+  materialised **array** — `nf.fused(nf.to_numpy(s), outputs)` — which restores
+  each invalid row as `NaN`. Re-ingesting it does not work.
+
+### What `fused` does NOT do
+
+Each of these raises a `ValueError` naming the value, the cause and a `Fix:`.
+None of them falls back silently. Pinned from the public path in
+`tests/fast/test_fused_public_api.py`.
+
+| Not fused | Why |
+|---|---|
+| **EMA and any recursive filter** | `y[i]` needs `y[i-1]` — a cross-thread sequential dependency no one thread per row can carry. |
+| **groupby / groupby_multi** | Per-key atomic domains sized by `M`, not `N`: different key spaces need a different dispatch shape. |
+| **sort** | Global order; multi-pass bitonic, not one pass over `N`. |
+| **join / lookup** | Hash tables and probe order; a different dispatch shape. |
+| **scalar reductions to `M = 1`** | Tree plus host merge needs a second dispatch shape. |
+| **cross-output chaining of f32 ops** | A consumer would read *another row* of the producer's storage, and one thread per row with no barrier reads rows a neighbouring thread has not written yet. **Refused by name, before any WGSL is emitted** — so no dispatch happens and there is nothing to be stale. Compose with two `nf.fused` calls instead: one dispatch each, bit-exact against each other. |
+| **multi-input graphs** | One input in v1. A key naming a second series is refused as an unconsumed param key, not dropped. |
+| **non-float32 input** | float64 would round every value; int/bool have no float window semantics; text holds dictionary *codes*, which are ranks, not values. |
+| **unconsumed param keys** | A key no op consumes is refused by name. Dropping it silently is what used to re-root a body to the input and return plausible wrong values. |
+
 ---
 
 ## The guards
@@ -237,6 +301,7 @@ refusals you can rely on. Each is pinned by a named test.
 | a BIGINT key or literal above 2³¹ | `ValueError` rather than silent narrowing. |
 | `backend='gpu'` on a CPU-only operation | `RuntimeError` naming `op:<name>`. |
 | a fused GPU indicator plan with a parameter key no operation consumes | `ValueError` naming the output, the key, the op, and that op's accepted keys. |
+| `nf.fused` on a `Series` that carries a validity sidecar | `ValueError` naming the invalid row count. `fused` has no validity channel; an invalid row would come back as a number the caller reads as real. Fix: pass the materialised array, `nf.to_numpy(s)`. |
 
 One known silent case, documented rather than fixed:
 **`group` drops a key whose measure is entirely NULL.** No exception, no warning.

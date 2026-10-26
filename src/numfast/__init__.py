@@ -325,6 +325,24 @@ def join(left_keys, left_values, right_keys, right_values, how="inner",
               right_values, how=how, threads=threads, name=name)
 
 
+def fused(series, outputs):
+    """One dispatch, K elementwise indicator outputs -> {name: Series}.
+
+    The one-dispatch shape: every op in `outputs` is compiled into a single
+    WGSL shader and evaluated by ONE dispatch, instead of K separate ones.
+    `series` is a float32 Series (or a rank-1 float32 array); `outputs` is
+    Fused's spec list `[{'name', 'op', 'params'?}, ...]`, in dependency
+    order. Returns `{name: Series, ..., 'dispatches': int}`.
+
+    Op set, param budget and every refusal belong to the Fused Extension and
+    are not re-worded here -- see `docs/API.md` for the contract and the
+    explicit list of what it does NOT do (EMA, groupby, sort, join/lookup,
+    scalar reductions, cross-output chaining, multi-input, non-float32).
+    """
+    from ._lib.fused_api import fused as _f
+    return _f(get_kernel(), series, outputs)
+
+
 def app():
     """v0 consumer facade entry point (Extension Semantic/TableExpr).
 
@@ -392,6 +410,7 @@ __all__ = [
     "returns",
     "lookup",
     "join",
+    "fused",
 ]
 
 
