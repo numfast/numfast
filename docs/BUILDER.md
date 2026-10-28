@@ -137,6 +137,12 @@ key = "value"
 * `[extensions_meta]` is a shallow merge, child over base (`:37-45`).
 * The shipped `full.toml` declares 30 Extensions (`full.toml:6-124`) under `name = "NumFast"` (`:3-4`).
 
+Naming coupling (costs a real debugging hour): the manifest **filename** must equal
+the Extension **folder** name (`Rollup/Rollup.toml`), while the manifest `name`
+field and the `[[extensions]] name` in `full.toml` must equal each other (the
+logical Extension name, used as the alias owner and the `kernel.metadata` key).
+The folder name is only an import allowance (`_loader.py:76-79`, `:95`).
+
 Before an Extension loads, `kernel.metadata[name]` receives its `[metadata]` table then the matching `[extensions_meta.<Name>]` override (`_loader.py:80-85`). Assembly order is the topological order of `depends` (§2), not the order of lines in `full.toml`; the manifest is a set and the tiebreak is alphabetical.
 
 ## 7. The kernel alias namespace
@@ -254,3 +260,120 @@ Extension.
   (`ARCHITECTURE.md:75-79`).
 * **Assuming every `PUBLIC` key becomes callable.** Only keys in `mods` are
   registered, positionally against `alias`.
+
+## 11. Loading an application from Python
+
+`full.toml` (§6) is the application manifest. The Python entry point that reads it
+and assembles the kernel is `builder.MAIN["build"]` (app-builder `builder/__init__.py`,
+`builder/_lib/main.py`). There is no top-level `build()` function in the `builder`
+package; the registry dict is the public surface.
+
+```python
+import os
+from builder import MAIN
+
+app_dir = os.path.dirname(os.path.abspath(__file__))
+kernel = MAIN["build"](app_dir)   # app_dir must contain full.toml
+```
+
+`build(app_dir)` returns the assembled `Kernel`. `app_dir` is resolved relative to
+the calling script; `full.toml` must sit in that directory (or be named via
+`extends`). After the call, `kernel.alias[...]` holds every registered alias and
+`kernel.metadata` holds every Extension's `[metadata]`.
+
+A driver script must put both the numfast `src/` tree and the app-builder
+checkout on `PYTHONPATH`, and `app_dir` must contain a `full.toml` (§6):
+`MAIN["build"]` reads `full.toml` from `app_dir` and raises if it is absent.
+Call `MAIN["build"]` once per process and reuse the kernel.
+
+## 12. Third-party imports inside an Extension
+
+Installed third-party packages are **allowed** in `_lib/` and in the entry:
+`_is_installed` resolves them through `importlib.util.find_spec` (`_loader.py:31-35`),
+so `import numfast`, `import numpy`, `import pandas` all pass the static guard.
+The guard rejects only Extension-to-Extension Python imports (§5, §10); a dependency
+on another Extension is declared with `depends` in the manifest and consumed through
+`kernel.alias["<alias>"]` at runtime, never through `import`.
+
+## 13. Worked example: an Extension that calls numfast
+
+An Extension that performs a real computation and returns a value the driver can
+use. `Rollup/Rollup.toml`:
+
+```toml
+name = "Rollup"
+version = "0.1.0"
+depends = []
+alias = ["region_revenue"]
+mods = ["region_revenue"]
+
+[metadata]
+description = "Per-region revenue rollup via numfast, returned as a Table"
+```
+
+`Rollup/Rollup.py`:
+
+```python
+from _lib.rollup import rollup_impl
+
+_box = {}
+
+def region_revenue(table):
+    return rollup_impl(_box["kernel"], table)
+
+def setup(kernel):
+    _box["kernel"] = kernel
+    kernel.metadata.setdefault("Rollup", {})["version"] = "0.1.0"
+
+PUBLIC = {"region_revenue": region_revenue}
+```
+
+`Rollup/_lib/rollup.py`:
+
+```python
+import numfast as nf
+
+def rollup_impl(kernel, table):
+    # `table` must be a numfast.Table (e.g. nf.from_pandas(df));
+    # a pandas DataFrame has no .query() and will raise.
+    app = nf.app()
+    return (table.query()
+            .filter(app.c("units") > 2)
+            .derive("gross", app.c("units") * app.c("price"))
+            .group("region", {"gross": ("sum", "count")})
+            .sort("gross.sum", desc=True)
+            .compile())
+```
+
+Return-type convention: an alias may return any Python object. For data results
+the convention is to return a `numfast.Table` (or `numfast.Series`) so the driver
+can call `.to_pandas()` / `.to_numpy()`; returning a pandas object is also
+acceptable but skips the engine's dtype contract. Document which one your
+Extension returns in its `[metadata]`.
+
+Mount it in `full.toml`:
+
+```toml
+[[extensions]]
+name = "Rollup"
+path = "develop/<your-app>/Rollup"
+```
+
+Driver:
+
+```python
+import os
+import numfast as nf
+from builder import MAIN
+
+kernel = MAIN["build"](os.path.dirname(os.path.abspath(__file__)))
+my_table = nf.from_pandas(df)   # the alias expects a numfast.Table
+result = kernel.alias["region_revenue"](my_table)
+print(result.to_pandas().to_string(index=False))
+```
+
+## 14. Guardian checklist additions
+
+11. If the Extension imports a third-party package, that package is installed in
+    the runtime environment (the guard only checks importability at load time).
+12. The alias's return type is documented in `[metadata]`.
