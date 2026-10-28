@@ -9,6 +9,7 @@ the truth and the document is the bug.
 | [INSTALL.md](INSTALL.md) | how to install, all five channels: Python/PyPI, JavaScript/npm, Browser/WASM, Linux native, Windows native — what each gives you, and how to verify it |
 | [API.md](API.md) | the 44-name consumer surface, the package boundary, the kernel-level names, every guard, and the `group` contract stated explicitly |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the IR, the Builder Extension model, the planner, the CPU driver, the native Rust kernels, the GPU split, the WASM path, and where the semantic contract lives |
+| [BUILDER.md](BUILDER.md) | how to write an Extension: the three-file folder, the .toml contract, PUBLIC/setup(kernel), _lib/, and how full.toml mounts it |
 | [EXAMPLES.md](EXAMPLES.md) | runnable programs with their real output |
 | [`../showcase/README.md`](../showcase/README.md) | five executable notebooks: `Table`/`Series`, the GPU path, the WASM package, the comparative matrix, and a full task cross-checked against pandas |
 
