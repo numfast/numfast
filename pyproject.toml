@@ -24,6 +24,17 @@ license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24"]
+authors = [{ name = "NumFast" }]
+keywords = ["numerical", "gpu", "columnar", "compute", "python", "numpy", "pandas"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering",
+]
 
 # Without these the PyPI page shows no link back to the source, the
 # documentation or the changelog: the project page would be a dead end.
