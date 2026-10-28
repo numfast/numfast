@@ -21,6 +21,16 @@ such modules is NOT blocked (introspection still works), but new code
 must use only the public nf.* names listed in __all__.
 """
 
+from __future__ import annotations
+
+import numpy as np
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pandas as pd
+    import pyarrow as pa
+
 _UNKNOWN_VERSION = "0.0.0+unknown"
 _AMBIGUOUS_VERSION = "0.0.0+ambiguous"
 
@@ -176,7 +186,7 @@ def _ensure_native_env():
     return _impl(_PKG)
 
 
-def get_kernel(fresh=False):
+def get_kernel(fresh: bool = False) -> Any:
     """Process kernel singleton (fresh=True rebuilds, e.g. for tests)."""
     global _KERNEL
     if fresh or _KERNEL is None:
@@ -191,7 +201,7 @@ def get_kernel(fresh=False):
     return _KERNEL
 
 
-def native_info():
+def native_info() -> dict[str, Any]:
     """Native backend resolution facts (no private imports cross the boundary).
 
     Returns {'disabled': bool, 'dll': str|None, 'dll_exists': bool}, plus
@@ -221,111 +231,430 @@ def native_info():
             "dll_exists": bool(dll and Path(dll).exists())}
 
 
-def from_numpy(arr, name="v", names=None, validity=None):
+def from_numpy(arr: Any, name: str = "v", names: list[str] | None = None,
+               validity: Any = None) -> Series | Table:
+    """1D -> Series, 2D (n, m) -> Table. `validity` overrides auto detection.
+
+    Parameters
+    ----------
+    arr : array-like
+        1D input becomes a Series, 2D input becomes a Table.
+    name : str, optional
+        Series name for the 1D path (default "v").
+    names : list[str] | None, optional
+        Column names for the 2D path.
+    validity : array-like | None, optional
+        Override auto-detected validity mask.
+
+    Returns
+    -------
+    Series | Table
+    """
     from .adapters.numpy import from_numpy as _f
     return _f(get_kernel(), arr, name=name, names=names, validity=validity)
 
 
-def to_numpy(obj):
+def to_numpy(obj: Series | Table) -> np.ndarray:
+    """Convert a Series or Table to a NumPy array (copies; caller owns result).
+
+    Parameters
+    ----------
+    obj : Series | Table
+        NumFast object to convert.
+
+    Returns
+    -------
+    np.ndarray
+    """
     from .adapters.numpy import to_numpy as _t
     return _t(obj)
 
 
-def from_pandas(df, names=None):
+def from_pandas(df: pd.DataFrame | pd.Series, names: list[str] | None = None) -> Series | Table:
+    """DataFrame -> Table, Series -> Series. `names` overrides columns.
+
+    Parameters
+    ----------
+    df : pd.DataFrame | pd.Series
+        Pandas object to convert.
+    names : list[str] | None, optional
+        Override column names.
+
+    Returns
+    -------
+    Series | Table
+    """
     from .adapters.pandas import from_pandas as _f
     return _f(get_kernel(), df, names=names)
 
 
-def to_pandas(obj):
+def to_pandas(obj: Series | Table) -> pd.Series | pd.DataFrame:
+    """Series -> pd.Series, Table -> pd.DataFrame (names/order preserved).
+
+    Parameters
+    ----------
+    obj : Series | Table
+        NumFast object to convert.
+
+    Returns
+    -------
+    pd.Series | pd.DataFrame
+    """
     from .adapters.pandas import to_pandas as _t
     return _t(obj)
 
 
-def from_arrow(table, names=None):
+def from_arrow(table: pa.Table | pa.Array | pa.ChunkedArray,
+               names: list[str] | None = None) -> Series | Table:
+    """pa.Table -> Table, pa Array/ChunkedArray -> Series.
+
+    Parameters
+    ----------
+    table : pa.Table | pa.Array | pa.ChunkedArray
+        Arrow object to convert.
+    names : list[str] | None, optional
+        Override column names.
+
+    Returns
+    -------
+    Series | Table
+    """
     from .adapters.arrow import from_arrow as _f
     return _f(get_kernel(), table, names=names)
 
 
-def to_arrow(obj):
+def to_arrow(obj: Series | Table) -> pa.Array | pa.Table:
+    """Series -> pa.Array, Table -> pa.Table (names/order preserved).
+
+    Parameters
+    ----------
+    obj : Series | Table
+        NumFast object to convert.
+
+    Returns
+    -------
+    pa.Array | pa.Table
+    """
     from .adapters.arrow import to_arrow as _t
     return _t(obj)
 
 
-def rng_seed(seed):
+def rng_seed(seed: int) -> int:
+    """Validate and return a uint64 seed (bool rejected).
+
+    Parameters
+    ----------
+    seed : int
+        Seed in [0, 2**64).
+
+    Returns
+    -------
+    int
+    """
     from ._lib.rng_api import check_seed as _c
     return _c(seed)
 
 
-def rng_fill_i32(n, seed, stream=0, offset=0, lo=0, hi=100, name="rng",
-                 backend="cpu"):
+def rng_fill_i32(n: int, seed: int, stream: int = 0, offset: int = 0,
+                  lo: int = 0, hi: int = 100, name: str = "rng",
+                  backend: str = "cpu") -> Series:
+    """Fill an int32 Series with RNG values in [lo, hi).
+
+    Parameters
+    ----------
+    n : int
+        Number of values.
+    seed : int
+        uint64 seed.
+    stream, offset : int, optional
+        Domain selectors.
+    lo, hi : int, optional
+        Value range.
+    name : str, optional
+        Series name.
+    backend : str, optional
+        "cpu"/"gpu"/"auto".
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import fill_i32 as _f
     return _f(get_kernel(), n, seed, stream, offset, lo, hi, name, backend)
 
 
-def rng_fill_f64(n, seed, stream=0, offset=0, lo=0.0, hi=1.0, name="rng",
-                 backend="cpu"):
+def rng_fill_f64(n: int, seed: int, stream: int = 0, offset: int = 0,
+                  lo: float = 0.0, hi: float = 1.0, name: str = "rng",
+                  backend: str = "cpu") -> Series:
+    """Fill a float64 Series with RNG values in [lo, hi).
+
+    Parameters
+    ----------
+    n : int
+        Number of values.
+    seed : int
+        uint64 seed.
+    stream, offset : int, optional
+        Domain selectors.
+    lo, hi : float, optional
+        Value range.
+    name : str, optional
+        Series name.
+    backend : str, optional
+        "cpu"/"gpu"/"auto".
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import fill_f64 as _f
     return _f(get_kernel(), n, seed, stream, offset, lo, hi, name, backend)
 
 
-def rng_sample(n, k, seed, stream=0, offset=0, name="sample", backend="cpu"):
+def rng_sample(n: int, k: int, seed: int, stream: int = 0, offset: int = 0,
+               name: str = "sample", backend: str = "cpu") -> Series:
+    """Sample k indices from n without replacement -> int32 Series.
+
+    Parameters
+    ----------
+    n : int
+        Population size.
+    k : int
+        Sample size.
+    seed : int
+        uint64 seed.
+    stream, offset : int, optional
+        Domain selectors.
+    name : str, optional
+        Series name.
+    backend : str, optional
+        "cpu"/"gpu"/"auto".
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import sample as _s
     return _s(get_kernel(), n, k, seed, stream, offset, name, backend)
 
 
-def rng_permutation(n, seed, stream=0, offset=0, name="perm", backend="cpu"):
+def rng_permutation(n: int, seed: int, stream: int = 0, offset: int = 0,
+                    name: str = "perm", backend: str = "cpu") -> Series:
+    """Permutation of 0..n-1 -> int32 Series.
+
+    Parameters
+    ----------
+    n : int
+        Length.
+    seed : int
+        uint64 seed.
+    stream, offset : int, optional
+        Domain selectors.
+    name : str, optional
+        Series name.
+    backend : str, optional
+        "cpu"/"gpu"/"auto".
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import permutation as _p
     return _p(get_kernel(), n, seed, stream, offset, name, backend)
 
 
-def rng_compat(n, seed, kind="runif", lo=0.0, hi=1.0, m=None, name="compat"):
+def rng_compat(n: int, seed: int, kind: str = "runif", lo: float = 0.0,
+               hi: float = 1.0, m: int | None = None,
+               name: str = "compat") -> Series:
+    """R-compatible draw -> Series (CPU-only by contract).
+
+    Parameters
+    ----------
+    n : int
+        Number of values.
+    seed : int
+        uint64 seed.
+    kind : str, optional
+        Distribution kind (default "runif").
+    lo, hi : float, optional
+        Value range.
+    m : int | None, optional
+        Extra parameter.
+    name : str, optional
+        Series name.
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import compat as _c
     return _c(get_kernel(), n, seed, kind, lo, hi, m, name)
 
 
-def map_round(series, ndigits=0, name=None):
+def map_round(series: Series, ndigits: int = 0,
+              name: str | None = None) -> Series:
+    """Half-even round of a Series -> float64 Series.
+
+    Parameters
+    ----------
+    series : Series
+        Input series.
+    ndigits : int, optional
+        Decimal places.
+    name : str | None, optional
+        Output name.
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import map_round as _m
     return _m(get_kernel(), series, ndigits, name)
 
 
-def unique(series, name=None):
+def unique(series: Series, name: str | None = None) -> dict[str, Any]:
+    """Sorted unique + inverse: {'uniq': Series, 'inv': Series, 'ng': int}.
+
+    Parameters
+    ----------
+    series : Series
+        Input series.
+    name : str | None, optional
+        Base name.
+
+    Returns
+    -------
+    dict[str, Any]
+    """
     from ._lib.rng_api import unique as _u
     return _u(get_kernel(), series, name)
 
 
-def shift(series, periods, name=None):
+def shift(series: Series, periods: int, name: str | None = None) -> Series:
+    """Positional shift by periods -> Series.
+
+    Parameters
+    ----------
+    series : Series
+        Input series.
+    periods : int
+        Shift amount.
+    name : str | None, optional
+        Output name.
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import shift as _s
     return _s(get_kernel(), series, periods, name)
 
 
-def cumsum(series, name=None):
+def cumsum(series: Series, name: str | None = None) -> Series:
+    """Inclusive prefix sum -> Series.
+
+    Parameters
+    ----------
+    series : Series
+        Input series.
+    name : str | None, optional
+        Output name.
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import cumsum as _c
     return _c(get_kernel(), series, name)
 
 
-def rolling_mean(series, window, min_periods=None, name=None):
+def rolling_mean(series: Series, window: int, min_periods: int | None = None,
+                 name: str | None = None) -> Series:
+    """Rolling mean -> Series.
+
+    Parameters
+    ----------
+    series : Series
+        Input series.
+    window : int
+        Window size.
+    min_periods : int | None, optional
+        Minimum periods.
+    name : str | None, optional
+        Output name.
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import rolling_mean as _r
     return _r(get_kernel(), series, window, min_periods, name)
 
 
-def returns(series, name=None):
+def returns(series: Series, name: str | None = None) -> Series:
+    """Simple returns -> Series.
+
+    Parameters
+    ----------
+    series : Series
+        Input series.
+    name : str | None, optional
+        Output name.
+
+    Returns
+    -------
+    Series
+    """
     from ._lib.rng_api import returns as _r
     return _r(get_kernel(), series, name)
 
 
-def lookup(build, probe, name=None):
+def lookup(build: Series, probe: Series, name: str | None = None) -> dict[str, Any]:
+    """Build-probe lookup -> {'positions': Series, 'hit': Series, 'k': int}.
+
+    Parameters
+    ----------
+    build : Series
+        Build keys (int32).
+    probe : Series
+        Probe keys (int32).
+    name : str | None, optional
+        Base name.
+
+    Returns
+    -------
+    dict[str, Any]
+    """
     from ._lib.rng_api import lookup as _l
     return _l(get_kernel(), build, probe, name)
 
 
-def join(left_keys, left_values, right_keys, right_values, how="inner",
-         threads=16, name=None):
+def join(left_keys: Series, left_values: Series, right_keys: Series,
+         right_values: Series, how: str = "inner", threads: int = 16,
+         name: str | None = None) -> dict[str, Any]:
+    """Equi-join on one key column -> dict with Series outputs + backend/ms.
+
+    Parameters
+    ----------
+    left_keys, left_values, right_keys, right_values : Series
+        Join inputs.
+    how : str, optional
+        "inner" or "left".
+    threads : int, optional
+        Thread count.
+    name : str | None, optional
+        Base name.
+
+    Returns
+    -------
+    dict[str, Any]
+    """
     from ._lib.join_api import join as _j
     return _j(get_kernel(), left_keys, left_values, right_keys,
               right_values, how=how, threads=threads, name=name)
 
 
-def fused(series, outputs):
+def fused(series: Series, outputs: list[dict[str, Any]]) -> dict[str, Any]:
     """One dispatch, K elementwise indicator outputs -> {name: Series}.
 
     The one-dispatch shape: every op in `outputs` is compiled into a single
@@ -343,7 +672,7 @@ def fused(series, outputs):
     return _f(get_kernel(), series, outputs)
 
 
-def app():
+def app() -> Any:
     """v0 consumer facade entry point (Extension Semantic/TableExpr).
 
     One kernel-alias hop, no private import: ``app()`` is the single context
@@ -353,7 +682,7 @@ def app():
     return get_kernel().alias["tableexpr_app"]()
 
 
-def gpu_capabilities():
+def gpu_capabilities() -> dict[str, Any]:
     """The GPU backend's own capability facts -- the question, now askable.
 
     This record existed in the kernel alias and was NOT reachable from
