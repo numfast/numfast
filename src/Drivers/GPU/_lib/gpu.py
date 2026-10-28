@@ -2287,7 +2287,19 @@ def gpu_capability_impl():
                  "positions kernel -- the existing lookup_mask/LookupTable "
                  "standalone is mask-only semi-lookup with dupe-collapse "
                  "set semantics (different contract), reusable as declared, "
-                 "never as this node"),
+                 "never as this node; "
+                 "CPU-only refusals (calibration.toml [refusals]): "
+                 "group_count_distinct=global ordering (sorted dedup); "
+                 "map_round=explicit-f64 (banker's rounding, float64 lanes); "
+                 "rng_compat=strictly sequential MT19937 stream; "
+                 "rng_fill_f64=explicit-f64 (53-bit mantissa, int32 lanes only); "
+                 "rng_permutation=global ordering + sequential draw stream; "
+                 "rng_sample_no_replace=sequential draw stream; "
+                 "rolling_sum=sequential dependency (window halo); "
+                 "text_*=host-side string domain (UTF-8/regex); "
+                 "unique=global ordering (sorted distinct set); "
+                 "unique_inverse=global ordering (sorted unique + inverse map); "
+                 "where=no GPU kernel (fused select, CPU-only in v1)"),
     }
 
 
