@@ -3007,9 +3007,15 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
                 if a0.dtype == _np.dtype(_np.int64):
                     bufs[p["out"]] = a0  # 1-col passthrough compat
                 else:
-                    k1, k2 = _i32(ins[0]), _i32(ins[1])
-                    m2 = int(k2.max(initial=0)) + 1
-                    bufs[p["out"]] = pack_i32(k1, k2, m2)
+                    raise err(
+                        "GPU driver: pack_keys mode='pack' is CPU-only "
+                        "(bit-pack, int64); there is no GPU implementation. "
+                        "To preserve pack semantics use backend='cpu'. "
+                        "mode='radix' is a different encoding: choose it only "
+                        "if radix coding is actually intended.",
+                        fix="pass backend='cpu' to keep pack semantics, "
+                            "or mode='radix' if radix coding is intended",
+                        doc="")
             elif mode == "radix" and len(ins) == 2:
                 k1, k2 = _i32(ins[0]), _i32(ins[1])
                 rad = params.get("radix")

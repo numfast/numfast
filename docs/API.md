@@ -154,6 +154,30 @@ the native directory is absent, not broken.
 operation; there is no silent fallback. `backend='auto'` resolves to the CPU
 unless a measured calibration reports a strictly lower GPU host cost.
 
+### pack_keys modes (kernel-level)
+
+`pack_keys` is a kernel-level IR operation (not in the consumer facade). It packs
+integer code columns into a single key for `groupby` / `groupby_multi`. Two modes:
+
+- **`mode='pack'`** — bit-pack: `k1 << 32 | k2` (int64). **CPU only.** There is
+  no GPU implementation. Requesting `backend='gpu'` with `mode='pack'` raises
+  `RuntimeError: backend='gpu' ineligible: ... op:pack_keys(mode=pack)` (eligibility
+  gate) and never silently substitutes another algorithm. `backend='auto'` routes
+  `mode='pack'` to the CPU regardless of calibration. Use `backend='cpu'` to keep
+  pack semantics.
+- **`mode='radix'`** — mixed-radix encoding: `k1 * m2 + k2` (int32). Supported on
+  **both CPU and GPU** with verified equivalence on the tested fixtures (Vulkan and
+  D3D12, RTX 2060). GPU uses the `pack_i32` kernel.
+
+`mode='pack'` and `mode='radix'` are **not** interchangeable: they produce
+different values for the same input. Choose `mode='radix'` only when radix coding is
+actually intended; choose `mode='pack'` only when bit-packing is required (CPU).
+
+Result types: `mode='pack'` -> int64; `mode='radix'` -> int32.
+
+Limitations: equivalence verified on deterministic fixtures (seed 42, small N).
+Large-scale and stress coverage is not claimed.
+
 ---
 
 ### `join`

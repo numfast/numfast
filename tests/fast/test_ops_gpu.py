@@ -48,11 +48,32 @@ def test_gpu_pack_exact(kernel):
     k2 = rng.integers(0, 100, 1024, dtype=np.int32)
     jobs = [a["ir_series"]("k1", k1), a["ir_series"]("k2", k2),
             {"op": "pack_keys", "inputs": ["k1", "k2"],
-             "params": {"mode": "pack"}, "out": "c"}]
+             "params": {"mode": "radix"}, "out": "c"}]
     bufs = _stages(a, jobs)
     m2 = int(k2.max()) + 1
     ref = k1.astype(np.int64) * m2 + k2.astype(np.int64)
     assert (np.asarray(bufs["c"], dtype=np.int64) == ref).all()
+
+@pytest.mark.fast
+def test_gpu_pack_pack_mode_rejected(kernel):
+    """GPU must not silently substitute radix for requested pack mode."""
+    a = kernel.alias
+    rng = np.random.default_rng(42)
+    k1 = rng.integers(0, 50, 64, dtype=np.int32)
+    k2 = rng.integers(0, 100, 64, dtype=np.int32)
+    jobs = [a["ir_series"]("k1", k1), a["ir_series"]("k2", k2),
+            {"op": "pack_keys", "inputs": ["k1", "k2"],
+             "params": {"mode": "pack"}, "out": "c"}]
+    g = a["compile"](jobs)
+    with pytest.raises(RuntimeError, match=r"pack_keys\(mode=pack\)"):
+        a["evaluate"](g, "gpu", 64)
+    # CPU path still serves pack (bit-pack) without error
+    cpu = a["evaluate"](g, "cpu", 64)
+    assert np.asarray(cpu["result"]).dtype == np.int64
+    # auto must route to CPU for pack (eligibility gate), not GPU
+    auto = a["evaluate"](g, "auto", 64)
+    assert auto["execution_info"]["actual"] == "cpu"
+    assert auto["execution_info"]["gpu_eligible"] is False
 
 
 @pytest.mark.fast

@@ -525,6 +525,14 @@ def check_eligibility(graph, n, cpu_cap, gpu_cap):
             if p.get("dtype") == "float64" and "scale" not in p:
                 return {"eligible": False, "blockers": ["dtype:float64-unscaled"],
                         "notes": ["MapF64 guard: unscaled f64 needs CPU/float32"]}
+    for k, nd in kinds:
+        if k == "pack_keys":
+            p = nd.get("params", {})
+            if p.get("mode") == "pack":
+                return {"eligible": False,
+                        "blockers": ["op:pack_keys(mode=pack)"],
+                        "notes": ["pack mode is CPU-only (bit-pack, int64); "
+                                  "use mode='radix' for GPU"]}
     n = int(n)
     n_series = sum(1 for k, _ in kinds if k == "series")
     n_state = sum(1 for k, _ in kinds
