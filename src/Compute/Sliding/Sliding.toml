@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "Sliding"
+version = "0.1.0"
+depends = []
+alias = ["sliding_dot", "sliding_dot_df", "df_status", "gpu_info", "sliding_mass", "sliding_profile", "sliding_available"]
+mods = ["sliding_dot", "sliding_dot_df", "df_status", "gpu_info", "sliding_mass", "sliding_profile", "sliding_available"]
+
+[metadata]
+level = "compute"
+description = "Sliding dot product and z-normalized MASS on GPU: tiled WGSL, one pass, any Vulkan/DX12 device (no CUDA)"
