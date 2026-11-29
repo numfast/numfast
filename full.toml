@@ -44,10 +44,6 @@ name = "Fused"
 path = "src/Compute/Fused"
 
 [[extensions]]
-name = "Sliding"
-path = "src/Compute/Sliding"
-
-[[extensions]]
 name = "TextOps"
 path = "src/Compute/TextOps"
 
