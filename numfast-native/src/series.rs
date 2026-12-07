@@ -9,6 +9,7 @@
 //! visible in each flat, specialized hot loop. These atoms inline to
 //! zero-cost code at every use site.
 
+pub mod beamform;
 pub mod cumsum;
 pub mod fir;
 pub mod map;
