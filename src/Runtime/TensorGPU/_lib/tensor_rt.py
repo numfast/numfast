@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Resident GPU tensors + one-pass dispatch over wgpu-py (Stage S5-A).
 
-One device singleton per process (the same wgpu stack the frozen GPU
-driver uses; this Extension does not touch the driver, the Planner or
-any ABI). There is deliberately **no CPU fallback**: a Tensor is a
-device-resident buffer, and asking for one without a WebGPU adapter is
-an explicit error, never a silent host-side substitute.
+Device ownership follows the ABI v2 seam (owner decision 2026-12-07):
+the GPU driver's persistent device is shared via its additive
+``gpu_device`` alias op, and pipelines compile through the driver's
+shared cache via ``gpu_pipeline`` when present (private fallbacks only
+for kernels predating those ops). There is deliberately **no CPU
+fallback**: a Tensor is a device-resident buffer, and asking for one
+without a WebGPU adapter is an explicit error, never a silent
+host-side substitute.
 """
 import numpy as np
 
@@ -266,8 +269,17 @@ def _check_tensor(x, role, format_error):
     x._require_live()
 
 
+def _binding_types(wgpu, inputs, extras, uniforms):
+    _ro = wgpu.BufferBindingType.read_only_storage
+    _rw = wgpu.BufferBindingType.storage
+    _un = wgpu.BufferBindingType.uniform
+    return ([_ro] * len(inputs) + [_rw] + [_ro] * len(extras)
+            + [_un] * len(uniforms))
+
+
 def run_into(shader, inputs, out, extras=None, uniforms=None,
-             workgroups=None, encoder=None, format_error=None, device_op=None):
+             workgroups=None, encoder=None, format_error=None, device_op=None,
+             pipeline_op=None):
     """Record one compute pass and submit it immediately.
 
     Binding order mirrors the JS encode contract exactly: inputs,
@@ -305,15 +317,25 @@ def run_into(shader, inputs, out, extras=None, uniforms=None,
     for i, t in enumerate(uniforms):
         _check_tensor(t, f"uniforms[{i}]", format_error)
     dev = _device(format_error, device_op)
-    pipe = _ctx["pipelines"].get(shader)
-    if pipe is None:
-        module = dev.create_shader_module(code=shader)
-        pipe = dev.create_compute_pipeline(
-            layout="auto", compute={"module": module, "entry_point": "main"})
-        _ctx["pipelines"][shader] = pipe
     ordered = inputs + [out] + extras + uniforms
+    # ABI v2 shared pipeline cache: when the driver exposes
+    # gpu_pipeline, compile through the SAME cache graph execution
+    # uses (keyed by source + binding types). Private cache remains
+    # only as the legacy-kernel fallback.
+    shared = pipeline_op(shader, _binding_types(_wgpu(), inputs, extras, uniforms)) \
+        if pipeline_op is not None else None
+    if shared is not None:
+        pipe, layout = shared
+    else:
+        pipe = _ctx["pipelines"].get(shader)
+        if pipe is None:
+            module = dev.create_shader_module(code=shader)
+            pipe = dev.create_compute_pipeline(
+                layout="auto", compute={"module": module, "entry_point": "main"})
+            _ctx["pipelines"][shader] = pipe
+        layout = pipe.get_bind_group_layout(0)
     bind = dev.create_bind_group(
-        layout=pipe.get_bind_group_layout(0),
+        layout=layout,
         entries=[{"binding": i, "resource": {"buffer": t._buf}}
                  for i, t in enumerate(ordered)])
     own = encoder is None

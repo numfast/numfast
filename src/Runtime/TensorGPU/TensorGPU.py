@@ -24,6 +24,11 @@ def _device_op():
     return fn() if fn is not None else None
 
 
+def _pipeline_op():
+    fn = _box["kernel"].alias.get("gpu_pipeline")
+    return fn if fn is not None else None
+
+
 def tensor_create(data=None, **opts):
     return tensor_create_impl(data, format_error=_fmt(),
                               device_op=_device_op, **opts)
@@ -31,7 +36,8 @@ def tensor_create(data=None, **opts):
 
 def tensor_run_into(shader, inputs, out, **kw):
     return run_into_impl(shader, inputs, out, format_error=_fmt(),
-                         device_op=_device_op, **kw)
+                         device_op=_device_op, pipeline_op=_pipeline_op(),
+                         **kw)
 
 
 def tensor_device():

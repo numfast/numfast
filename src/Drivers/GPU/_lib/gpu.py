@@ -73,6 +73,26 @@ def _ctx():
     return _CTX
 
 
+def gpu_pipeline_impl(src, types, format_error=None):
+    """Shared pipeline cache entry (ABI v2 seam): (pipeline, layout).
+
+    Same cache the driver dispatches graphs through — Extensions using
+    this op compile each (source, binding-types) pair once per process.
+    """
+    try:
+        ctx = _ctx()
+    except Exception as e:
+        if format_error is not None:
+            raise format_error(
+                "gpu_pipeline: no WebGPU device is available on this machine",
+                fix="run on a host with a WebGPU-capable GPU/driver",
+                doc="") from e
+        raise RuntimeError(
+            "gpu_pipeline: no WebGPU device is available on this machine "
+            f"({e})") from e
+    return ctx.pipe(src, list(types))
+
+
 def gpu_device_impl(format_error=None):
     """Shared process device for Extensions (device-sharing seam, S5-A+).
 

@@ -68,8 +68,9 @@ def check_no_internal_leak():
 #: CPU driver's parallel_copy (Wave-1 slice 4: snapshot-copy helper),
 #: plus TensorGPU's three (Stage S5-A: tensor_create / tensor_run_into /
 #: tensor_backend), plus the device-sharing seam's two (gpu_device in
-#: the GPU driver, tensor_device in TensorGPU; owner unfreeze 2026-12-07).
-ALIASES_ADDED = 13
+#: the GPU driver, tensor_device in TensorGPU; owner unfreeze 2026-12-07),
+#: plus gpu_pipeline (ABI v2 shared pipeline cache, same decision).
+ALIASES_ADDED = 14
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

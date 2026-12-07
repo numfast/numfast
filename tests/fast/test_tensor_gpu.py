@@ -87,6 +87,21 @@ def test_shared_device_identity_with_gpu_driver():
 
 
 @pytest.mark.fast
+def test_shared_pipeline_cache_identity():
+    """ABI v2 seam: gpu_pipeline compiles once per (source, types)."""
+    _gpu_or_skip()
+    import wgpu
+
+    alias = nf.get_kernel().alias
+    types = [wgpu.BufferBindingType.read_only_storage,
+             wgpu.BufferBindingType.storage,
+             wgpu.BufferBindingType.uniform]
+    p1, l1 = alias["gpu_pipeline"](SCALE_WGSL, types)
+    p2, l2 = alias["gpu_pipeline"](SCALE_WGSL, types)
+    assert p1 is p2 and l1 is l2
+
+
+@pytest.mark.fast
 def test_run_into_scale_and_reuse():
     _gpu_or_skip()
     a = nf.tensor(np.array([1, 2, 3, 4], dtype=np.float32))
