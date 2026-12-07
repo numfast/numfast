@@ -122,3 +122,7 @@ path = "src/Relational/DomainLUT"
 [[extensions]]
 name = "TableExpr"
 path = "src/Semantic/TableExpr"
+
+[[extensions]]
+name = "TensorGPU"
+path = "src/Runtime/TensorGPU"

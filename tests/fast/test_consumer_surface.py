@@ -65,8 +65,10 @@ def check_no_internal_leak():
 
 
 #: TableExpr's four tableexpr_* aliases plus Router's three, plus the
-#: CPU driver's parallel_copy (Wave-1 slice 4: snapshot-copy helper).
-ALIASES_ADDED = 8
+#: CPU driver's parallel_copy (Wave-1 slice 4: snapshot-copy helper),
+#: plus TensorGPU's three (Stage S5-A: tensor_create / tensor_run_into /
+#: tensor_backend).
+ALIASES_ADDED = 11
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

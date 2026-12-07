@@ -254,6 +254,32 @@ def from_numpy(arr: Any, name: str = "v", names: list[str] | None = None,
     return _f(get_kernel(), arr, name=name, names=names, validity=validity)
 
 
+def tensor(data=None, **opts):
+    """Create a resident GPU Tensor (Stage S5-A TensorGPU Extension).
+
+    Mirrors the JS runtime ``nf.tensor(data, opts)``: data is a numpy
+    array (float32/uint32/int32) or a python sequence (f32), or None
+    with ``length=``/``shape=``. Options: ``dtype`` ('f32'|'u32'|'i32'),
+    ``shape``, ``length``, ``usage`` (subset of 'storage', 'copySrc',
+    'copyDst', 'uniform', 'vertex', 'index'). No CPU fallback: without
+    a WebGPU adapter this raises explicitly.
+    """
+    return get_kernel().alias["tensor_create"](data, **opts)
+
+
+def run_into(shader, inputs, out, **kw):
+    """Record one compute pass into `out` (JS ``runInto`` contract).
+
+    ``shader`` is WGSL source; bindings follow inputs -> output ->
+    extras -> uniforms. Keyword options: ``extras``, ``uniforms``,
+    ``workgroups`` (required). ``encoder=`` composition is not yet
+    supported on the Python surface and raises explicitly.
+    Synchronous submission in Python; collect results with
+    ``Tensor.download()``.
+    """
+    return get_kernel().alias["tensor_run_into"](shader, inputs, out, **kw)
+
+
 def to_numpy(obj: Series | Table) -> np.ndarray:
     """Convert a Series or Table to a NumPy array (copies; caller owns result).
 

@@ -1,0 +1,314 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Resident GPU tensors + one-pass dispatch over wgpu-py (Stage S5-A).
+
+One device singleton per process (the same wgpu stack the frozen GPU
+driver uses; this Extension does not touch the driver, the Planner or
+any ABI). There is deliberately **no CPU fallback**: a Tensor is a
+device-resident buffer, and asking for one without a WebGPU adapter is
+an explicit error, never a silent host-side substitute.
+"""
+import numpy as np
+
+_DTYPE_MAP = {
+    "f32": np.dtype("<f4"), "float32": np.dtype("<f4"),
+    "u32": np.dtype("<u4"), "uint32": np.dtype("<u4"),
+    "i32": np.dtype("<i4"), "int32": np.dtype("<i4"),
+}
+_NP_TO_NAME = {np.dtype("<f4"): "f32", np.dtype("<u4"): "u32",
+               np.dtype("<i4"): "i32"}
+_USAGE_NAMES = ("storage", "copySrc", "copyDst", "uniform", "vertex", "index")
+
+_ctx = {"device": None, "adapter": None, "pipelines": {}}
+
+
+def _err(format_error, what, fix):
+    if format_error is not None:
+        raise format_error(what, fix=fix, doc="")
+    raise ValueError(f"{what} Fix: {fix}.")
+
+
+def _wgpu():
+    try:
+        import wgpu
+    except ImportError as e:  # pragma: no cover -- optional dependency
+        raise RuntimeError(
+            "TensorGPU needs wgpu-py (pip install numfast[gpu]). "
+            f"Import failed: {e}") from e
+    return wgpu
+
+
+def _device(format_error=None):
+    if _ctx["device"] is not None:
+        return _ctx["device"]
+    wgpu = _wgpu()
+    adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+    if adapter is None:
+        _err(format_error,
+             "TensorGPU: no WebGPU adapter is available on this machine",
+             "run on a host with a WebGPU-capable GPU/driver; there is "
+             "no CPU fallback for resident tensors")
+    _ctx["adapter"] = adapter
+    _ctx["device"] = adapter.request_device_sync()
+    return _ctx["device"]
+
+
+def backend_name():
+    """'webgpu' when an adapter exists, else None (never a CPU stand-in)."""
+    if _ctx["device"] is not None:
+        return "webgpu"
+    try:
+        wgpu = _wgpu()
+    except RuntimeError:
+        return None
+    return "webgpu" if wgpu.gpu.request_adapter_sync() is not None else None
+
+
+class Tensor:
+    """A resident device buffer (mirrors the JS runtime Tensor)."""
+
+    __slots__ = ("_buf", "_shape", "_dtype", "_np_dtype", "_length", "_freed")
+
+    def __init__(self, buf, shape, dtype_name, np_dtype, length):
+        self._buf = buf
+        self._shape = tuple(int(s) for s in shape)
+        self._dtype = dtype_name
+        self._np_dtype = np_dtype
+        self._length = int(length)
+        self._freed = False
+
+    # -- metadata (JS names/shape) --
+    @property
+    def shape(self):
+        return self._shape
+
+    @property
+    def dtype(self):
+        return self._dtype
+
+    @property
+    def device(self):
+        return "webgpu"
+
+    @property
+    def backend(self):
+        return "webgpu"
+
+    @property
+    def buffer(self):
+        self._require_live()
+        return self._buf
+
+    @property
+    def byteLength(self):
+        self._require_live()
+        return int(self._length * self._np_dtype.itemsize)
+
+    def __len__(self):
+        return self._length
+
+    def descriptor(self):
+        self._require_live()
+        return {"backend": "webgpu", "gpu": True, "buffer": self._buf,
+                "dtype": self._dtype, "shape": self._shape,
+                "length": self._length}
+
+    def _require_live(self):
+        if self._freed or self._buf is None:
+            raise RuntimeError(
+                "Tensor has been freed and cannot be used. "
+                "Fix: create a new Tensor via nf.tensor(...).")
+
+    def upload(self, data, element_offset=0):
+        """Write `data` at `element_offset` (elements, not bytes)."""
+        self._require_live()
+        arr = np.asarray(data)
+        if arr.dtype != self._np_dtype:
+            raise TypeError(
+                f"upload dtype {arr.dtype} does not match Tensor dtype "
+                f"{self._dtype}; no silent cast is performed. "
+                "Fix: pass data already in the Tensor dtype.")
+        flat = np.ascontiguousarray(arr).reshape(-1)
+        off = int(element_offset)
+        if off < 0 or off + flat.size > self._length:
+            raise ValueError(
+                f"upload of {flat.size} elements at offset {off} exceeds "
+                f"Tensor length {self._length}. Fix: check sizes before upload.")
+        if flat.size:
+            _device().queue.write_buffer(
+                self._buf, off * self._np_dtype.itemsize, flat.tobytes())
+        return self
+
+    def download(self, element_offset=0, count=None):
+        """Read elements back as a fresh numpy array (owner: caller)."""
+        self._require_live()
+        off = int(element_offset)
+        cnt = self._length - off if count is None else int(count)
+        if off < 0 or cnt < 0 or off + cnt > self._length:
+            raise ValueError(
+                f"download(offset={off}, count={cnt}) out of range for "
+                f"Tensor length {self._length}. Fix: check sizes first.")
+        raw = _device().queue.read_buffer(self._buf)
+        arr = np.frombuffer(raw, dtype=self._np_dtype).copy()
+        out = arr[off:off + cnt]
+        if off == 0 and count is None:
+            return out.reshape(self._shape)
+        return out
+
+    def free(self):
+        if self._freed:
+            return
+        self._freed = True
+        buf, self._buf = self._buf, None
+        destroy = getattr(buf, "destroy", None)
+        if callable(destroy):
+            try:
+                destroy()
+            except Exception:  # noqa: BLE001 -- GC owns it otherwise
+                pass
+
+
+def _resolve_dtype(data, dtype_opt, format_error):
+    if dtype_opt is not None:
+        if dtype_opt not in _DTYPE_MAP:
+            _err(format_error,
+                 f"tensor dtype {dtype_opt!r} is not supported (want "
+                 "f32 | u32 | i32)",
+                 "pass dtype='f32' | 'u32' | 'i32'")
+        return _DTYPE_MAP[dtype_opt]
+    if isinstance(data, np.ndarray):
+        dt = np.dtype(data.dtype).newbyteorder("<")
+        if dt not in _NP_TO_NAME:
+            _err(format_error,
+                 f"tensor cannot hold numpy dtype {data.dtype} (want "
+                 "float32 | uint32 | int32)",
+                 "cast the data or pass dtype= explicitly; no silent cast")
+        return dt
+    return np.dtype("<f4")  # python sequences default to f32, as in JS
+
+
+def tensor_create(data=None, dtype=None, shape=None, length=None,
+                  usage=None, format_error=None):
+    """nf.tensor(data, dtype=, shape=, length=, usage=) -> Tensor."""
+    wgpu = _wgpu()
+    dev = _device(format_error)
+    np_dtype = _resolve_dtype(data, dtype, format_error)
+    dtype_name = _NP_TO_NAME[np_dtype]
+    if data is not None:
+        arr = np.asarray(data)
+        if isinstance(data, np.ndarray) and arr.dtype != np_dtype:
+            _err(format_error,
+                 f"tensor data dtype {arr.dtype} does not match requested "
+                 f"dtype {dtype_name}",
+                 "cast the data explicitly; no silent cast is performed")
+        flat = np.ascontiguousarray(arr, dtype=np_dtype).reshape(-1)
+        n_elems = int(flat.size)
+        shp = tuple(int(s) for s in (shape if shape is not None else arr.shape))
+        if int(np.prod(shp, dtype=np.int64)) != n_elems if shp else n_elems != 0:
+            _err(format_error,
+                 f"tensor shape {shp} does not match data size {n_elems}",
+                 "pass shape consistent with the data")
+    else:
+        flat = None
+        n_elems = int(length) if length is not None else 0
+        shp = tuple(int(s) for s in (shape if shape is not None else (n_elems,)))
+        if int(np.prod(shp, dtype=np.int64)) != n_elems if shp else n_elems != 0:
+            _err(format_error,
+                 f"tensor shape {shp} does not match length {n_elems}",
+                 "pass shape consistent with length")
+    usage_bits = wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST \
+        | wgpu.BufferUsage.COPY_SRC
+    want_uniform = False
+    _usage_map = {"storage": wgpu.BufferUsage.STORAGE,
+                  "copySrc": wgpu.BufferUsage.COPY_SRC,
+                  "copyDst": wgpu.BufferUsage.COPY_DST,
+                  "uniform": wgpu.BufferUsage.UNIFORM,
+                  "vertex": wgpu.BufferUsage.VERTEX,
+                  "index": wgpu.BufferUsage.INDEX}
+    if usage is not None:
+        for u in usage:
+            if u not in _USAGE_NAMES:
+                _err(format_error, f"tensor usage {u!r} is not supported",
+                     f"pass a subset of {_USAGE_NAMES}")
+            if u == "uniform":
+                want_uniform = True
+            usage_bits |= _usage_map[u]
+    n_bytes = n_elems * np_dtype.itemsize
+    if want_uniform:
+        n_bytes = max(16, -(-n_bytes // 16) * 16)  # 16-byte alignment, as JS
+    buf = dev.create_buffer(size=max(4, n_bytes), usage=usage_bits)
+    t = Tensor(buf, shp, dtype_name, np_dtype, n_elems)
+    if flat is not None and flat.size:
+        t.upload(flat)
+    return t
+
+
+def _check_tensor(x, role, format_error):
+    if not isinstance(x, Tensor):
+        _err(format_error,
+             f"run_into {role} must be a Tensor from nf.tensor(...), "
+             f"got {type(x).__name__}",
+             "pass Tensors created by nf.tensor")
+    x._require_live()
+
+
+def run_into(shader, inputs, out, extras=None, uniforms=None,
+             workgroups=None, encoder=None, format_error=None):
+    """Record one compute pass and submit it immediately.
+
+    Binding order mirrors the JS encode contract exactly: inputs,
+    output, extras, uniforms. Synchronous in Python (the JS promise
+    resolves on download; here submission is immediate and readback
+    happens through Tensor.download()). Encoder composition
+    (``encoder=``) is NOT supported on the Python surface yet and
+    raises explicitly instead of silently ignoring the argument.
+    """
+    if encoder is not None:
+        _err(format_error,
+             "run_into encoder= composition is not supported on the "
+             "Python Tensor surface yet",
+             "submit directly (no encoder) and collect via download(); "
+             "composition arrives with the Kernel/Graph follow-up")
+    if not isinstance(shader, str) or not shader.strip():
+        _err(format_error, "run_into shader must be a non-empty WGSL string",
+             "pass the shader source as a str")
+    if workgroups is None:
+        _err(format_error, "run_into workgroups is required",
+             "pass workgroups=(x, y, z) (see nf.groups in the JS runtime)")
+    wg = tuple(int(v) for v in workgroups)
+    if not (1 <= len(wg) <= 3) or any(v <= 0 for v in wg):
+        _err(format_error, f"run_into workgroups {workgroups!r} invalid",
+             "pass 1-3 positive integers")
+    wg = wg + (1,) * (3 - len(wg))
+    inputs = list(inputs or [])
+    extras = list(extras or [])
+    uniforms = list(uniforms or [])
+    for i, t in enumerate(inputs):
+        _check_tensor(t, f"inputs[{i}]", format_error)
+    _check_tensor(out, "out", format_error)
+    for i, t in enumerate(extras):
+        _check_tensor(t, f"extras[{i}]", format_error)
+    for i, t in enumerate(uniforms):
+        _check_tensor(t, f"uniforms[{i}]", format_error)
+    dev = _device(format_error)
+    pipe = _ctx["pipelines"].get(shader)
+    if pipe is None:
+        module = dev.create_shader_module(code=shader)
+        pipe = dev.create_compute_pipeline(
+            layout="auto", compute={"module": module, "entry_point": "main"})
+        _ctx["pipelines"][shader] = pipe
+    ordered = inputs + [out] + extras + uniforms
+    bind = dev.create_bind_group(
+        layout=pipe.get_bind_group_layout(0),
+        entries=[{"binding": i, "resource": {"buffer": t._buf}}
+                 for i, t in enumerate(ordered)])
+    own = encoder is None
+    enc = dev.create_command_encoder() if own else encoder
+    pw = enc.begin_compute_pass()
+    pw.set_pipeline(pipe)
+    pw.set_bind_group(0, bind, [])
+    pw.dispatch_workgroups(*wg)
+    pw.end()
+    if own:
+        dev.queue.submit([enc.finish()])
+    return None

@@ -1,0 +1,50 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Python Tensor / run_into surface over the wgpu-py stack.
+
+Mirror of the JS runtime contract (see
+_specs/numfast/CROSS_PLATFORM_RUNTIME_API.md): ``nf.tensor`` +
+``nf.run_into`` with the same names and binding order
+(inputs -> output -> extras -> uniforms). This Extension owns only the
+resident-buffer/dispatch surface; the frozen Planner/Drivers and their
+graph execution are untouched, and there is no CPU fallback: when no
+WebGPU adapter exists, creation fails explicitly.
+"""
+from _lib.tensor_rt import Tensor, backend_name, run_into, tensor_create
+
+_box = {}
+
+
+def _fmt():
+    return _box["kernel"].alias["format_error"]
+
+
+def tensor_create(data=None, **opts):
+    return tensor_create_impl(data, format_error=_fmt(), **opts)
+
+
+def tensor_run_into(shader, inputs, out, **kw):
+    return run_into_impl(shader, inputs, out, format_error=_fmt(), **kw)
+
+
+def tensor_backend():
+    return backend_name()
+
+
+# impl aliases (bound below to keep PUBLIC signatures the user-facing ones)
+from _lib.tensor_rt import tensor_create as tensor_create_impl  # noqa: E402
+from _lib.tensor_rt import run_into as run_into_impl  # noqa: E402
+
+
+def setup(kernel):
+    _box["kernel"] = kernel
+    kernel.metadata.setdefault("TensorGPU", {})["version"] = "0.1.0"
+
+
+PUBLIC = {
+    "tensor_create": tensor_create,
+    "tensor_run_into": tensor_run_into,
+    "tensor_backend": tensor_backend,
+}
+
+__all__ = ["Tensor", "PUBLIC", "setup"]
