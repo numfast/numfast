@@ -140,6 +140,63 @@ def _values_as_strings(values, op, format_error=None):
     return out
 
 
+_REGEX_BLOCK = 65536  # dictionary entries decoded per chunk on the body lane
+
+
+def _as_body(values):
+    """Native DictionaryBody carrier behind `values`, or None.
+
+    Accepts the body itself and encode envelopes carrying it under
+    ``"dictionary"`` or a body-valued ``"values"`` (the
+    materialize_values=False envelope). Duck-typed (utf8_data +
+    offsets + d): this Extension stays import-independent of Storage.
+    """
+    cand = None
+    if isinstance(values, dict):
+        cand = values.get("dictionary")
+        if cand is None or not hasattr(cand, "utf8_data"):
+            cand = values.get("values")
+    else:
+        cand = values
+    if (cand is not None and hasattr(cand, "utf8_data")
+            and hasattr(cand, "offsets") and hasattr(cand, "d")):
+        return cand
+    return None
+
+
+def _replace_body_chunked(body, rx, repl, op, format_error=None):
+    """re.sub per distinct value, decoding the body in bounded blocks.
+
+    The full [str]*D list is never built: each block is decoded through
+    a zero-copy Arrow view over the body's own buffers, substituted,
+    and released. Returns the replaced list, or None when the view
+    cannot be built (caller falls back to the verbatim lane).
+    """
+    try:
+        view = pa.Array.from_buffers(
+            pa.string(), int(body.d),
+            [None, pa.py_buffer(np.ascontiguousarray(body.offsets)),
+             pa.py_buffer(np.frombuffer(body.utf8_data, dtype=np.uint8))])
+    except Exception:  # noqa: BLE001 -- verbatim lane owns semantics
+        return None
+    replaced = []
+    for lo in range(0, int(body.d), _REGEX_BLOCK):
+        hi = min(int(body.d), lo + _REGEX_BLOCK)
+        try:
+            block_vals = view.slice(lo, hi - lo).to_pylist()
+        except Exception as e:  # decode failure (ArrowInvalid/UnicodeDecodeError)
+            _err(format_error,
+                 f"{op}: dictionary body is not valid UTF-8 ({e}).",
+                 "pass a body from a dictionary encode")
+        for s in block_vals:
+            try:
+                replaced.append(rx.sub(repl, s, count=1))
+            except re.error as e:
+                _err(format_error, f"{op} replacement {repl!r} failed: {e}",
+                     "pass a valid Python replacement template")
+    return replaced
+
+
 def regex_replace_dict_impl(codes, values, validity, pattern, repl,
                             format_error=None):
     """regex_replace_dict_impl(...) -> dictionary_encode envelope. See module."""
@@ -160,8 +217,16 @@ def regex_replace_dict_impl(codes, values, validity, pattern, repl,
     ca = np.ascontiguousarray(np.asarray(codes).reshape(-1).astype(np.int64,
                                                               copy=False))
     n = int(ca.size)
-    dv = _values_as_strings(values, op, format_error)
-    d = len(dv)
+    # Native body lane: decode in bounded blocks (never a resident
+    # [str]*D). The range check below precedes decoding on this lane
+    # (D is body metadata); both faults remain explicit errors.
+    body = _as_body(values) if _HAS_PA else None
+    if body is not None:
+        dv = None
+        d = int(body.d)
+    else:
+        dv = _values_as_strings(values, op, format_error)
+        d = len(dv)
     if n and d:
         lo, hi = int(ca.min()), int(ca.max())
         if lo < 0 or hi >= d:
@@ -187,16 +252,21 @@ def regex_replace_dict_impl(codes, values, validity, pattern, repl,
                              "sorted": True, "nulls": int(n)}}
 
     # --- D-scale: one re.sub per distinct value (count=1, DuckDB parity) ---
-    replaced = []
-    for s in dv:
-        if s is None:
-            replaced.append(None)
-            continue
-        try:
-            replaced.append(rx.sub(repl, s, count=1))
-        except re.error as e:
-            _err(format_error, f"{op} replacement {repl!r} failed: {e}",
-                 "pass a valid Python replacement template")
+    replaced = _replace_body_chunked(body, rx, repl, op, format_error) \
+        if body is not None else None
+    if replaced is None:
+        if body is not None:
+            dv = _values_as_strings(values, op, format_error)
+        replaced = []
+        for s in dv:
+            if s is None:
+                replaced.append(None)
+                continue
+            try:
+                replaced.append(rx.sub(repl, s, count=1))
+            except re.error as e:
+                _err(format_error, f"{op} replacement {repl!r} failed: {e}",
+                     "pass a valid Python replacement template")
 
     # --- D-scale: a regex can collapse many values onto one, so the output
     #     needs its own dedup + sorted rank. C++ on the D replaced values.

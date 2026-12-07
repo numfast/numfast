@@ -111,6 +111,43 @@ def test_lookup_first_seen_envelope_falls_back_without_bisect():
 
 
 @pytest.mark.fast
+def test_regex_replace_body_lane_matches_list_lane():
+    """R4: chunked body decode == list lane, incl. unicode/flags/errors."""
+    kernel = nf.get_kernel()
+    a = kernel.alias
+    vals = ["google.com", "x", "Éclair", "", "googler", "éclair"]
+    enc = a["dict_encode_arrow"](
+        pa.array(vals, type=pa.string()), materialize_values=False)
+    body = enc["dictionary"]
+    codes = enc["codes"]
+    for pattern, repl in (("google", "g00gle"), ("(?i)éclair", "E"),
+                          ("^$", "EMPTY"), (r"(\w+)@(\w+)", r"\2@\1")):
+        ref = a["regex_replace_dict"](codes, sorted(set(vals)),
+                                     enc["validity"], pattern, repl)
+        got_body = a["regex_replace_dict"](codes, body, enc["validity"],
+                                           pattern, repl)
+        got_enc = a["regex_replace_dict"](codes, enc, enc["validity"],
+                                          pattern, repl)
+        assert got_body["values"] == ref["values"]
+        assert got_enc["values"] == ref["values"]
+        assert np.array_equal(np.asarray(got_body["codes"]),
+                              np.asarray(ref["codes"]))
+        assert got_body["arrow"] is not None and \
+            got_body["arrow"].equals(ref["arrow"])
+    # explicit errors preserved on the body lane
+    with pytest.raises((ValueError, TypeError)):
+        a["regex_replace_dict"](codes, body, enc["validity"], "(", "x")
+    with pytest.raises((ValueError, TypeError)):
+        a["regex_replace_dict"](codes, body, enc["validity"], "a", r"\9")
+    # empty dictionary
+    enc0 = a["dict_encode_arrow"](pa.array([], type=pa.string()),
+                                  materialize_values=False)
+    out0 = a["regex_replace_dict"](enc0["codes"], enc0["dictionary"],
+                                   enc0["validity"], "a", "b")
+    assert out0["metadata"]["d"] == 0 and len(out0["codes"]) == 0
+
+
+@pytest.mark.fast
 def test_lookup_key_type_and_surrogate_semantics():
     kernel = nf.get_kernel()
     enc = _enc(["apple", "banana"])
