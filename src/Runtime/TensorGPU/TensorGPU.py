@@ -19,12 +19,23 @@ def _fmt():
     return _box["kernel"].alias["format_error"]
 
 
+def _device_op():
+    fn = _box["kernel"].alias.get("gpu_device")
+    return fn() if fn is not None else None
+
+
 def tensor_create(data=None, **opts):
-    return tensor_create_impl(data, format_error=_fmt(), **opts)
+    return tensor_create_impl(data, format_error=_fmt(),
+                              device_op=_device_op, **opts)
 
 
 def tensor_run_into(shader, inputs, out, **kw):
-    return run_into_impl(shader, inputs, out, format_error=_fmt(), **kw)
+    return run_into_impl(shader, inputs, out, format_error=_fmt(),
+                         device_op=_device_op, **kw)
+
+
+def tensor_device():
+    return shared_device_impl(format_error=_fmt(), device_op=_device_op)
 
 
 def tensor_backend():
@@ -34,6 +45,7 @@ def tensor_backend():
 # impl aliases (bound below to keep PUBLIC signatures the user-facing ones)
 from _lib.tensor_rt import tensor_create as tensor_create_impl  # noqa: E402
 from _lib.tensor_rt import run_into as run_into_impl  # noqa: E402
+from _lib.tensor_rt import shared_device as shared_device_impl  # noqa: E402
 
 
 def setup(kernel):
@@ -45,6 +57,7 @@ PUBLIC = {
     "tensor_create": tensor_create,
     "tensor_run_into": tensor_run_into,
     "tensor_backend": tensor_backend,
+    "tensor_device": tensor_device,
 }
 
 __all__ = ["Tensor", "PUBLIC", "setup"]

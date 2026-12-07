@@ -38,9 +38,23 @@ def _wgpu():
     return wgpu
 
 
-def _device(format_error=None):
+def _device(format_error=None, device_op=None):
+    """Process device: the GPU driver's shared device when available.
+
+    The device-sharing seam (Freeze Review item 1, owner-approved
+    2026-12-07): ``device_op`` is the kernel's ``gpu_device`` alias op
+    returning the driver's own persistent device, so TensorGPU and the
+    Planner-dispatched GPU driver share one device/queue instead of
+    creating a second pair per process. Falls back to a private device
+    only when that op is absent (older kernels).
+    """
     if _ctx["device"] is not None:
         return _ctx["device"]
+    if device_op is not None:
+        dev = device_op()
+        if dev is not None:
+            _ctx["device"] = dev
+            return dev
     wgpu = _wgpu()
     adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
     if adapter is None:
@@ -188,10 +202,10 @@ def _resolve_dtype(data, dtype_opt, format_error):
 
 
 def tensor_create(data=None, dtype=None, shape=None, length=None,
-                  usage=None, format_error=None):
+                  usage=None, format_error=None, device_op=None):
     """nf.tensor(data, dtype=, shape=, length=, usage=) -> Tensor."""
     wgpu = _wgpu()
-    dev = _device(format_error)
+    dev = _device(format_error, device_op)
     np_dtype = _resolve_dtype(data, dtype, format_error)
     dtype_name = _NP_TO_NAME[np_dtype]
     if data is not None:
@@ -253,7 +267,7 @@ def _check_tensor(x, role, format_error):
 
 
 def run_into(shader, inputs, out, extras=None, uniforms=None,
-             workgroups=None, encoder=None, format_error=None):
+             workgroups=None, encoder=None, format_error=None, device_op=None):
     """Record one compute pass and submit it immediately.
 
     Binding order mirrors the JS encode contract exactly: inputs,
@@ -290,7 +304,7 @@ def run_into(shader, inputs, out, extras=None, uniforms=None,
         _check_tensor(t, f"extras[{i}]", format_error)
     for i, t in enumerate(uniforms):
         _check_tensor(t, f"uniforms[{i}]", format_error)
-    dev = _device(format_error)
+    dev = _device(format_error, device_op)
     pipe = _ctx["pipelines"].get(shader)
     if pipe is None:
         module = dev.create_shader_module(code=shader)
@@ -312,3 +326,8 @@ def run_into(shader, inputs, out, extras=None, uniforms=None,
     if own:
         dev.queue.submit([enc.finish()])
     return None
+
+
+def shared_device(format_error=None, device_op=None):
+    """The exact device object TensorGPU dispatches on (identity seam)."""
+    return _device(format_error, device_op)

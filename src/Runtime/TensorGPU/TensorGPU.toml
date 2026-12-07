@@ -3,8 +3,8 @@
 name = "TensorGPU"
 version = "0.1.0"
 depends = ["Core"]
-alias = ["tensor_create", "tensor_run_into", "tensor_backend"]
-mods = ["tensor_create", "tensor_run_into", "tensor_backend"]
+alias = ["tensor_create", "tensor_run_into", "tensor_backend", "tensor_device"]
+mods = ["tensor_create", "tensor_run_into", "tensor_backend", "tensor_device"]
 
 [metadata]
 level = "runtime"

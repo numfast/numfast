@@ -73,6 +73,26 @@ def _ctx():
     return _CTX
 
 
+def gpu_device_impl(format_error=None):
+    """Shared process device for Extensions (device-sharing seam, S5-A+).
+
+    Returns the exact GPUDevice this driver dispatches on, creating the
+    persistent context on first use. Extensions (e.g. TensorGPU) must
+    use this instead of creating a second device/queue pair.
+    """
+    try:
+        return _ctx().dev
+    except Exception as e:
+        if format_error is not None:
+            raise format_error(
+                "gpu_device: no WebGPU device is available on this machine",
+                fix="run on a host with a WebGPU-capable GPU/driver",
+                doc="") from e
+        raise RuntimeError(
+            "gpu_device: no WebGPU device is available on this machine "
+            f"({e})") from e
+
+
 def pipeline_stats():
     """Cache evidence for benches: {pipelines, hits, misses}."""
     return _ctx().stats()

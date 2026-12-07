@@ -3,8 +3,8 @@
 name = "GPU"
 version = "0.2.0"
 depends = ["Core"]
-alias = ["gpu_execute", "gpu_capability", "gpu_vram_budget", "gpu_chunked_execute"]
-mods = ["gpu_execute", "gpu_capability", "gpu_vram_budget", "gpu_chunked_execute"]
+alias = ["gpu_execute", "gpu_capability", "gpu_device", "gpu_vram_budget", "gpu_chunked_execute"]
+mods = ["gpu_execute", "gpu_capability", "gpu_device", "gpu_vram_budget", "gpu_chunked_execute"]
 
 [level]
 level = "driver"

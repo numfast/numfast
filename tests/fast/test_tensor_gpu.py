@@ -71,6 +71,22 @@ def test_tensor_errors_explicit():
 
 
 @pytest.mark.fast
+def test_shared_device_identity_with_gpu_driver():
+    """Device-sharing seam: TensorGPU dispatches on the GPU driver's own
+    device object (identity, not a second equivalent device)."""
+    _gpu_or_skip()
+    alias = nf.get_kernel().alias
+    dev_driver = alias["gpu_device"]()
+    dev_tensor = alias["tensor_device"]()
+    assert dev_tensor is dev_driver
+    # creating tensors afterwards must not replace the shared device
+    t = nf.tensor(np.zeros(4, dtype=np.float32))
+    assert alias["tensor_device"]() is dev_driver
+    assert alias["gpu_device"]() is dev_driver
+    t.free()
+
+
+@pytest.mark.fast
 def test_run_into_scale_and_reuse():
     _gpu_or_skip()
     a = nf.tensor(np.array([1, 2, 3, 4], dtype=np.float32))
