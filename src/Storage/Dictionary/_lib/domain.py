@@ -112,6 +112,13 @@ def _u(values, format_error):
                  "pass a TEXT dictionary body from dictionary_encode")
         if isinstance(values.get("values"), (list, tuple)):
             vals = list(values["values"])
+        elif hasattr(values.get("values"), "to_list") and hasattr(
+                values.get("values"), "utf8_data"):
+            # materialize_values=False envelope: "values" IS the body.
+            vals = list(values["values"].to_list())
+        elif hasattr(values.get("dictionary"), "to_list") and hasattr(
+                values.get("dictionary"), "utf8_data"):
+            vals = list(values["dictionary"].to_list())
         elif "utf8_data" in values and "offsets" in values:
             vals = _body_to_list(values["utf8_data"], values["offsets"],
                                  format_error)
@@ -135,6 +142,58 @@ def _u(values, format_error):
     return vals
 
 
+def _proven_sorted_body(values):
+    """(data, int32 offsets) when the carrier PROVES sorted order, else None.
+
+    Proof = encode-envelope metadata ``sorted is True`` (dict_encode_arrow /
+    dictionary_encode envelopes; first_seen envelopes carry False and fall
+    through). A bare DictionaryBody carries no sortedness proof, and an
+    Arrow ``ordered=True`` flag is NOT lexicographic proof -- both keep the
+    verbatim materialising lane below.
+    """
+    if not isinstance(values, dict):
+        return None
+    md = values.get("metadata") or {}
+    if md.get("sorted") is not True:
+        return None
+    d, o = _body_buffers(values)
+    if d is None:
+        return None
+    o = _body_ready(d, o, need_nul_free=False)
+    if o is None:
+        return None
+    return d, o
+
+
+def _bisect_body(data, o, key):
+    """First code whose entry == key, via byte-order bisect over the body.
+
+    UTF-8 byte order == code-point order, so byte bisect matches the
+    list.index semantics of the materialising lane (first occurrence).
+    A key that is not encodable as UTF-8 (lone surrogates) cannot match
+    any entry of a valid-UTF-8 body -> None, exactly like list.index.
+    """
+    try:
+        needle = key.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    try:
+        mv = memoryview(data)
+    except TypeError:
+        mv = memoryview(np.ascontiguousarray(np.asarray(data, dtype=np.uint8)))
+    lo, hi = 0, int(o.size) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if bytes(mv[int(o[mid]):int(o[mid + 1])]) < needle:
+            lo = mid + 1
+        else:
+            hi = mid
+    if lo < int(o.size) - 1 and \
+            bytes(mv[int(o[lo]):int(o[lo + 1])]) == needle:
+        return lo
+    return None
+
+
 def dict_lookup_impl(values, key, format_error=None):
     """key -> code (int) or None when absent.
 
@@ -150,6 +209,13 @@ def dict_lookup_impl(values, key, format_error=None):
         if pos < lut.size and int(lut[pos]) == int(key):
             return pos
         return None
+    _prov = _proven_sorted_body(values)
+    if _prov is not None:
+        if not isinstance(key, str):
+            _err(format_error,
+                 f"dict_lookup key must be str, got {type(key).__name__}.",
+                 "pass a str literal")
+        return _bisect_body(_prov[0], _prov[1], key)
     vals = _u(values, format_error)
     if not isinstance(key, str):
         _err(format_error, f"dict_lookup key must be str, got {type(key).__name__}.",
@@ -283,7 +349,8 @@ def dict_contains_impl(values, substr, format_error=None):
 
 
 _NUL = "\x00"
-_LEN_LANE_CHUNK = 1 << 17  # 128 KiB of body bytes per pass -> fixed transient
+_LEN_LANE_BUDGET = 1 << 26  # 64 MiB of body bytes per pass -> bounded transient mask
+_LEN_LANE_CHUNK = 1 << 17  # legacy pass size kept for test compatibility
 
 
 # The <U PADDING CONTRACT (the reason every lane below is gated)
@@ -331,9 +398,20 @@ def _body_buffers(values):
     """(utf8_data, offsets) for any native body carrier, else (None, None).
 
     Same duck-typed sniff dict_contains_impl uses inline (it keeps its own
-    copy: that lane is frozen and out of scope for M7c).
+    copy: that lane is frozen and out of scope for M7c). Encode envelopes
+    are followed: ``{"dictionary": body}`` and body-valued ``"values"``
+    (the materialize_values=False envelope) both resolve to the body.
     """
     if isinstance(values, dict):
+        if "dictionary" in values:
+            got = _body_buffers(values["dictionary"])
+            if got[0] is not None:
+                return got
+        _v = values.get("values")
+        if _v is not None and not isinstance(_v, (list, tuple)):
+            got = _body_buffers(_v)
+            if got[0] is not None:
+                return got
         for dk, ok in (("utf8_data", "offsets"), ("data", "offsets")):
             if dk in values and ok in values:
                 return values[dk], values[ok]
@@ -378,51 +456,49 @@ def _len_lut_from_body(data, o):
     count[i] = byte_length[i] - continuation_bytes[i], which for valid UTF-8 is
     the code-point count np.char.str_len reports (a 4-byte emoji is 1, not 4;
     pc.utf8_length would answer 4 and is therefore NOT usable here). No <U
-    array, no decode, and the transient mask is a pair of fixed
-    _LEN_LANE_CHUNK buffers, so the peak is O(D) whatever maxlen is. The body
-    is walked in _LEN_LANE_CHUNK slices, so a single value longer than the
-    chunk still works (it becomes a slice of its own).
+    array, no decode. The body is walked in blocks of at most
+    _LEN_LANE_BUDGET bytes (one oversized value forms a block of its own),
+    so the transient continuation mask stays bounded whatever maxlen is;
+    per-block segmented sums run as one int32 reduceat per block.
+    Returns None (caller falls back to the materialising lane) when the
+    buffer cannot be viewed as bytes at all.
     """
     d = int(o.size) - 1
     lut = np.empty(d, dtype=np.int32)
     if d == 0:
         return lut
-    raw = np.empty(_LEN_LANE_CHUNK + 1, dtype=np.uint8)
-    acc = np.empty(_LEN_LANE_CHUNK + 1, dtype=bool)
+    try:
+        raw = np.frombuffer(data, dtype=np.uint8)
+    except (TypeError, ValueError, BufferError):
+        return None
     lo = 0
     while lo < d:
         base = int(o[lo])
-        hi = lo
-        while hi < d and (int(o[hi + 1]) - base) <= _LEN_LANE_CHUNK:
-            hi += 1
-        if hi == lo:
-            # one value bigger than the chunk: count it alone, still without a
-            # D x maxlen allocation
-            n = int(o[lo + 1]) - base
-            cont = 0
-            for p in range(0, n, _LEN_LANE_CHUNK):
-                k = min(_LEN_LANE_CHUNK, n - p)
-                blk = np.frombuffer(data, dtype=np.uint8, count=k,
-                                    offset=base + p)
-                np.bitwise_and(blk, 0xC0, out=raw[:k])
-                np.equal(raw[:k], 0x80, out=acc[:k])
-                cont += int(np.count_nonzero(acc[:k]))
-            lut[lo] = n - cont
-            lo += 1
-            continue
+        # entries [lo, hi) end within the byte budget: hi = last offset
+        # index still <= base+budget (searchsorted, no per-entry loop)
+        hi = min(int(np.searchsorted(o, base + _LEN_LANE_BUDGET,
+                                     side="right")) - 1, d)
+        if hi <= lo:
+            hi = lo + 1  # one value bigger than the budget: its own block
+        blens = (o[lo + 1:hi + 1] - o[lo:hi]).astype(np.int64)
         n = int(o[hi]) - base
-        blk = np.frombuffer(data, dtype=np.uint8, count=n, offset=base)
-        np.bitwise_and(blk, 0xC0, out=raw[:n])
-        np.equal(raw[:n], 0x80, out=acc[:n])
-        acc[n] = False                  # sentinel: an empty last value
-        starts = (o[lo:hi] - o[lo]).astype(np.intp)
-        cont = np.add.reduceat(acc[:n + 1], starts, dtype=np.int64)
-        if hi - lo > 1:
+        if n == 0:
+            lut[lo:hi] = 0
+        else:
+            blk = raw[base:base + n]
+            cont_mask = ((blk & 0xC0) == 0x80).view(np.uint8)
+            starts = (o[lo:hi] - base).astype(np.intp)
+            if starts[-1] >= n:
+                # empty last value in block: sentinel byte keeps the
+                # reduceat index in range (its count is forced to 0 below)
+                cont_mask = np.concatenate(
+                    [cont_mask, np.zeros(1, dtype=np.uint8)])
+            cont = np.add.reduceat(cont_mask, starts, dtype=np.int32)
             # starts[k] == starts[k+1] means value k is EMPTY, and reduceat
-            # answers it with acc[starts[k]] (the first byte of value k+1), so
-            # index k -- not k+1 -- is the one that has to be forced to 0.
-            cont[:-1][starts[1:] == starts[:-1]] = 0
-        lut[lo:hi] = (o[lo + 1:hi + 1] - o[lo:hi]).astype(np.int32) - cont
+            # answers it with the first byte of value k+1, so empty slots
+            # are forced to 0 continuation bytes.
+            cont[blens == 0] = 0
+            lut[lo:hi] = (blens - cont).astype(np.int32)
         lo = hi
     return lut
 
