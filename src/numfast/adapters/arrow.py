@@ -157,6 +157,16 @@ def _ingest_column(kernel, col, name):
     t = col.type
     # Combine chunks for zero-copy buffer access
     combined = col.combine_chunks()
+    if pa.types.is_dictionary(t) and pa.types.is_int64(t.value_type):
+        # V1 decode for numeric dictionaries (slice 9b, owner-approved):
+        # take the values into a plain int64 column instead of casting
+        # every row to string and re-encoding as text. NULL indices and
+        # NULL dictionary entries both decode to NULL values (take
+        # semantics), matching the cast route's row semantics; the
+        # result then flows through the plain int64 branch below
+        # (int32 narrowing when in range, int64 logical when not).
+        combined = pc.take(combined.dictionary, combined.indices)
+        t = combined.type
     # --- validity (shared: numeric + text paths) ---
     valid = _unpack_validity(combined.buffers()[0], len(combined))
     has_nulls = not valid.all()

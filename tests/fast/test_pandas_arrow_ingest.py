@@ -388,6 +388,65 @@ def test_from_arrow_int64_buffer_outlives_source_table():
     assert t.column("x").to_pandas().tolist() == [2**41, 3]
 
 
+# --- from_arrow DictionaryArray<int64> decoded to int64 (slice 9b) -----
+
+@pytest.mark.fast
+def test_from_arrow_dict_int64_decodes_to_int64_logical():
+    import numfast as nf
+    import pyarrow as pa
+    dic = pa.array([2**40, -5, 2**63 - 1, 10], type=pa.int64())
+    idx = pa.array([0, 1, 2, 3, 0], type=pa.int32())
+    arr = pa.chunked_array([pa.DictionaryArray.from_arrays(idx, dic)])
+    s = nf.from_arrow(arr)
+    assert s.dtype == "int64"
+    assert s._sidecar is None
+    assert s.to_pandas().tolist() == [2**40, -5, 2**63 - 1, 10, 2**40]
+    back = nf.to_arrow(s)
+    assert pa.types.is_int64(back.type)
+    assert back.to_pylist() == [2**40, -5, 2**63 - 1, 10, 2**40]
+
+
+@pytest.mark.fast
+def test_from_arrow_dict_int64_in_range_narrows_and_null_semantics():
+    import numfast as nf
+    import pyarrow as pa
+    # In-range dictionary values still narrow to int32 (unchanged path).
+    dic = pa.array([3, -7], type=pa.int64())
+    idx = pa.array([0, 1, 0], type=pa.int64())
+    arr = pa.chunked_array([pa.DictionaryArray.from_arrays(idx, dic)])
+    s = nf.from_arrow(arr)
+    assert s.dtype == "int32"
+    assert s.to_pandas().tolist() == [3, -7, 3]
+    # NULL index and NULL dictionary entry both decode as NULL.
+    dic2 = pa.array([10, None, -1], type=pa.int64())
+    idx2 = pa.array([0, 1, 2, None], type=pa.int32())
+    arr2 = pa.chunked_array([pa.DictionaryArray.from_arrays(idx2, dic2)])
+    s2 = nf.from_arrow(arr2)
+    vals = s2.to_pandas().tolist()
+    assert vals[0] == 10 and pd.isna(vals[1]) and vals[2] == -1 and pd.isna(vals[3])
+
+
+@pytest.mark.fast
+def test_from_arrow_dict_int64_sliced_chunked_groupby():
+    import numfast as nf
+    import pyarrow as pa
+    dic = pa.array([2**41, -9, 12], type=pa.int64())
+    d1 = pa.DictionaryArray.from_arrays(pa.array([0, 1, 0], type=pa.int32()), dic)
+    d2 = pa.DictionaryArray.from_arrays(pa.array([2, 1], type=pa.int32()), dic)
+    chunked = pa.chunked_array([d1, d2])
+    s = nf.from_arrow(chunked)
+    assert s.to_pandas().tolist() == [2**41, -9, 2**41, 12, -9]
+    sliced = nf.from_arrow(chunked.slice(2, 3))
+    assert sliced.to_pandas().tolist() == [2**41, 12, -9]
+    frame = pd.DataFrame({"k": s.to_pandas(), "v": [1, 2, 3, 4, 5]})
+    tbl = nf.from_arrow(pa.table({"k": chunked,
+                                  "v": pa.array([1, 2, 3, 4, 5], type=pa.int64())}))
+    got = tbl.query().group("k", {"v": ("sum",)}).compile().to_pandas()
+    exp = frame.groupby("k")["v"].sum().rename("v.sum").reset_index()
+    assert got["k"].tolist() == exp["k"].tolist()
+    assert got["v.sum"].tolist() == exp["v.sum"].tolist()
+
+
 @pytest.mark.fast
 def test_arrow_ingest_frame_group_oracle_mixed_columns():
     import numfast as nf
