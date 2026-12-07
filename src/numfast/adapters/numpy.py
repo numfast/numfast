@@ -72,9 +72,17 @@ def _text_series(kernel, name, enc, n, validity=None):
     Every row is invalid there, therefore any placeholder decodes to None:
     substitute a single empty string (adapter-side, engine untouched).
     """
-    values = list(enc["values"])
-    if n > 0 and not values:
-        values = [""]
+    # Prefer the encode envelope's native DictionaryBody as the resident
+    # carrier (no [str]*D list is built or retained); the list lane stays
+    # as fallback (incl. the D=0 placeholder rule for all-NULL columns).
+    _body = enc.get("dictionary") if isinstance(enc, dict) else None
+    if (_body is not None and hasattr(_body, "utf8_data")
+            and int(getattr(_body, "d", 0)) > 0):
+        values = _body
+    else:
+        values = list(enc["values"])
+        if n > 0 and not values:
+            values = [""]
     s = Series(kernel, name, enc["codes"], "text", validity=validity,
                sidecar={"values": values})
     s._shared = False
@@ -91,7 +99,7 @@ def _ingest_text(kernel, arr, name):
     # the object lane) purely to give dictionary_encode something to walk in
     # Python -- the encode never needed a Python row. Measured at N=2,000,000:
     # 1745/1522 ms through tolist(), ~350 ms straight into the C++ lane.
-    enc = a["dict_encode_arrow"](flat)
+    enc = a["dict_encode_arrow"](flat, materialize_values=False)
     n = int(flat.size)
     valid = enc["validity"]
     return _text_series(

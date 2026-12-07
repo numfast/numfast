@@ -117,12 +117,33 @@ def _kernel_table(kernel, cols):
     return nf.Table(kernel, cols)
 
 
+def _is_body_carrier(vals):
+    """Native DictionaryBody carrier (duck-typed) vs the [str] list lane."""
+    return (vals is not None and not isinstance(vals, list)
+            and hasattr(vals, "utf8_data") and hasattr(vals, "offsets")
+            and hasattr(vals, "d"))
+
+
+def _carrier_from_enc(enc):
+    """Encode envelope -> resident dictionary carrier.
+
+    Prefers the envelope's native DictionaryBody (no [str]*D retained);
+    falls back to the boundary list (incl. D=0 -> [] here; callers apply
+    their placeholder rules)."""
+    body = enc.get("dictionary") if isinstance(enc, dict) else None
+    if _is_body_carrier(body) and int(getattr(body, "d", 0)) > 0:
+        return body
+    return list(enc["values"])
+
+
 def _text_series(kernel, name, values, validity=None):
     """[str|None] -> numfast Series on the dictionary path."""
     import numfast as nf
     enc = plan.prepass("dictionary_encode")(
         list(values), plan.as_validity(validity))
-    sidecar = list(enc["values"]) or [""]
+    sidecar = _carrier_from_enc(enc)
+    if isinstance(sidecar, list):
+        sidecar = sidecar or [""]
     codes = np.ascontiguousarray(np.asarray(enc["codes"], dtype=np.int32))
     enc_valid = plan.as_validity(enc["validity"])
     return nf.Series(kernel, name, codes, "text", validity=enc_valid,
@@ -144,7 +165,11 @@ def _kernel_series(kernel, col, values, validity, backend="cpu"):
         backend = None
         if buf.dtype == object or buf.dtype.kind in "US":
             return _text_series(kernel, col.name, buf.tolist(), valid)
-        sidecar = list(col.sidecar or []) or [""]
+        _sc = col.sidecar
+        if _is_body_carrier(_sc):
+            sidecar = _sc
+        else:
+            sidecar = list(_sc or []) or [""]
         return nf.Series(kernel, col.name,
                          buf.astype(np.int32, copy=False), "text",
                          validity=valid, sidecar={"values": sidecar})
@@ -183,12 +208,19 @@ def _source_col(kernel, name, series):
         # mismatch falls back to the legacy decode-below path.
         codes = getattr(series, "_values", None)
         sidecar = getattr(series, "_sidecar", None)
+        _svals = sidecar.get("values") if isinstance(sidecar, dict) else None
+        # Body-backed carriers adopt exactly like lists (same atomic
+        # migration as the Series carrier): the native body is carried
+        # through untouched -- never coerced to [str]*D here.
         if (codes is not None and isinstance(sidecar, dict)
-                and isinstance(sidecar.get("values"), list)
+                and (isinstance(_svals, list) or _is_body_carrier(_svals))
                 and np.asarray(codes).dtype == np.dtype("int32")):
             codes_arr = np.ascontiguousarray(
                 np.asarray(codes, dtype=np.int32))
-            dict_values = list(sidecar["values"]) or [""]
+            if _is_body_carrier(_svals):
+                dict_values = _svals if int(_svals.d) > 0 else [""]
+            else:
+                dict_values = list(_svals) or [""]
             if codes_arr.size == 0 or (
                     int(codes_arr.min()) >= 0
                     and int(codes_arr.max()) < len(dict_values)):
@@ -419,7 +451,7 @@ class Chain:
         else:
             out = self._emit("series", out, codes, "int32", enc_valid)
         col.node = out
-        col.sidecar = list(enc["values"])
+        col.sidecar = _carrier_from_enc(enc)
         col.values = None
         col.validity = None
         return out
@@ -1056,7 +1088,7 @@ class Chain:
                 "use a dictionary-encoded text column")
         codes, validity = self.material(col)
         lut = np.asarray(
-            plan.prepass("dict_contains_lut")(list(col.sidecar), needle),
+            plan.prepass("dict_contains_lut")(col.sidecar, needle),
             dtype=bool)
         if lut.shape != (len(col.sidecar),):
             raise plan.fail(
@@ -1099,7 +1131,7 @@ class Chain:
         lut = None
         for needle in needles:
             one = np.asarray(
-                plan.prepass("dict_equal_lut")(list(col.sidecar or []), needle),
+                plan.prepass("dict_equal_lut")(col.sidecar or [], needle),
                 dtype=bool)
             lut = one if lut is None else np.logical_or(lut, one)
         # codes_lut_mask(codes, luts, validities): validities is a LIST with
@@ -1360,7 +1392,8 @@ class Chain:
             key_col = Col(kcol.name, "text", None,
                           values=np.ascontiguousarray(
                               ukeys.astype(np.int32, copy=False)),
-                          sidecar=list(kcol.sidecar))
+                          sidecar=(kcol.sidecar if _is_body_carrier(kcol.sidecar)
+                                   else list(kcol.sidecar)))
         elif kcol.dtype == "text":
             key_col = Col(kcol.name, "text", None,
                           values=np.asarray(

@@ -278,7 +278,10 @@ def null_count(validity):
 
 
 def decode_text(codes, sidecar, validity=None):
-    """Dictionary codes -> [str|None] (display-only boundary restore)."""
-    return prepass("dictionary_decode")(as_array(codes), list(sidecar),
+    """Dictionary codes -> [str|None] (display-only boundary restore).
+
+    The carrier passes through untouched (list or native body): forcing
+    list() here materialised the whole dictionary on every decode."""
+    return prepass("dictionary_decode")(as_array(codes), sidecar,
                                        None if validity is None
                                        else as_validity(validity))

@@ -98,13 +98,27 @@ class DictionaryBody:
         return bytes(memoryview(self._data)[int(o[k]):int(o[k + 1])]).decode("utf-8")
 
     def to_list(self):
-        """Boundary materialization: [str]*D (D-scale, cached)."""
-        if self._vals is None:
-            o = self._offsets
-            mv = memoryview(self._data)
-            self._vals = [bytes(mv[int(a):int(b)]).decode("utf-8")
-                          for a, b in zip(o[:-1].tolist(), o[1:].tolist())]
-        return list(self._vals)
+        """Boundary materialization: [str]*D (D-scale, NOT cached).
+
+        Explicit Python-object boundary only: every call builds a fresh
+        list and nothing is retained on the body. (The previous cached
+        variant kept a second full [str]*D copy alive forever after the
+        first incidental coercion, silently defeating the body's memory
+        residency.) Bulk paths use the zero-copy Arrow view instead.
+        """
+        if pa is not None:
+            try:
+                view = pa.Array.from_buffers(
+                    pa.string(), self.d,
+                    [None, pa.py_buffer(self._offsets),
+                     pa.py_buffer(np.frombuffer(self._data, dtype=np.uint8))])
+                return view.to_pylist()
+            except Exception:  # noqa: BLE001 -- python fallback below
+                pass
+        o = self._offsets
+        mv = memoryview(self._data)
+        return [bytes(mv[int(a):int(b)]).decode("utf-8")
+                for a, b in zip(o[:-1].tolist(), o[1:].tolist())]
 
     def __len__(self):
         return self.d
@@ -1016,6 +1030,38 @@ def dictionary_decode_impl(codes, values, validity=None, format_error=None):
         for i, k in enumerate(c.tolist()):
             out[i] = int(lut[int(k)]) if bool(v[i]) else None
         return out
+    # Native-body fast path: bulk decode through a zero-copy Arrow view
+    # over the body's own buffers (one C++ take), never a Python per-entry
+    # loop and never a retained [str]*D list. Falls through to the
+    # coercion lane below whenever Arrow is unavailable or the view
+    # cannot be built -- same answers, slower lane.
+    if isinstance(values, DictionaryBody) and pa is not None:
+        d = values.d
+        if d == 0:
+            return _all_null(c, d, validity, format_error)
+        if c.size and (int(c.min()) < 0 or int(c.max()) >= d):
+            bad = int(c[np.nonzero((c < 0) | (c >= d))[0][0]])
+            _err(format_error, f"dictionary_decode code {bad} out of range D={d}.",
+                 "pass codes from dictionary_encode of the same dictionary")
+        try:
+            view = pa.Array.from_buffers(
+                pa.string(), d,
+                [None, pa.py_buffer(values.offsets),
+                 pa.py_buffer(np.frombuffer(values.utf8_data, dtype=np.uint8))])
+            codes32 = np.ascontiguousarray(c, dtype=np.int32)
+            if validity is None:
+                idx = pa.array(codes32, type=pa.int32())
+            else:
+                v = np.asarray(validity, dtype=bool).reshape(-1)
+                if v.size != c.size:
+                    _err(format_error,
+                         f"dictionary_decode validity size {v.size} != codes {c.size}.",
+                         "pass validity matching codes length", doc="")
+                idx = pa.array(codes32, type=pa.int32(),
+                               mask=np.ascontiguousarray(~v))
+            return view.take(idx).to_pylist()
+        except Exception:  # noqa: BLE001 -- coercion lane below owns it
+            pass
     vals = _coerce_list(values, format_error)
     d = len(vals)
     if d == 0:

@@ -144,15 +144,25 @@ class Series:
                     f"Text Series '{self._name}' needs int32 codes, got {codes.dtype}. "
                     "Fix: build via nf.from_pandas/from_arrow (dictionary path)."
                 )
-            if not isinstance(sidecar, dict) or not isinstance(
-                    sidecar.get("values"), list):
+            _vals = sidecar.get("values") if isinstance(sidecar, dict) else None
+            # Body-backed carrier: a native DictionaryBody (duck-typed:
+            # utf8_data + offsets + d) is stored AS the sidecar -- no
+            # [str]*D list is built or retained. The list carrier stays
+            # accepted everywhere for compatibility/back-compat paths.
+            _is_body = (_vals is not None and not isinstance(_vals, list)
+                        and hasattr(_vals, "utf8_data")
+                        and hasattr(_vals, "offsets") and hasattr(_vals, "d"))
+            if not isinstance(sidecar, dict) or not (
+                    isinstance(_vals, list) or _is_body):
                 raise ValueError(
                     f"Text Series '{self._name}' needs sidecar "
-                    "{'values': [str, ...]}. Fix: build via the dictionary path."
+                    "{'values': [str, ...] | DictionaryBody}. "
+                    "Fix: build via the dictionary path."
                 )
             self._logical = "text"
             self._values = np.ascontiguousarray(codes)
-            self._sidecar = {"values": list(sidecar["values"])}
+            self._sidecar = {"values": list(_vals) if isinstance(_vals, list)
+                             else _vals}
         else:
             info = alias["canonical_dtype"](logical)  # Schema layer validates dtype
             self._logical = info["logical"]

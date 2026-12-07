@@ -83,7 +83,8 @@ def _ingest_ea(kernel, col, name):
         # falls through to the legacy Python path unchanged.
         if _arrow_col is not None:
             try:
-                enc = a["dict_encode_arrow"](_arrow_col)
+                enc = a["dict_encode_arrow"](_arrow_col,
+                                             materialize_values=False)
                 valid = enc["validity"]
                 return _text_series(
                     kernel, name, enc, len(col),
@@ -188,18 +189,32 @@ def _text_to_pd(s, name):
     codes = getattr(s, "_values", None)
     sidecar = getattr(s, "_sidecar", None)
     valid = s.validity
+    _vals = sidecar.get("values") if isinstance(sidecar, dict) else None
+    _is_body = (_vals is not None and not isinstance(_vals, list)
+                and hasattr(_vals, "utf8_data") and hasattr(_vals, "offsets")
+                and hasattr(_vals, "d"))
+    _d_len = len(_vals) if isinstance(_vals, list) or _is_body else -1
     if (isinstance(codes, np.ndarray) and codes.ndim == 1
             and codes.dtype == np.dtype("int32")
             and isinstance(sidecar, dict)
-            and isinstance(sidecar.get("values"), list)
-            and all(isinstance(v, str) for v in sidecar["values"])
+            and ((isinstance(_vals, list)
+                  and all(isinstance(v, str) for v in _vals)) or _is_body)
             and (codes.size == 0
                  or (int(codes.min()) >= 0
-                     and int(codes.max()) < len(sidecar["values"])))):
+                     and int(codes.max()) < _d_len))):
         try:
             import pyarrow as pa
 
-            dictionary = pa.array(list(sidecar["values"]), type=pa.string())
+            if _is_body:
+                # Zero-copy Arrow view over the native body's own buffers:
+                # no [str]*D transcode on the materialize path.
+                dictionary = pa.Array.from_buffers(
+                    pa.string(), int(_vals.d),
+                    [None, pa.py_buffer(np.ascontiguousarray(_vals.offsets)),
+                     pa.py_buffer(np.frombuffer(_vals.utf8_data,
+                                                 dtype=np.uint8))])
+            else:
+                dictionary = pa.array(list(_vals), type=pa.string())
             if valid is None:
                 indices = pa.array(codes, type=pa.int32())
             else:

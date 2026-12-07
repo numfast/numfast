@@ -234,7 +234,7 @@ def _ingest_column(kernel, col, name):
         # dense encode: dedup, sorted rank and body are all C++ calls, no row
         # reaches Python. Same sorted-unique envelope as dictionary_encode
         # (verified bit-identical: codes, values, body, validity, metadata).
-        enc = a["dict_encode_arrow"](arr_col)
+        enc = a["dict_encode_arrow"](arr_col, materialize_values=False)
         return _text_series(kernel, name, enc, len(col), validity=validity)
     raise ValueError(
         f"from_arrow: column '{name}' type {t} has no Series mapping "

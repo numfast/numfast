@@ -185,7 +185,8 @@ def _body(sorted_array):
     return DictionaryBody(data, off)
 
 
-def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=None):
+def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=None,
+                           materialize_values=True):
     """dict_encode_arrow_impl(values, validity, order, format_error) -> envelope.
 
     See the module docstring for the contract. Every failure mode is an
@@ -234,7 +235,12 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
         data, offsets = _body_build(body_array.to_pylist(), format_error)
         body = DictionaryBody(data, offsets)
     nulls = int(n - int(np.count_nonzero(valid)))
-    return {"codes": codes, "values": body_array.to_pylist(),
+    # materialize_values=False: callers that retain the native body as
+    # their dictionary carrier (Series sidecar) skip the D-scale
+    # to_pylist() transcode entirely; the envelope then carries the
+    # DictionaryBody under "values" (len()/iteration still work).
+    return {"codes": codes,
+            "values": body_array.to_pylist() if materialize_values else body,
             "dictionary": body, "dtype": TEXT_DTYPE, "order": order,
             "validity": None if nulls == 0 else np.ascontiguousarray(valid),
             "metadata": {"encoding": ENCODING, "d": int(dd), "n": int(n),
