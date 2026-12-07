@@ -10,6 +10,7 @@
 //! zero-cost code at every use site.
 
 pub mod cumsum;
+pub mod fir;
 pub mod map;
 pub mod reduce;
 pub mod scan;
