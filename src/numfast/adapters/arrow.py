@@ -270,7 +270,61 @@ def from_arrow(kernel, table, names=None):
     return Table(kernel, cols)
 
 
+def _text_dictionary_take_pa(s):
+    """Text Series -> plain pa.StringArray via one dictionary take.
+
+    Contract preserved exactly: the result is a plain (non-dictionary)
+    string array with the same values/nulls as the decode route -- only
+    the path changes (no per-row Python decode, no [str]*N transcode).
+    The dictionary is the zero-copy Arrow view over the native body's
+    own buffers (or a one-shot pa.array for a legacy list carrier);
+    ``take`` over the masked codes gathers the output in C++. Returns
+    None on any doubt -- the caller then owns the verbatim legacy path.
+    """
+    sidecar = getattr(s, "_sidecar", None)
+    carrier = sidecar.get("values") if isinstance(sidecar, dict) else None
+    if carrier is None:
+        return None
+    codes = getattr(s, "_values", None)
+    if codes is None or np.asarray(codes).dtype != np.dtype("int32"):
+        return None
+    valid = s.validity
+    try:
+        if isinstance(carrier, list):
+            if not carrier:
+                return pa.nulls(len(s), pa.string()) if len(s) == 0 else None
+            dictionary = pa.array(list(carrier), type=pa.string())
+        elif hasattr(carrier, "utf8_data") and hasattr(carrier, "offsets") \
+                and hasattr(carrier, "d"):
+            if int(carrier.d) == 0:
+                # D=0 arises only from an all-NULL (or empty) column:
+                # every row is invalid by the encode contract.
+                if len(s) == 0 or (valid is not None
+                                   and not bool(np.asarray(valid).any())):
+                    return pa.nulls(len(s), pa.string())
+                return None
+            dictionary = pa.Array.from_buffers(
+                pa.string(), int(carrier.d),
+                [None, pa.py_buffer(np.ascontiguousarray(carrier.offsets)),
+                 pa.py_buffer(np.frombuffer(carrier.utf8_data,
+                                             dtype=np.uint8))])
+        else:
+            return None
+        idx = pa.array(
+            np.ascontiguousarray(np.asarray(codes, dtype=np.int32)),
+            type=pa.int32(),
+            mask=None if valid is None else np.ascontiguousarray(
+                ~np.asarray(valid, dtype=bool)))
+        return dictionary.take(idx)
+    except Exception:  # noqa: BLE001 -- legacy decode route owns semantics
+        return None
+
+
 def _to_array_pa(s):
+    if s.dtype == "text":
+        fast = _text_dictionary_take_pa(s)
+        if fast is not None:
+            return fast
     vals, valid = s.to_numpy(), s.validity
     mask = None if valid is None else ~valid
     if s.dtype == "text":

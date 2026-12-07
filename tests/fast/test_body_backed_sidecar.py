@@ -90,6 +90,46 @@ def test_body_sidecar_str_contains_and_pandas_roundtrip():
 
 
 @pytest.mark.fast
+def test_to_arrow_text_plain_string_contract_and_roundtrip():
+    """R2: to_arrow stays a plain StringArray (never DictionaryArray),
+    values/nulls identical, and from_arrow(codes) round-trips exactly."""
+    vals = ["b", "a", None, "é", "", "a", "\U0001F600"]
+    s = nf.from_arrow(pa.chunked_array([pa.array(vals, type=pa.string())]))
+    back = nf.to_arrow(s)
+    assert back.type == pa.string()
+    assert not pa.types.is_dictionary(back.type)
+    assert back.to_pylist() == vals
+    expected = pa.array(vals, type=pa.string())
+    assert back.equals(expected)
+    s2 = nf.from_arrow(pa.chunked_array([back]))
+    assert np.array_equal(np.asarray(s2._values), np.asarray(s._values))
+    # sliced source
+    sliced = nf.from_arrow(pa.chunked_array(
+        [pa.array(["b", "a", "c", "d"], type=pa.string())]).slice(1, 3))
+    assert nf.to_arrow(sliced).to_pylist() == ["a", "c", "d"]
+    # list-carrier Series (legacy fallback lane) takes the same route
+    codes = np.array([1, 0, 1], dtype=np.int32)
+    s_list = nf.Series(nf.get_kernel(), "k", codes, "text",
+                       sidecar={"values": ["a", "b"]})
+    assert nf.to_arrow(s_list).to_pylist() == ["b", "a", "b"]
+    assert nf.to_arrow(s_list).type == pa.string()
+
+
+@pytest.mark.fast
+def test_to_arrow_all_null_and_empty_columns():
+    s_null = nf.from_arrow(pa.chunked_array(
+        [pa.array([None, None], type=pa.string())]))
+    back = nf.to_arrow(s_null)
+    assert back.type == pa.string()
+    assert back.to_pylist() == [None, None]
+    s_empty = nf.from_arrow(pa.chunked_array(
+        [pa.array([], type=pa.string())]))
+    back0 = nf.to_arrow(s_empty)
+    assert back0.type == pa.string()
+    assert back0.to_pylist() == [] and len(back0) == 0
+
+
+@pytest.mark.fast
 def test_all_null_and_empty_keep_placeholder_semantics():
     s_null = nf.from_arrow(pa.chunked_array(
         [pa.array([None, None], type=pa.string())]))
