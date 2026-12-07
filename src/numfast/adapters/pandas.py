@@ -39,12 +39,58 @@ def _normalize_name(col, seen):
     return name
 
 
+def _arrow_string_col(col):
+    """Underlying Arrow array if `col` is Arrow-backed string EA, else None.
+
+    Covers both pandas string dtypes backed by Arrow (`StringDtype`
+    storage=pyarrow / ArrowStringArray) and `pd.ArrowDtype` string
+    columns (e.g. built from a multi-chunk ChunkedArray), whose dtype is
+    not a `StringDtype` instance.
+    """
+    _arrow_ea = getattr(pd.arrays, "ArrowExtensionArray", None)
+    if _arrow_ea is None or not isinstance(col.array, _arrow_ea):
+        return None
+    try:
+        import pyarrow as pa
+
+        arrow_col = col.array.__arrow_array__()
+        if pa.types.is_string(arrow_col.type):
+            return arrow_col
+        if pa.types.is_large_string(arrow_col.type) or (
+                hasattr(pa.types, "is_string_view")
+                and pa.types.is_string_view(arrow_col.type)):
+            return arrow_col.cast(pa.string())
+    except Exception:  # noqa: BLE001 -- caller falls back to legacy path
+        return None
+    return None
+
+
 def _ingest_ea(kernel, col, name):
     """Nullable ExtensionArray column -> (values, logical, validity)."""
     a = kernel.alias
     mask = np.ascontiguousarray(col.isna().to_numpy(dtype=bool))
     dtype = col.dtype
-    if isinstance(dtype, pd.StringDtype) or dtype == object:
+    _arrow_col = _arrow_string_col(col)
+    if isinstance(dtype, pd.StringDtype) or dtype == object or _arrow_col is not None:
+        # Arrow-backed fast path (Wave-1 slice 2): hand the underlying
+        # Arrow column straight to the C++ dictionary encode -- no
+        # `tolist()` Python-object materialization, no per-row Python
+        # encode loop. `dict_encode_arrow(order="sorted")` guarantees the
+        # same contract as `dictionary_encode` (sorted sidecar, code-0
+        # placeholder for NULL rows, validity=None when all rows valid),
+        # so codes+sidecar are identical to the legacy route below.
+        # Any carrier the Arrow lane rejects (large_string is cast first)
+        # falls through to the legacy Python path unchanged.
+        if _arrow_col is not None:
+            try:
+                enc = a["dict_encode_arrow"](_arrow_col)
+                valid = enc["validity"]
+                return _text_series(
+                    kernel, name, enc, len(col),
+                    validity=None if valid is None else np.ascontiguousarray(
+                        np.asarray(valid, dtype=bool)))
+            except Exception:  # noqa: BLE001 -- legacy path below is the fallback
+                pass
         vals = [None if m else v for m, v in zip(mask.tolist(), col.tolist())]
         enc = a["dictionary_encode"](vals)
         return _text_series(
@@ -128,16 +174,60 @@ def from_pandas(kernel, df, names=None):
     return Table(kernel, out)
 
 
+def _text_to_pd(s, name):
+    """Text Series -> pandas string Series.
+
+    Fast path (Wave-1 slice 5): build the pandas Arrow string array
+    directly from resident codes + sidecar (dictionary take semantics),
+    without materializing per-row Python strings through
+    `dictionary_decode`. NULL rows use the Series validity as the Arrow
+    null mask on the indices, so empty string and NULL stay distinct.
+    Any carrier mismatch falls back to the legacy object path below,
+    which decodes via `Series.to_numpy()` exactly as before.
+    """
+    codes = getattr(s, "_values", None)
+    sidecar = getattr(s, "_sidecar", None)
+    valid = s.validity
+    if (isinstance(codes, np.ndarray) and codes.ndim == 1
+            and codes.dtype == np.dtype("int32")
+            and isinstance(sidecar, dict)
+            and isinstance(sidecar.get("values"), list)
+            and all(isinstance(v, str) for v in sidecar["values"])
+            and (codes.size == 0
+                 or (int(codes.min()) >= 0
+                     and int(codes.max()) < len(sidecar["values"])))):
+        try:
+            import pyarrow as pa
+
+            dictionary = pa.array(list(sidecar["values"]), type=pa.string())
+            if valid is None:
+                indices = pa.array(codes, type=pa.int32())
+            else:
+                indices = pa.array(
+                    codes, type=pa.int32(),
+                    mask=np.ascontiguousarray(~np.asarray(valid, dtype=bool)))
+            dict_arr = pa.DictionaryArray.from_arrays(indices, dictionary)
+            return pd.Series(pd.arrays.ArrowStringArray(dict_arr), name=name)
+        except Exception:  # noqa: BLE001 -- legacy object path below
+            pass
+    vals = s.to_numpy()
+    arr = np.asarray([None if v is None else v for v in vals.tolist()],
+                     dtype=object)
+    return pd.Series(pd.array(arr, dtype="string"), name=name)
+
+
 def _to_series_pd(s):
-    vals, name, valid = s.to_numpy(), s.name, s.validity
+    name = s.name
     if s.dtype == "text":
-        arr = np.asarray([None if v is None else v for v in vals.tolist()],
-                         dtype=object)
-        out = pd.Series(pd.array(arr, dtype="string"), name=name)
-        return out
+        return _text_to_pd(s, name)
+    vals, valid = s.to_numpy(), s.validity
     if valid is None:
         return pd.Series(vals, name=name)
     inv = ~valid
+    if s.dtype == "int64":
+        arr = pd.array(vals, dtype="int64").astype("Int64")
+        arr[inv] = pd.NA
+        return pd.Series(arr, name=name)
     if s.dtype == "int32":
         arr = pd.array(vals, dtype="int32").astype("Int32")
         arr[inv] = pd.NA

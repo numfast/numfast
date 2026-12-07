@@ -14,14 +14,19 @@ import numpy as np
 
 try:
     import pyarrow as pa
+    import pyarrow.compute as pc
     _PA_ERR = None
 except ImportError as e:
-    pa = None
+    pa = pc = None
     _PA_ERR = e
 
 from .._lib.series import Series
 from .._lib.table import Table
 from .numpy import _text_series
+
+# Slice-8 remap observability (diagnostics only, no public contract):
+# counts ordered-dictionary remap hits vs legacy fallbacks in-process.
+REMTRACE = {"remap_ok": 0, "remap_fallback": 0}
 
 
 def _require_pa():
@@ -75,6 +80,69 @@ def _zero_copy_data(combined):
     return data
 
 
+def _dict_remap_series(kernel, name, combined, validity):
+    """Ordered string DictionaryArray -> text Series by code remap.
+
+    Only called for dictionaries already in sorted order
+    (``type.ordered``): the sort is then free and remapping codes is
+    strictly cheaper than casting all rows to plain strings and
+    re-deduplicating. Duplicate entries share a rank via the adjacent
+    compaction below; rows pointing at a NULL dictionary entry become
+    invalid. Result codes+sidecar are identical to the legacy
+    cast+encode route (which compacts to referenced entries only).
+    """
+    dic = combined.dictionary
+    n = len(combined)
+    if len(dic) == 0:
+        enc = {"codes": np.zeros(n, dtype=np.int32), "values": []}
+        return _text_series(kernel, name, enc, n, validity=validity)
+    # Adjacent compaction over the already-sorted dictionary list:
+    # duplicates are adjacent, NULLs (if any) sort to the end.
+    sorted_values = dic.to_pylist()
+    uniq = []
+    entry_rank = np.empty(len(sorted_values), dtype=np.int32)
+    prev = None
+    for pos, v in enumerate(sorted_values):
+        if v is None:
+            entry_rank[pos] = -1
+            continue
+        if not uniq or v != prev:
+            uniq.append(v)
+            prev = v
+        entry_rank[pos] = len(uniq) - 1
+    # fill_null(0): a NULL index must not surface as NaN/object here;
+    # validity masking below assigns those rows NULL.
+    indices = np.asarray(
+        combined.indices.fill_null(0).to_numpy(zero_copy_only=False),
+        dtype=np.int64)
+    clipped = np.clip(indices, 0, len(dic) - 1)
+    codes = entry_rank[clipped].astype(np.int32)
+    dict_valid = ~dic.is_null().to_numpy(zero_copy_only=False)
+    row_dict_valid = dict_valid[clipped]
+    if validity is None:
+        final_valid = np.ascontiguousarray(row_dict_valid)
+    else:
+        final_valid = np.ascontiguousarray(
+            np.asarray(validity, dtype=bool) & row_dict_valid)
+    codes[~final_valid] = 0
+    # Compact to entries actually referenced by valid rows: the legacy
+    # cast+encode route builds its dictionary from row values only, so
+    # unused dictionary entries must not occupy ranks (bit-identical
+    # codes+sidecar either way, placeholder code 0 preserved).
+    present = np.unique(codes[final_valid]) if bool(final_valid.any())         else np.empty(0, dtype=np.int32)
+    if len(uniq) == 0:
+        codes = np.zeros(n, dtype=np.int32)
+    else:
+        compact_rank = np.zeros(len(uniq), dtype=np.int32)
+        compact_rank[present] = np.arange(len(present), dtype=np.int32)
+        codes = np.where(final_valid, compact_rank[codes], 0).astype(np.int32)
+    enc = {"codes": np.ascontiguousarray(codes),
+           "values": [uniq[int(p)] for p in present]}
+    return _text_series(
+        kernel, name, enc, n,
+        validity=None if bool(final_valid.all()) else final_valid)
+
+
 def _ingest_column(kernel, col, name):
     """pa ChunkedArray/Array -> Series (nulls -> validity, never sentinels)."""
     _require_pa()
@@ -105,7 +173,19 @@ def _ingest_column(kernel, col, name):
         # zero-copy int64 buffer and check it first, then narrow.
         raw = np.frombuffer(combined.buffers()[1], dtype=np.int64)
         query = raw[valid] if has_nulls else raw
-        a["check_int32_range"](query, f"from_arrow column '{name}'")
+        try:
+            a["check_int32_range"](query, f"from_arrow column '{name}'")
+        except OverflowError:
+            # Out of int32 range: keep the column as int64 logical instead
+            # of refusing (Wave-1 slice 9). The buffer stays zero-copy
+            # (shared with Arrow); NULL positions are zero-filled exactly
+            # like _zero_copy_data does for the narrowed path. Values that
+            # fit int32 keep the historical narrowed representation.
+            data = np.ascontiguousarray(raw)
+            if has_nulls:
+                data = data.copy()
+                data[~valid] = 0
+            return Series(kernel, name, data, "int64", validity=validity)
         data = _zero_copy_data(combined)
         return Series(kernel, name, data, "int32", validity=validity)
     for check, logical in (
@@ -120,6 +200,22 @@ def _ingest_column(kernel, col, name):
     # --- text path: Arrow-native encode (skip to_pylist + obj array) ---
     if (pa.types.is_string(t) or pa.types.is_large_string(t)
             or pa.types.is_dictionary(t)):
+        if pa.types.is_dictionary(t) and getattr(t, "ordered", False) and (
+                pa.types.is_string(t.value_type)
+                or pa.types.is_large_string(t.value_type)):
+            # Ordered string dictionary input: remap codes directly
+            # (slice 8). Unordered dictionaries keep the cast route --
+            # measured: remapping them still pays the full dictionary
+            # sort, so it does not beat cast+encode.
+            # Numeric dictionaries keep the legacy cast route below --
+            # their current code order is the string-sort order of the
+            # decimal forms, which a numeric remap would change.
+            try:
+                out = _dict_remap_series(kernel, name, combined, validity)
+                REMTRACE["remap_ok"] += 1
+                return out
+            except Exception:  # noqa: BLE001 -- legacy cast path below
+                REMTRACE["remap_fallback"] += 1
         if pa.types.is_dictionary(t):
             arr_col = col.cast(pa.string()).combine_chunks()
         else:

@@ -345,20 +345,29 @@ def test_arrow_rejects_timestamps():
                                 type=_pa.timestamp("s")))
 
 
-def test_arrow_int64_overflow_raises_not_wraps():
-    # Invariant #1: the int64->int32 narrowing check must see the PRE-narrow
-    # int64 array. It used to run on the already-narrowed int32 buffer, where
-    # check_int32_range short-circuits, so out-of-range values wrapped silently
-    # (2**33+7 -> 7, -2**33 -> 0) with dtype still reported as "int32".
+def test_arrow_int64_overflow_keeps_int64_exact():
+    # Wave-1 slice 9 contract: out-of-int32-range int64 columns are kept
+    # as int64 logical with exact values (never wrapped, never refused);
+    # in-range columns still narrow to int32 bit-exactly (below).
+    # Invariant #1 still applies: the range check sees the PRE-narrow
+    # int64 array (it used to run on the already-narrowed buffer, where
+    # check_int32_range short-circuits, so values wrapped silently).
+    import pandas as _pd
+
     import pyarrow as _pa
     overflow = [2 ** 31, 2 ** 33 + 7, -(2 ** 33)]
     for call in (lambda a: nf.from_arrow(a),
                  lambda a: nf.from_arrow(_pa.table({"x": a}))):
-        with pytest.raises(OverflowError, match="narrowing overflow"):
-            call(_pa.array(overflow, type=_pa.int64()))
-    # nulls are excluded from the check (Arrow stores garbage there)
-    with pytest.raises(OverflowError, match="narrowing overflow"):
-        nf.from_arrow(_pa.array([1, None, 2 ** 33], type=_pa.int64()))
+        col = call(_pa.array(overflow, type=_pa.int64()))
+        ser = col if hasattr(col, "dtype") and col.dtype == "int64" \
+            else col.column("x")
+        assert ser.dtype == "int64"
+        assert ser.to_pandas().tolist() == overflow
+    # nulls are excluded from the range decision (Arrow stores garbage there)
+    col = nf.from_arrow(_pa.array([1, None, 2 ** 33], type=_pa.int64()))
+    assert col.dtype == "int64"
+    vals = col.to_pandas().tolist()
+    assert vals[0] == 1 and _pd.isna(vals[1]) and vals[2] == 2 ** 33
     # in-range int64 still narrows to int32 bit-exactly
     i32_min, i32_max = -(2 ** 31), 2 ** 31 - 1
     ok = [1, 2, 3, i32_min, i32_max, 0, -1]
