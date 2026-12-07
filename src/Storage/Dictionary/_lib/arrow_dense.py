@@ -186,7 +186,7 @@ def _body(sorted_array):
 
 
 def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=None,
-                           materialize_values=True):
+                           materialize_values=True, assume_sorted_unique=False):
     """dict_encode_arrow_impl(values, validity, order, format_error) -> envelope.
 
     See the module docstring for the contract. Every failure mode is an
@@ -200,8 +200,17 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
     arr = _carrier(values, op, format_error)
     n = len(arr)
     valid = _validity(arr, validity, n, op, format_error)
-    d = pc.dictionary_encode(arr)
-    dd = len(d.dictionary)
+    # assume_sorted_unique: the CALLER proves the input is already the
+    # sorted-unique dictionary (null-free) -- dedup and sort are skipped
+    # and codes are the identity. Any other input shape is the caller's
+    # contract violation; the default lane never takes this branch.
+    if assume_sorted_unique:
+        d = None
+        dict_array = arr
+    else:
+        d = pc.dictionary_encode(arr)
+        dict_array = d.dictionary
+    dd = len(dict_array)
     if dd > 2 ** 31 - 1:
         _err(format_error,
              f"{op} cardinality {dd} exceeds int32.", "use a wider code dtype path")
@@ -214,20 +223,24 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
                 "metadata": {"encoding": ENCODING, "d": 0, "n": int(n),
                              "sorted": order == "sorted",
                              "nulls": int(n - int(np.count_nonzero(valid)))}}
-    indices = np.ascontiguousarray(
-        np.asarray(d.indices.fill_null(0).to_numpy(zero_copy_only=False),
-                   dtype=np.int64).reshape(-1))
-    if order == "sorted":
-        permutation = np.asarray(
-            pc.sort_indices(d.dictionary).to_numpy(zero_copy_only=False),
-            dtype=np.int64)
-        ranks = np.empty(dd, dtype=np.int32)
-        ranks[permutation] = np.arange(dd, dtype=np.int32)
-        codes = ranks[indices]
-        body_array = d.dictionary.take(pa.array(permutation, type=pa.int32()))
+    if assume_sorted_unique:
+        codes = np.arange(dd, dtype=np.int64)
+        body_array = dict_array
     else:
-        codes = indices
-        body_array = d.dictionary
+        indices = np.ascontiguousarray(
+            np.asarray(d.indices.fill_null(0).to_numpy(zero_copy_only=False),
+                       dtype=np.int64).reshape(-1))
+        if order == "sorted":
+            permutation = np.asarray(
+                pc.sort_indices(dict_array).to_numpy(zero_copy_only=False),
+                dtype=np.int64)
+            ranks = np.empty(dd, dtype=np.int32)
+            ranks[permutation] = np.arange(dd, dtype=np.int32)
+            codes = ranks[indices]
+            body_array = dict_array.take(pa.array(permutation, type=pa.int32()))
+        else:
+            codes = indices
+            body_array = dict_array
     codes = np.ascontiguousarray(codes, dtype=np.int32)
     codes[~valid] = 0
     body = _body(body_array)
@@ -244,8 +257,8 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
             "dictionary": body, "dtype": TEXT_DTYPE, "order": order,
             "validity": None if nulls == 0 else np.ascontiguousarray(valid),
             "metadata": {"encoding": ENCODING, "d": int(dd), "n": int(n),
-                         "sorted": order == "sorted", "nulls": nulls,
-                         "format": BODY_FORMAT}}
+                         "sorted": bool(order == "sorted" or assume_sorted_unique),
+                         "nulls": nulls, "format": BODY_FORMAT}}
 
 
 def dict_encode_arrow_metadata_impl(enc, format_error=None):

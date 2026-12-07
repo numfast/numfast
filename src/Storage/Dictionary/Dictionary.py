@@ -36,10 +36,10 @@ def dictionary_metadata(values):
 
 
 def dict_encode_arrow(values, validity=None, order="sorted",
-                      materialize_values=True):
+                      materialize_values=True, assume_sorted_unique=False):
     a = _box["kernel"].alias
     return _arrow_encode_impl(values, validity, order, a["format_error"],
-                              materialize_values)
+                              materialize_values, assume_sorted_unique)
 
 
 def dict_encode_arrow_metadata(enc):

@@ -116,6 +116,60 @@ def test_to_arrow_text_plain_string_contract_and_roundtrip():
 
 
 @pytest.mark.fast
+def test_ordered_dictionary_remap_emits_body_carrier():
+    """R3: ordered DictionaryArray ingest remaps onto the native body
+    carrier (no list sidecar), bit-identical codes/values to the cast route."""
+    import pyarrow.compute as pc
+
+    raw = pa.array(["b", "a", "b", None, "c", "a"], type=pa.string())
+    unord = pc.dictionary_encode(raw)
+    perm = np.asarray(pc.sort_indices(unord.dictionary).to_numpy(
+        zero_copy_only=False))
+    sorted_dic = unord.dictionary.take(pa.array(perm, type=pa.int32()))
+    ranks = np.empty(len(perm), dtype=np.int32)
+    ranks[perm] = np.arange(len(perm), dtype=np.int32)
+    idx_sorted = ranks[np.asarray(
+        unord.indices.fill_null(0).to_numpy(zero_copy_only=False))]
+    idx_mask = np.asarray(unord.indices.is_null().to_numpy(
+        zero_copy_only=False), dtype=bool)
+    otype = pa.dictionary(index_type=pa.int32(), value_type=pa.string(),
+                          ordered=True)
+    ordered = pa.DictionaryArray.from_arrays(
+        pa.array(idx_sorted, type=pa.int32(), mask=idx_mask),
+        sorted_dic).cast(otype)
+    s = nf.from_arrow(pa.chunked_array([ordered]))
+    carrier = _carrier(s)
+    assert _is_body(carrier)
+    assert carrier.to_list() == ["a", "b", "c"]
+    assert s.to_numpy().tolist() == ["b", "a", "b", None, "c", "a"]
+    # dtype-explicit equality vs the legacy cast+encode route (02_numfast:
+    # codes are int32 logicals; value-only equality would not catch int64)
+    s_cast = nf.from_arrow(pa.chunked_array([ordered.cast(pa.string())]))
+    assert np.asarray(s._values).dtype == np.dtype("int32")
+    assert np.asarray(s_cast._values).dtype == np.dtype("int32")
+    np.testing.assert_array_equal(np.asarray(s._values),
+                                  np.asarray(s_cast._values))
+    assert np.asarray(s._values).dtype == np.asarray(s_cast._values).dtype
+    # duplicate dictionary entries share a rank; unused entries compact away
+    dic2 = pa.array(["a", "a", "b", None, "unused"], type=pa.string())
+    idx2 = pa.array([0, 1, 2, 3, 0], type=pa.int32())
+    ordered2 = pa.DictionaryArray.from_arrays(idx2, dic2).cast(otype)
+    s2 = nf.from_arrow(pa.chunked_array([ordered2]))
+    assert _is_body(_carrier(s2))
+    assert _carrier(s2).to_list() == ["a", "b"]
+    assert s2.to_numpy().tolist() == ["a", "a", "b", None, "a"]
+    # large_string ordered dictionary: remap casts D-scale, same answers
+    otype_large = pa.dictionary(index_type=pa.int32(),
+                                value_type=pa.large_string(), ordered=True)
+    ordered3 = pa.DictionaryArray.from_arrays(
+        pa.array([0, 1, 0], type=pa.int32()),
+        pa.array(["m", "n"], type=pa.large_string())).cast(otype_large)
+    s3 = nf.from_arrow(pa.chunked_array([ordered3]))
+    assert s3.to_numpy().tolist() == ["m", "n", "m"]
+    assert _carrier(s3).to_list() == ["m", "n"]
+
+
+@pytest.mark.fast
 def test_to_arrow_all_null_and_empty_columns():
     s_null = nf.from_arrow(pa.chunked_array(
         [pa.array([None, None], type=pa.string())]))
