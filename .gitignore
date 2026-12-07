@@ -28,6 +28,11 @@ src/numfast.egg-info/
 # Native artifacts
 *.nfs
 *.pdb
+# Locally built platform binaries next to the shipped Windows .dll (tracked
+# deliberately: setup.py conveys exactly those bytes). A stray .so/.dylib on
+# a Windows tree makes setup.py's flavour check refuse the wheel build.
+/src/numfast/_native/*.so
+/src/numfast/_native/*.dylib
 
 # Editors / OS
 .idea/
