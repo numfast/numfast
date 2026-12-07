@@ -466,6 +466,48 @@ def test_null_value_is_never_a_match_in_either_direction(kernel):
 
 
 @pytest.mark.fast
+def test_list_carrier_auto_lane_matches_arrow_lane(kernel):
+    """Wave-1 slice 7: list/tuple carriers take the direct Python
+    substring lane under kernel='auto'; results must be bit-identical
+    to the forced Arrow lane, including NULL entries (never a match),
+    empty needle (all-true via the existing early path for contains),
+    unicode and case sensitivity. Forced 'arrow'/'body' unchanged."""
+    a = kernel.alias
+    rng = random.Random(SEED)
+    cases = [
+        (["abc", "abd", None, "", "éab"], "ab"),
+        (["a", "A", "aA"], "a"),
+        (["", "x"], ""),
+        ([None, None], "x"),
+        (["héllo", "wörld", "HELLO"], "llo"),
+    ]
+    for _ in range(20):
+        vals = ["".join(rng.choice("abcé") for _ in range(rng.randrange(6)))
+                for _ in range(rng.randrange(30))]
+        if rng.random() < 0.5 and vals:
+            vals[rng.randrange(len(vals))] = None
+        cases.append((vals, rng.choice(["a", "ab", "é", ""])))
+    for values, needle in cases:
+        got_auto = a["dict_contains_lut"](list(values), needle, kernel="auto")
+        got_arrow = a["dict_contains_lut"](list(values), needle, kernel="arrow")
+        assert np.array_equal(got_auto, got_arrow), (values, needle)
+        # not_contains keeps its lane selection (Arrow-derived arr) and
+        # must agree with negating contains except at NULL entries.
+        got_not = a["dict_not_contains_lut"](list(values), needle, kernel="auto")
+        exp_not = ~got_arrow
+        for i, v in enumerate(values):
+            if v is None:
+                exp_not[i] = False
+        assert np.array_equal(got_not, exp_not), (values, needle)
+    # Invalid carrier element still refuses through the canonical lane,
+    # including on the empty-needle shortcut (no ones() bypass).
+    with pytest.raises(Exception):
+        a["dict_contains_lut"]([1, 2, 3], "1", kernel="auto")
+    with pytest.raises(Exception):
+        a["dict_contains_lut"]([1, 2, 3], "", kernel="auto")
+
+
+@pytest.mark.fast
 def test_large_domain_both_kernels_agree(kernel):
     rng = random.Random(SEED)
     tokens = ["".join(rng.choice("abcdefghij") for _ in range(12)) for _ in range(2000)]

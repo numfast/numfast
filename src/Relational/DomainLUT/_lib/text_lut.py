@@ -247,11 +247,49 @@ def _pick_kernel(body, needle, needle_str):
 # contract
 # --------------------------------------------------------------------------
 
+def _py_contains_lut(values, substr):
+    """Boolean LUT by direct substring test over a list/tuple carrier.
+
+    Returns None (caller falls back) on any non-str/non-NULL element,
+    so invalid carriers still fail through the canonical lane with its
+    shaped errors. NULL entries are never a match, per contract.
+    """
+    def _gen():
+        for v in values:
+            if v is None:
+                yield False
+            elif isinstance(v, str):
+                yield substr in v
+            else:
+                raise TypeError("non-str dictionary value")
+
+    try:
+        return np.fromiter(_gen(), dtype=bool, count=len(values))
+    except TypeError:
+        return None
+
+
 def _contains(op, values, substr, nb, kernel):
     """``(bool[D] positive LUT, pa.Array)`` for ``col LIKE '%substr%'``."""
     if kernel not in KERNELS:
         _err(op, f"kernel={kernel!r} is not one of {KERNELS}.",
              "pass 'auto', 'body' or 'arrow'")
+    if (kernel == "auto" and op == "dict_contains_lut" and _HAS_PA
+            and isinstance(substr, str)
+            and isinstance(values, (list, tuple))):
+        # List carriers are already Python strings: testing the substring
+        # directly avoids converting the whole dictionary to Arrow buffers
+        # just to search it (measured 2.3x on the 2.62M-value ClickBench
+        # URL dictionary; wins at every size >= 10k measured). Other
+        # carriers keep the Arrow/body lanes below. Gated on _HAS_PA so
+        # an Arrow-less install keeps its previous refusal contract.
+        if substr == "":
+            if all(v is None or isinstance(v, str) for v in values):
+                return np.ones(len(values), dtype=bool), None
+        else:
+            lut = _py_contains_lut(values, substr)
+            if lut is not None:
+                return lut, None
     arr, body = text_dictionary(values, op)
     d = len(arr)
     if d == 0:
@@ -277,9 +315,11 @@ def dict_contains_lut(values, substr, kernel="auto"):
     """``col LIKE '%substr%'`` -> bool[D] (case-sensitive, code-point).
 
     ``kernel`` picks the implementation for the same contract: ``'auto'``
-    measures both and keeps the cheaper, ``'body'`` forces the native
-    UTF-8 byte scan (an error if the carrier has no body), ``'arrow'``
-    forces ``pc.match_substring``.
+    measures both and keeps the cheaper (and, for a list/tuple carrier,
+    tests substrings directly in Python -- the values already are str
+    objects, so no Arrow conversion is needed), ``'body'`` forces the
+    native UTF-8 byte scan (an error if the carrier has no body),
+    ``'arrow'`` forces ``pc.match_substring``.
     """
     nb = _needle_bytes(substr, "dict_contains_lut")
     return _contains("dict_contains_lut", values, substr, nb, kernel)[0]
