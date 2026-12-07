@@ -301,6 +301,41 @@ def _pool(t):
     return p
 
 
+def parallel_copy_impl(arr):
+    """Snapshot copy of a C-contiguous array (Wave-1 slice 4).
+
+    Always returns a fresh array (snapshot semantics unchanged); large
+    buffers (>= 8 MB, measured break-even) are copied by the existing
+    `_pool` into disjoint slices of one preallocated output, smaller
+    ones serially. Non-contiguous input falls back to a numpy copy.
+    Threads come from `_mt_threads()` (NUMFAST_THREADS, default 1);
+    workers are capped at one per ~4 MB so small copies stay serial
+    in effect even when many threads are configured.
+    """
+    a = np.asarray(arr)
+    if a.size == 0 or not a.flags["C_CONTIGUOUS"]:
+        return a.copy()
+    if a.nbytes < 8_000_000:
+        return a.copy()
+    t = _mt_threads()
+    if t <= 1:
+        return a.copy()
+    workers = min(t, max(1, a.nbytes // 4_000_000))
+    if workers <= 1:
+        return a.copy()
+    flat = a.reshape(-1)
+    out = np.empty_like(flat)
+    n = flat.size
+
+    def _work(i):
+        lo = (i * n) // workers
+        hi = ((i + 1) * n) // workers
+        out[lo:hi] = flat[lo:hi]
+
+    list(_pool(workers).map(_work, range(workers)))
+    return out.reshape(a.shape)
+
+
 _SENT = object()
 
 

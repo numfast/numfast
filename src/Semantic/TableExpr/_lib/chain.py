@@ -89,16 +89,22 @@ _CMP_MIRROR = {"lt": "gt", "gt": "lt", "le": "ge", "ge": "le",
 class Col:
     """One column of the chain: DAG node, or host values, or both."""
 
-    __slots__ = ("name", "dtype", "node", "values", "validity", "sidecar")
+    __slots__ = ("name", "dtype", "node", "values", "validity", "sidecar",
+                 "codes")
 
     def __init__(self, name, dtype, node=None, values=None, validity=None,
-                 sidecar=None):
+                 sidecar=None, codes=None):
         self.name = name
         self.dtype = dtype
         self.node = node
         self.values = values
         self.validity = validity
         self.sidecar = sidecar
+        # Resident dictionary codes of a TEXT source column (Wave-1 slice):
+        # int32 codes + this column's OWN sidecar. Codes are meaningless
+        # without their dictionary and are never shared across columns --
+        # code 5 in one column need not mean what code 5 means in another.
+        self.codes = codes
 
     def __repr__(self):
         return f"Col({self.name!r}, {self.dtype}, node={self.node!r})"
@@ -167,9 +173,44 @@ def _source_col(kernel, name, series):
     dtype = series.dtype
     validity = series.validity
     if dtype == "text":
+        # Resident dictionary path (Wave-1 slice): a text Series already
+        # stores int32 codes + its own dictionary sidecar. Adopt them
+        # directly instead of decoding to Python strings here and letting
+        # `_codes_node` re-encode them on first use (measured 8.7 s of
+        # decode+encode per group() build on H2O 10M). The sidecar list is
+        # copied so this column's dictionary identity stays its own; codes
+        # are validated against THIS column's sidecar length and any
+        # mismatch falls back to the legacy decode-below path.
+        codes = getattr(series, "_values", None)
+        sidecar = getattr(series, "_sidecar", None)
+        if (codes is not None and isinstance(sidecar, dict)
+                and isinstance(sidecar.get("values"), list)
+                and np.asarray(codes).dtype == np.dtype("int32")):
+            codes_arr = np.ascontiguousarray(
+                np.asarray(codes, dtype=np.int32))
+            dict_values = list(sidecar["values"]) or [""]
+            if codes_arr.size == 0 or (
+                    int(codes_arr.min()) >= 0
+                    and int(codes_arr.max()) < len(dict_values)):
+                return Col(name, dtype, None, validity=validity,
+                           sidecar=dict_values, codes=codes_arr)
         values = np.asarray(series.to_numpy(), dtype=object)
     else:
-        values = np.ascontiguousarray(np.asarray(series.to_masked().data))
+        # Snapshot copy (owner decision 2026-12-07, variant (a)): the copy
+        # at query() build is the contract -- later source mutation must
+        # not leak in. Large buffers are copied by the CPU driver's
+        # existing `_pool` (parallel_copy, threshold inside the driver);
+        # small ones stay on the serial path. Either way `values` is a
+        # fresh array owned by this Col, exactly as to_masked() gave.
+        raw = getattr(series, "_values", None)
+        values = None
+        if isinstance(raw, np.ndarray) and raw.ndim == 1:
+            try:
+                values = np.ascontiguousarray(plan.tool("parallel_copy")(raw))
+            except Exception:  # noqa: BLE001 -- legacy copy below
+                values = None
+        if values is None:
+            values = np.ascontiguousarray(np.asarray(series.to_masked().data))
     return Col(name, dtype, None, values=values, validity=validity)
 
 
@@ -353,6 +394,22 @@ class Chain:
         """
         if col.node is not None:
             return col.node
+        if col.codes is not None:
+            # Resident codes: emit them directly with this column's own
+            # dictionary sidecar; no decode->encode round-trip. Validity
+            # rides exactly as the encode path emits it.
+            out = self._next(f"c_{col.name}")
+            codes = np.ascontiguousarray(
+                np.asarray(col.codes, dtype=np.int32))
+            if col.validity is None:
+                out = self._emit("series", out, codes, "int32")
+            else:
+                out = self._emit("series", out, codes, "int32", col.validity)
+            col.node = out
+            col.values = None
+            col.codes = None
+            col.validity = None
+            return out
         enc = plan.prepass("dictionary_encode")(list(col.values), col.validity)
         out = self._next(f"c_{col.name}")
         codes = np.ascontiguousarray(np.asarray(enc["codes"], dtype=np.int32))
@@ -382,9 +439,36 @@ class Chain:
         col.node = out
         return out
 
+    def _validity_of(self, col):
+        """Validity of a column without materializing its values.
+
+        Internal validity-only readers (NULL-key guard, is_null) must not
+        pay a text decode for a resident-codes source column.
+        """
+        if col.node is None:
+            return col.validity
+        _, validity = self._buffer(col.node)
+        return plan.as_validity(validity)
+
+    def _len_of(self, col):
+        """Row count of a column without materializing its values."""
+        if col.node is None:
+            if col.codes is not None:
+                return len(col.codes)
+            return len(col.values)
+        buf, _ = self._buffer(col.node)
+        return len(plan.as_array(buf))
+
     def material(self, col):
         """(values, validity) of a column in the CURRENT row space."""
         if col.node is None:
+            if col.codes is not None:
+                # Explicit materialization is where decoding belongs: the
+                # caller asked for values, so decode with THIS column's
+                # own sidecar (never another column's dictionary).
+                return (plan.decode_text(col.codes, col.sidecar or [""],
+                                         col.validity),
+                        col.validity)
             return col.values, col.validity
         buf, validity = self._buffer(col.node)
         return plan.as_array(buf), plan.as_validity(validity)
@@ -397,13 +481,16 @@ class Chain:
         `_codes_node` decodes them.
         """
         if col.node is None:
+            if col.codes is not None:
+                return plan.decode_text(col.codes, col.sidecar or [""],
+                                        col.validity)
             return list(col.values)
         codes, validity = self.material(col)
         return plan.decode_text(codes, col.sidecar or [""], validity)
 
     # -- the one loud guard ----------------------------------------------
     def _refuse_null_key(self, col):
-        _, validity = self.material(col)
+        validity = self._validity_of(col)
         n_null = plan.null_count(validity)
         if n_null:
             raise plan.fail(
@@ -888,6 +975,15 @@ class Chain:
                         f"{text_op} needs a TEXT column, {col.name!r} is "
                         f"{col.dtype!r}.",
                         "use q.c('name') arithmetic instead")
+                if text_op == "str_contains" and isinstance(arg, str):
+                    # Dictionary-LUT lowering (Wave-1 slice 6): substring
+                    # match over the D distinct sidecar values, applied to
+                    # codes -- no per-row decode, no UCS4 conversion. Any
+                    # failure falls through to the legacy decoded path.
+                    try:
+                        return self._bind_contains(col, arg), "bool"
+                    except Exception:  # noqa: BLE001 -- legacy fallback below
+                        pass
                 out = self._next("t")
                 out = self._emit(plan.TEXT_OP_NODE[text_op], out,
                                  self._text_values(col),
@@ -940,6 +1036,44 @@ class Chain:
             f"{op} needs an expression from q.c(...), got "
             f"{type(expr).__name__}.",
             f"{op}(q.c('price') > 0)")
+
+    def _bind_contains(self, col, needle):
+        """`str_contains(needle)` via dictionary LUT (mirrors _bind_isin).
+
+        `dict_contains_lut(sidecar, needle)` is the D-scale form of
+        `col LIKE '%needle%'` (case-sensitive, code-point substring --
+        DomainLUT text_lut.py:276), exactly the semantics of the legacy
+        decoded per-row path and of Python `needle in value`.
+        `codes_lut_mask` gates NULL rows to data-False; the codes'
+        validity is carried onto the mask node so `not_()` keeps NULL
+        rows UNKNOWN (3VL), identical to the isin lowering.
+        """
+        self._codes_node(col)
+        if not col.sidecar:
+            raise plan.fail(
+                "filter",
+                f"str_contains on TEXT column {col.name!r} has no dictionary",
+                "use a dictionary-encoded text column")
+        codes, validity = self.material(col)
+        lut = np.asarray(
+            plan.prepass("dict_contains_lut")(list(col.sidecar), needle),
+            dtype=bool)
+        if lut.shape != (len(col.sidecar),):
+            raise plan.fail(
+                "filter",
+                f"dict_contains_lut returned shape {lut.shape} for a "
+                f"dictionary of {len(col.sidecar)} values",
+                "file against DomainLUT")
+        mask = np.ascontiguousarray(
+            np.asarray(plan.prepass("codes_lut_mask")(
+                [codes], [lut],
+                [None if validity is None else np.asarray(validity, dtype=bool)]),
+                dtype=bool))
+        out = self._next("t")
+        if validity is None:
+            return self._emit("series", out, mask, "bool")
+        return self._emit("series", out, mask, "bool",
+                          np.ascontiguousarray(np.asarray(validity, dtype=bool)))
 
     def _bind_isin(self, colname, needles):
         """`c.isin([...])` on TEXT: out-of-DAG pre-pass -> bool series.
@@ -1033,9 +1167,9 @@ class Chain:
         observer §2.2b names.
         """
         col = self._col(colname, "filter")
-        values, validity = self.material(col)
+        validity = self._validity_of(col)
         if validity is None:
-            mask = np.zeros(len(values), dtype=bool)
+            mask = np.zeros(self._len_of(col), dtype=bool)
         else:
             mask = np.ascontiguousarray(~np.asarray(validity, dtype=bool))
         out = self._next("nul")
@@ -1209,7 +1343,25 @@ class Chain:
             first = distinct[next(iter(distinct))]
             ukeys = np.ascontiguousarray(
                 np.asarray(sorted(int(k) for k in first), dtype=np.int64))
-        if kcol.dtype == "text":
+        if kcol.dtype == "text" and kcol.sidecar and kcol.node is not None and (
+                not ukeys.size
+                or (int(ukeys.min()) >= 0
+                    and int(ukeys.max()) < len(kcol.sidecar))):
+            # Provenance anchor: kcol.node is this column's own codes node
+            # (emitted by _codes_node with kcol.sidecar), and ukeys come
+            # from executing THIS chain's graph over that node -- codes
+            # from another column's dictionary cannot enter here. The
+            # range check is a belt-and-braces guard, not the identity proof.
+            # ukeys are already codes into THIS column's own dictionary
+            # (NULL keys were refused before grouping), so build the output
+            # text Series from codes+sidecar directly instead of decoding
+            # to strings and re-encoding them (Q3: 100k keys took ~300 ms
+            # of pure decode->encode round-trip in grouped output).
+            key_col = Col(kcol.name, "text", None,
+                          values=np.ascontiguousarray(
+                              ukeys.astype(np.int32, copy=False)),
+                          sidecar=list(kcol.sidecar))
+        elif kcol.dtype == "text":
             key_col = Col(kcol.name, "text", None,
                           values=np.asarray(
                               plan.decode_text(ukeys, kcol.sidecar or [""]),
@@ -1332,11 +1484,28 @@ class Chain:
         if self._pending is not None and all(c.node is None
                                             for c in self._cols.values()):
             return self._pending
+        # Try fusion
+        try:
+            import os, sys
+            _fusion_dir = os.path.dirname(os.path.abspath(__file__))
+            if _fusion_dir not in sys.path:
+                sys.path.insert(0, _fusion_dir)
+            import fusion as _fusion
+            fused = _fusion.try_fusion(self)
+            if fused is not None:
+                return fused
+        except Exception:
+            pass
         cols = {}
         for name in self._order:
             col = self._cols[name]
             if col.node is None:
-                values, validity = col.values, col.validity
+                if col.codes is not None:
+                    # Untouched resident text column: hand its codes +
+                    # own sidecar to _kernel_series (no decode/encode).
+                    values, validity = col.codes, col.validity
+                else:
+                    values, validity = col.values, col.validity
             else:
                 values, validity = self._buffer(col.node)
             cols[name] = _kernel_series(self._kernel, col, values, validity)

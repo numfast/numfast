@@ -64,8 +64,9 @@ def check_no_internal_leak():
     return True
 
 
-#: TableExpr's four tableexpr_* aliases plus Router's three.
-ALIASES_ADDED = 7
+#: TableExpr's four tableexpr_* aliases plus Router's three, plus the
+#: CPU driver's parallel_copy (Wave-1 slice 4: snapshot-copy helper).
+ALIASES_ADDED = 8
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

@@ -3,8 +3,8 @@
 name = "CPU"
 version = "0.1.0"
 depends = ["Core", "GroupedHash"]
-alias = ["cpu_execute", "cpu_capability"]
-mods = ["cpu_execute", "cpu_capability"]
+alias = ["cpu_execute", "cpu_capability", "parallel_copy"]
+mods = ["cpu_execute", "cpu_capability", "parallel_copy"]
 
 [metadata]
 level = "driver"

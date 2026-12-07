@@ -58,6 +58,7 @@ TOOL_ALIAS = {
     "explain": "explain",
     "cpu_execute": "cpu_execute",
     "cpu_capability": "cpu_capability",
+    "parallel_copy": "parallel_copy",
     # The GPU driver's own capability facts. Present in kernel.alias next to
     # cpu_capability; absent only in a kernel built without Drivers/GPU, which
     # `App.capabilities()` reports VISIBLY as gpu_ops=None (no GPU driver)
