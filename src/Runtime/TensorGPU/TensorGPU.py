@@ -44,6 +44,20 @@ def tensor_device():
     return shared_device_impl(format_error=_fmt(), device_op=_device_op)
 
 
+def tensor_kernel_create(shader):
+    return kernel_create_impl(shader, format_error=_fmt(),
+                              device_op=_device_op, pipeline_op=_pipeline_op())
+
+
+def tensor_graph_create():
+    return graph_create_impl(format_error=_fmt(), device_op=_device_op,
+                             pipeline_op=_pipeline_op())
+
+
+def tensor_groups(size, workgroup_size):
+    return groups_op_impl(size, workgroup_size)
+
+
 def tensor_backend():
     return backend_name()
 
@@ -52,6 +66,9 @@ def tensor_backend():
 from _lib.tensor_rt import tensor_create as tensor_create_impl  # noqa: E402
 from _lib.tensor_rt import run_into as run_into_impl  # noqa: E402
 from _lib.tensor_rt import shared_device as shared_device_impl  # noqa: E402
+from _lib.tensor_rt import kernel_create as kernel_create_impl  # noqa: E402
+from _lib.tensor_rt import graph_create as graph_create_impl  # noqa: E402
+from _lib.tensor_rt import groups_op as groups_op_impl  # noqa: E402
 
 
 def setup(kernel):
@@ -64,6 +81,9 @@ PUBLIC = {
     "tensor_run_into": tensor_run_into,
     "tensor_backend": tensor_backend,
     "tensor_device": tensor_device,
+    "tensor_kernel_create": tensor_kernel_create,
+    "tensor_graph_create": tensor_graph_create,
+    "tensor_groups": tensor_groups,
 }
 
 __all__ = ["Tensor", "PUBLIC", "setup"]

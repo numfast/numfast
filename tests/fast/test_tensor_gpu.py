@@ -119,9 +119,77 @@ def test_run_into_scale_and_reuse():
     assert d["backend"] == "webgpu" and d["gpu"] is True and d["length"] == 4
     with pytest.raises((TypeError, ValueError)):
         nf.run_into(SCALE_WGSL, [a], b, uniforms=[p])  # workgroups required
+    # encoder composition: records without submitting; caller submits
+    dev = nf.get_kernel().alias["gpu_device"]()
+    enc = dev.create_command_encoder()
+    nf.run_into(SCALE_WGSL, [a], b, uniforms=[p], workgroups=(1, 1, 1),
+                encoder=enc)
+    dev.queue.submit([enc.finish()])
+    np.testing.assert_array_equal(b.download(), [20, 40, 60, 80])
+    for x in (a, b, p):
+        x.free()
+
+
+@pytest.mark.fast
+def test_kernel_and_graph_compose_two_passes():
+    _gpu_or_skip()
+    import wgpu
+
+    a = nf.tensor(np.array([1, 2, 3, 4], dtype=np.float32))
+    mid = nf.tensor(None, length=4)
+    out = nf.tensor(None, length=4)
+    p2 = nf.tensor(np.array([2, 0, 0, 0], dtype=np.float32),
+                   usage=["uniform", "copyDst"])
+    p3 = nf.tensor(np.array([3, 0, 0, 0], dtype=np.float32),
+                   usage=["uniform", "copyDst"])
+    k = nf.kernel(SCALE_WGSL)
+    types = [wgpu.BufferBindingType.read_only_storage,
+             wgpu.BufferBindingType.storage,
+             wgpu.BufferBindingType.uniform]
+    assert k.prepare(types) is k
+    # single kernel run (x2)
+    k.run(inputs=[a], output=mid, uniforms=[p2], workgroups=(1, 1, 1))
+    np.testing.assert_array_equal(mid.download(), [2, 4, 6, 8])
+    # graph: x2 then x3 through shared intermediate (x6), one submit
+    g = nf.graph()
+    assert g.pass_(k, dict(inputs=[a], output=mid, uniforms=[p2],
+                           workgroups=(1, 1, 1))) is g
+    g.add(k, dict(inputs=[mid], output=out, uniforms=[p3], workgroups=(1, 1, 1)))
+    assert g.run() is g
+    np.testing.assert_array_equal(out.download(), [6, 12, 18, 24])
+    # dispatch form + groups helper agree
+    assert nf.groups((100, 5), (64, 2)) == (2, 3, 1)
     with pytest.raises((TypeError, ValueError)):
-        # encoder composition is not silently ignored on this surface
-        nf.run_into(SCALE_WGSL, [a], b, uniforms=[p], workgroups=(1, 1, 1),
-                    encoder=object())
+        k.run(inputs=[a], output=mid, uniforms=[p2])  # workgroups required
+    for x in (a, mid, out, p2, p3):
+        x.free()
+
+
+@pytest.mark.fast
+def test_encoder_records_without_submitting():
+    """encoder= contract: record-only; caller owns finish/submit."""
+    _gpu_or_skip()
+    a = nf.tensor(np.array([1, 2, 3, 4], dtype=np.float32))
+    b = nf.tensor(np.full(4, -1, dtype=np.float32))
+    p = nf.tensor(np.array([5, 0, 0, 0], dtype=np.float32),
+                  usage=["uniform", "copyDst"])
+    dev = nf.get_kernel().alias["gpu_device"]()
+    enc = dev.create_command_encoder()
+    nf.run_into(SCALE_WGSL, [a], b, uniforms=[p], workgroups=(1, 1, 1),
+                encoder=enc)
+    # not submitted yet: b still holds the old contents
+    np.testing.assert_array_equal(b.download(), [-1, -1, -1, -1])
+    dev.queue.submit([enc.finish()])
+    np.testing.assert_array_equal(b.download(), [5, 10, 15, 20])
+    # encode error must not submit a partially recorded graph
+    g = nf.graph()
+    k = nf.kernel(SCALE_WGSL)
+    g.pass_(k, dict(inputs=[a], output=b, uniforms=[p], workgroups=(1, 1, 1)))
+    g.add(k, dict(inputs=[a], output=b, uniforms=[p]))  # missing workgroups
+    enc2 = dev.create_command_encoder()
+    with pytest.raises((TypeError, ValueError)):
+        g.encode(enc2)
+    # caller discards enc2 (never submitted): b unchanged
+    np.testing.assert_array_equal(b.download(), [5, 10, 15, 20])
     for x in (a, b, p):
         x.free()

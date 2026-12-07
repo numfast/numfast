@@ -272,12 +272,37 @@ def run_into(shader, inputs, out, **kw):
 
     ``shader`` is WGSL source; bindings follow inputs -> output ->
     extras -> uniforms. Keyword options: ``extras``, ``uniforms``,
-    ``workgroups`` (required). ``encoder=`` composition is not yet
-    supported on the Python surface and raises explicitly.
-    Synchronous submission in Python; collect results with
-    ``Tensor.download()``.
+    ``workgroups`` (required), ``dispatch``, ``encoder`` (record-only
+    composition, see ``Kernel``/``Graph``). Synchronous submission in
+    Python; collect results with ``Tensor.download()``.
     """
     return get_kernel().alias["tensor_run_into"](shader, inputs, out, **kw)
+
+
+def kernel(shader):
+    """Create a reusable compiled-once Kernel (JS ``Kernel`` mirror).
+
+    ``prepare(types)`` compiles through the shared driver pipeline
+    cache; ``encode(encoder, spec)`` records one pass; ``run(spec)``
+    records and submits. Specs are dicts (or kwargs) with ``inputs``,
+    ``output``, ``extras``, ``uniforms``, ``workgroups``/``dispatch``.
+    """
+    return get_kernel().alias["tensor_kernel_create"](shader)
+
+
+def graph():
+    """Create an ordered Graph of kernel passes (JS ``Graph`` mirror).
+
+    ``pass_(kernel_or_shader, spec)`` appends (alias ``add``);
+    ``encode(encoder)`` records all passes into one encoder;
+    ``run()`` encodes and submits once.
+    """
+    return get_kernel().alias["tensor_graph_create"]()
+
+
+def groups(size, workgroup_size):
+    """Dispatch group counts for `size` at `workgroup_size` (JS ``groups``)."""
+    return get_kernel().alias["tensor_groups"](size, workgroup_size)
 
 
 def to_numpy(obj: Series | Table) -> np.ndarray:

@@ -69,8 +69,10 @@ def check_no_internal_leak():
 #: plus TensorGPU's three (Stage S5-A: tensor_create / tensor_run_into /
 #: tensor_backend), plus the device-sharing seam's two (gpu_device in
 #: the GPU driver, tensor_device in TensorGPU; owner unfreeze 2026-12-07),
-#: plus gpu_pipeline (ABI v2 shared pipeline cache, same decision).
-ALIASES_ADDED = 14
+#: plus gpu_pipeline (ABI v2 shared pipeline cache, same decision), plus
+#: Python Kernel/Graph and groups (tensor_kernel_create /
+#: tensor_graph_create / tensor_groups).
+ALIASES_ADDED = 17
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

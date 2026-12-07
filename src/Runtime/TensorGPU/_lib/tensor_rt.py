@@ -277,38 +277,53 @@ def _binding_types(wgpu, inputs, extras, uniforms):
             + [_un] * len(uniforms))
 
 
-def run_into(shader, inputs, out, extras=None, uniforms=None,
-             workgroups=None, encoder=None, format_error=None, device_op=None,
-             pipeline_op=None):
-    """Record one compute pass and submit it immediately.
+def _groups(size, workgroup_size):
+    """Dispatch group counts (mirror of JS ``groups(size, workgroupSize)``)."""
+    sz = [int(v) for v in size]
+    wg = [int(v) for v in workgroup_size]
+    sz += [1] * (3 - len(sz))
+    wg += [1] * (3 - len(wg))
+    return tuple(max(1, -(-sz[i] // wg[i])) for i in range(3))
 
-    Binding order mirrors the JS encode contract exactly: inputs,
-    output, extras, uniforms. Synchronous in Python (the JS promise
-    resolves on download; here submission is immediate and readback
-    happens through Tensor.download()). Encoder composition
-    (``encoder=``) is NOT supported on the Python surface yet and
-    raises explicitly instead of silently ignoring the argument.
-    """
-    if encoder is not None:
-        _err(format_error,
-             "run_into encoder= composition is not supported on the "
-             "Python Tensor surface yet",
-             "submit directly (no encoder) and collect via download(); "
-             "composition arrives with the Kernel/Graph follow-up")
-    if not isinstance(shader, str) or not shader.strip():
-        _err(format_error, "run_into shader must be a non-empty WGSL string",
-             "pass the shader source as a str")
+
+def _resolve_wg(workgroups, dispatch, format_error, opname):
+    if dispatch is not None:
+        if isinstance(dispatch, dict):
+            size = dispatch.get("size")
+            wgs = dispatch.get("workgroup_size") or dispatch.get("workgroupSize")
+        elif isinstance(dispatch, (tuple, list)) and len(dispatch) == 2:
+            size, wgs = dispatch
+        else:
+            _err(format_error, f"{opname} dispatch {dispatch!r} invalid",
+                 "pass dispatch=(size, workgroup_size) or a dict with "
+                 "size/workgroup_size")
+        return _groups(size, wgs)
     if workgroups is None:
-        _err(format_error, "run_into workgroups is required",
-             "pass workgroups=(x, y, z) (see nf.groups in the JS runtime)")
+        _err(format_error, f"{opname} workgroups is required",
+             "pass workgroups=(x, y, z) or dispatch=(size, workgroup_size)")
     wg = tuple(int(v) for v in workgroups)
     if not (1 <= len(wg) <= 3) or any(v <= 0 for v in wg):
-        _err(format_error, f"run_into workgroups {workgroups!r} invalid",
+        _err(format_error, f"{opname} workgroups {workgroups!r} invalid",
              "pass 1-3 positive integers")
-    wg = wg + (1,) * (3 - len(wg))
-    inputs = list(inputs or [])
-    extras = list(extras or [])
-    uniforms = list(uniforms or [])
+    return wg + (1,) * (3 - len(wg))
+
+
+def _compile(dev, shader, types, pipeline_op):
+    """(pipeline, layout) via the shared driver cache when available."""
+    if pipeline_op is not None:
+        shared = pipeline_op(shader, list(types))
+        if shared is not None:
+            return shared
+    pipe = _ctx["pipelines"].get(shader)
+    if pipe is None:
+        module = dev.create_shader_module(code=shader)
+        pipe = dev.create_compute_pipeline(
+            layout="auto", compute={"module": module, "entry_point": "main"})
+        _ctx["pipelines"][shader] = pipe
+    return pipe, pipe.get_bind_group_layout(0)
+
+
+def _validate_tensors(inputs, out, extras, uniforms, format_error):
     for i, t in enumerate(inputs):
         _check_tensor(t, f"inputs[{i}]", format_error)
     _check_tensor(out, "out", format_error)
@@ -316,38 +331,185 @@ def run_into(shader, inputs, out, extras=None, uniforms=None,
         _check_tensor(t, f"extras[{i}]", format_error)
     for i, t in enumerate(uniforms):
         _check_tensor(t, f"uniforms[{i}]", format_error)
-    dev = _device(format_error, device_op)
-    ordered = inputs + [out] + extras + uniforms
-    # ABI v2 shared pipeline cache: when the driver exposes
-    # gpu_pipeline, compile through the SAME cache graph execution
-    # uses (keyed by source + binding types). Private cache remains
-    # only as the legacy-kernel fallback.
-    shared = pipeline_op(shader, _binding_types(_wgpu(), inputs, extras, uniforms)) \
-        if pipeline_op is not None else None
-    if shared is not None:
-        pipe, layout = shared
+
+
+def _encode_one(dev, shader, inputs, out, extras, uniforms, wg, encoder,
+                format_error, pipeline_op, prepared=None):
+    """Record one pass into `encoder` (created when None). Returns encoder."""
+    types = _binding_types(_wgpu(), inputs, extras, uniforms)
+    if prepared is not None:
+        pipe, layout = prepared
     else:
-        pipe = _ctx["pipelines"].get(shader)
-        if pipe is None:
-            module = dev.create_shader_module(code=shader)
-            pipe = dev.create_compute_pipeline(
-                layout="auto", compute={"module": module, "entry_point": "main"})
-            _ctx["pipelines"][shader] = pipe
-        layout = pipe.get_bind_group_layout(0)
+        pipe, layout = _compile(dev, shader, types, pipeline_op)
+    ordered = inputs + [out] + extras + uniforms
     bind = dev.create_bind_group(
         layout=layout,
         entries=[{"binding": i, "resource": {"buffer": t._buf}}
                  for i, t in enumerate(ordered)])
-    own = encoder is None
-    enc = dev.create_command_encoder() if own else encoder
+    enc = encoder if encoder is not None else dev.create_command_encoder()
     pw = enc.begin_compute_pass()
     pw.set_pipeline(pipe)
     pw.set_bind_group(0, bind, [])
     pw.dispatch_workgroups(*wg)
     pw.end()
+    return enc
+
+
+def run_into(shader, inputs, out, extras=None, uniforms=None,
+             workgroups=None, encoder=None, format_error=None, device_op=None,
+             pipeline_op=None, dispatch=None):
+    """Record one compute pass and submit it (or record only).
+
+    Binding order mirrors the JS encode contract exactly: inputs,
+    output, extras, uniforms. Synchronous in Python (the JS promise
+    resolves on download; here submission is immediate and readback
+    happens through Tensor.download()). With ``encoder=`` the pass is
+    recorded into the caller's encoder and NOT submitted (the
+    Kernel/Graph composition path).
+    """
+    if not isinstance(shader, str) or not shader.strip():
+        _err(format_error, "run_into shader must be a non-empty WGSL string",
+             "pass the shader source as a str")
+    wg = _resolve_wg(workgroups, dispatch, format_error, "run_into")
+    inputs = list(inputs or [])
+    extras = list(extras or [])
+    uniforms = list(uniforms or [])
+    _validate_tensors(inputs, out, extras, uniforms, format_error)
+    dev = _device(format_error, device_op)
+    own = encoder is None
+    enc = _encode_one(dev, shader, inputs, out, extras, uniforms, wg,
+                      encoder, format_error, pipeline_op)
     if own:
         dev.queue.submit([enc.finish()])
     return None
+
+
+class Kernel:
+    """A compiled-once WGSL kernel (mirror of the JS Kernel class).
+
+    ``prepare(types)`` compiles through the shared driver pipeline
+    cache when binding types are given; without it, compilation is
+    lazy at first encode using the spec's own binding types.
+    """
+
+    __slots__ = ("shader", "format_error", "_device_op", "_pipeline_op",
+                 "_prepared")
+
+    def __init__(self, shader, format_error=None, device_op=None,
+                 pipeline_op=None):
+        if not isinstance(shader, str) or not shader.strip():
+            _err(format_error, "Kernel shader must be a non-empty WGSL string",
+                 "pass the shader source as a str")
+        self.shader = shader
+        self.format_error = format_error
+        self._device_op = device_op
+        self._pipeline_op = pipeline_op
+        self._prepared = None
+
+    def prepare(self, types=None):
+        if types is not None:
+            dev = _device(self.format_error, self._device_op)
+            self._prepared = _compile(dev, self.shader, list(types),
+                                      self._pipeline_op)
+        return self
+
+    @staticmethod
+    def _spec_parts(spec, kw, format_error):
+        merged = dict(spec or {})
+        merged.update(kw)
+        if "inputs" not in merged or "output" not in merged:
+            _err(format_error, "Kernel encode/run requires inputs and output",
+                 "pass spec=dict(inputs=[...], output=..., workgroups=...)")
+        return (list(merged.get("inputs") or []), merged["output"],
+                list(merged.get("extras") or []),
+                list(merged.get("uniforms") or []),
+                merged.get("workgroups"), merged.get("dispatch"))
+
+    def encode(self, encoder, spec=None, **kw):
+        inputs, out, extras, uniforms, wg_spec, dispatch = self._spec_parts(
+            spec, kw, self.format_error)
+        if encoder is None:
+            _err(self.format_error, "Kernel.encode requires an encoder",
+                 "pass encoder=... or use Kernel.run")
+        wg = _resolve_wg(wg_spec, dispatch, self.format_error, "Kernel.encode")
+        _validate_tensors(inputs, out, extras, uniforms, self.format_error)
+        dev = _device(self.format_error, self._device_op)
+        _encode_one(dev, self.shader, inputs, out, extras, uniforms, wg,
+                    encoder, self.format_error, self._pipeline_op,
+                    prepared=self._prepared)
+        return encoder
+
+    def run(self, spec=None, **kw):
+        inputs, out, extras, uniforms, wg_spec, dispatch = self._spec_parts(
+            spec, kw, self.format_error)
+        wg = _resolve_wg(wg_spec, dispatch, self.format_error, "Kernel.run")
+        _validate_tensors(inputs, out, extras, uniforms, self.format_error)
+        dev = _device(self.format_error, self._device_op)
+        enc = _encode_one(dev, self.shader, inputs, out, extras, uniforms, wg,
+                          None, self.format_error, self._pipeline_op,
+                          prepared=self._prepared)
+        dev.queue.submit([enc.finish()])
+        return out
+
+
+class Graph:
+    """Ordered sequence of kernel passes over shared intermediates.
+
+    ``pass_`` appends a pass (alias ``add``); JS calls this ``pass``.
+    ``encode`` records every pass into one caller encoder; ``run``
+    encodes and submits once.
+    """
+
+    __slots__ = ("format_error", "_device_op", "_pipeline_op", "passes")
+
+    def __init__(self, format_error=None, device_op=None, pipeline_op=None):
+        self.format_error = format_error
+        self._device_op = device_op
+        self._pipeline_op = pipeline_op
+        self.passes = []
+
+    def pass_(self, kernel, spec=None, **kw):
+        if isinstance(kernel, str):
+            kernel = Kernel(kernel, self.format_error, self._device_op,
+                            self._pipeline_op)
+        if not isinstance(kernel, Kernel):
+            _err(self.format_error,
+                 f"Graph.pass expects a Kernel or WGSL source, got "
+                 f"{type(kernel).__name__}",
+                 "pass nf.kernel(shader) or a WGSL string")
+        merged = dict(spec or {})
+        merged.update(kw)
+        self.passes.append((kernel, merged))
+        return self
+
+    add = pass_
+
+    def encode(self, encoder):
+        if encoder is None:
+            _err(self.format_error, "Graph.encode requires an encoder",
+                 "pass encoder=... or use Graph.run()")
+        for kernel, spec in self.passes:
+            kernel.encode(encoder, spec)
+        return encoder
+
+    def run(self):
+        dev = _device(self.format_error, self._device_op)
+        enc = dev.create_command_encoder()
+        self.encode(enc)
+        dev.queue.submit([enc.finish()])
+        return self
+
+
+def kernel_create(shader, format_error=None, device_op=None, pipeline_op=None):
+    return Kernel(shader, format_error, device_op, pipeline_op)
+
+
+def graph_create(format_error=None, device_op=None, pipeline_op=None):
+    return Graph(format_error, device_op, pipeline_op)
+
+
+def groups_op(size, workgroup_size):
+    return _groups(size, workgroup_size)
 
 
 def shared_device(format_error=None, device_op=None):
