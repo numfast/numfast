@@ -251,6 +251,141 @@ class Series:
             out[~self._validity] = np.nan
         return out
 
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        """NumPy ufunc protocol: maximum/minimum only (G5 fix).
+
+        Without this hook NumPy wraps a Series in a 0-d object array
+        and ``np.maximum(series, 0)`` silently returns the input
+        values unchanged (object-loop comparison), i.e. a wrong
+        answer with no error. Supported: ``np.maximum`` /
+        ``np.minimum`` with (Series, scalar), (scalar, Series) and
+        (Series, Series) operands. Validity propagates as AND of
+        operand validities; invalid rows keep fill values in
+        storage and are restored as NaN by to_numpy for floats,
+        matching shift/sub semantics. Every other ufunc returns
+        NotImplemented so NumPy raises a loud TypeError instead
+        of a silent wrong result.
+        """
+        if method != "__call__" or kwargs.get("out") is not None:
+            return NotImplemented
+        if kwargs:
+            return NotImplemented
+        if ufunc not in (np.maximum, np.minimum) or len(inputs) != 2:
+            return NotImplemented
+
+        def _series_payload(x):
+            if not isinstance(x, Series) or x._logical == "text":
+                return None
+            return x._values, x._validity, x
+
+        def _scalar(x):
+            if isinstance(x, bool):
+                return None
+            if isinstance(x, np.ndarray) and x.ndim == 0:
+                return x.item()
+            if isinstance(x, (int, float, np.integer, np.floating)):
+                return x
+            return None
+
+        operands = []
+        series_seen = []
+        for x in inputs:
+            sp = _series_payload(x)
+            if sp is not None:
+                operands.append(sp)
+                series_seen.append(x)
+                continue
+            sv = _scalar(x)
+            if sv is None:
+                return NotImplemented
+            operands.append((sv, None, None))
+        if not series_seen:
+            return NotImplemented
+        arrays = []
+        validity = None
+        for vals, val, _s in operands:
+            if isinstance(vals, np.ndarray):
+                arrays.append(np.asarray(vals))
+                if val is not None:
+                    validity = (np.asarray(val, dtype=bool) if validity is None
+                                else validity & np.asarray(val, dtype=bool))
+            else:
+                arrays.append(vals)
+        if len(series_seen) == 2 and len(arrays[0]) != len(arrays[1]):
+            raise ValueError(
+                f"maximum/minimum operands must have equal length, "
+                f"got {len(arrays[0])} and {len(arrays[1])}.")
+        # Promotion is NumPy's own: Series payloads stay in their storage
+        # dtype and Python scalars pass through raw, so e.g. a float32
+        # Series with scalar 0 stays float32 exactly like the oracle.
+        out = ufunc(arrays[0], arrays[1])
+        result_type = out.dtype
+        base = series_seen[0]
+        # Dtype policy (rule 02): the result keeps the first Series
+        # operand's storage dtype, like add/sub. Silent widening to
+        # float64/int64 (e.g. a float32 Series with an np.float64
+        # scalar) is refused loudly instead of being cast through.
+        if result_type != base._values.dtype:
+            raise TypeError(
+                f"maximum/minimum would widen Series dtype "
+                f"{base._values.dtype} to {result_type}; refused "
+                f"(series dtype stability). Cast the operand yourself.")
+        return Series(base._kernel, base._name,
+                      np.ascontiguousarray(out, dtype=result_type), base._logical,
+                      validity=None if validity is None else np.ascontiguousarray(validity),
+                      backend=None)
+
+    def clip(self, a_min=None, a_max=None, **kwargs):
+        """Clip values to [a_min, a_max] (either bound optional).
+
+        np.clip is a function, not a ufunc, so __array_ufunc__ does
+        not cover it; without this method np.clip(series, ...) fell
+        back to NumPy's 0-d object path and silently returned the
+        input unchanged. Delegates to the maximum/minimum ufunc
+        support above (validity propagates as AND, as there).
+        """
+        if kwargs:
+            raise TypeError(
+                f"clip: unsupported keyword argument(s) {sorted(kwargs)}; "
+                f"only a_min/a_max are supported.")
+        result = self
+        if a_min is not None:
+            result = np.maximum(result, a_min)
+        if a_max is not None:
+            result = np.minimum(result, a_max)
+        return result
+
+    def __array_function__(self, func, types, args=(), kwargs=None):
+        """NumPy function protocol: clip only (see clip() above).
+
+        np.clip is a function, not a ufunc, so __array_ufunc__ does
+        not cover it; without this hook np.clip(series, ...) fell
+        back to NumPy's 0-d object path and silently returned the
+        input unchanged. Only np.clip is handled (delegating to the
+        maximum/minimum ufunc support); every other NumPy function
+        returns NotImplemented so NumPy raises a loud TypeError
+        instead of a silent wrong result.
+        """
+        if kwargs is None:
+            kwargs = {}
+        if func is not np.clip:
+            return NotImplemented
+        if not all(issubclass(t, Series) for t in types):
+            return NotImplemented
+        if kwargs.get("out") is not None:
+            return NotImplemented
+        if set(kwargs) - {"a_min", "a_max", "min", "max", "out"}:
+            return NotImplemented
+        if "a_min" in kwargs and "min" in kwargs:
+            return NotImplemented
+        if "a_max" in kwargs and "max" in kwargs:
+            return NotImplemented
+        a_min = kwargs.get("a_min", kwargs.get(
+            "min", args[1] if len(args) > 1 else None))
+        a_max = kwargs.get("a_max", kwargs.get(
+            "max", args[2] if len(args) > 2 else None))
+        return self.clip(a_min, a_max)
+
     def to_numpy_view(self):
         """Read-only NON-COPYING ndarray view of the logical values.
 
