@@ -11,6 +11,7 @@ the truth and the document is the bug.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the IR, the Builder Extension model, the planner, the CPU driver, the native Rust kernels, the GPU split, the WASM path, and where the semantic contract lives |
 | [BUILDER.md](BUILDER.md) | how to write an Extension: the three-file folder, the .toml contract, PUBLIC/setup(kernel), _lib/, and how full.toml mounts it |
 | [QUICKSTART.md](QUICKSTART.md) | clone -> run -> expected output, and which NumFast you are getting (PyPI 0.2.1 is an older facade) |
+| [AGENT_GUIDE.md](AGENT_GUIDE.md) | the paradigm in one page for AI coding agents, plus task recipes and verification rules |
 | [EXAMPLES.md](EXAMPLES.md) | runnable programs with their real output |
 | [`../showcase/README.md`](../showcase/README.md) | five executable notebooks: `Table`/`Series`, the GPU path, the WASM package, the comparative matrix, and a full task cross-checked against pandas |
 

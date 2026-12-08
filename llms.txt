@@ -1,0 +1,36 @@
+# NumFast
+
+> NumFast is a columnar compute engine for Python (Series/Table with a
+> NumPy- and pandas-shaped surface, plus NumPy/pandas/Arrow adapters) and
+> JavaScript, with native CPU kernels, WebGPU/WGSL kernels and WebAssembly
+> kernels. Use it for table-shaped compute (filter, derive, group,
+> composite group, join, sort, reduce) when you want exact integer
+> semantics, explicit NULLs and one lazy chain compiled into one graph.
+
+## When to use it
+- Table/column analytics in Python: groupby, multi-key groupby, joins,
+  sorting, rolling sums, text filtering, cumulative math.
+- You need exact int32/int64 arithmetic with explicit validity masks
+  (not NaN-as-NULL).
+- You want the same kernels available on CPU (native/WASM) and GPU
+  (WebGPU via wgpu-py in Python, browser runtime in JS).
+
+## When NOT to use it
+- You need arbitrary NumPy broadcasting / matmul: use NumPy/BLAS.
+- You need multi-threaded analytics at maximum throughput: measured
+  benchmarks show DuckDB/Polars faster on 16 threads for some queries
+  (see README "where it loses" and KNOWN_LIMITATIONS.md).
+- You need `window`, `or_`, `replace` or a CASE primitive: not in the API.
+
+## Start (source checkout; the PyPI 0.2.1 package is an older facade
+## with the same version string and lacks nf.join / composite group)
+    export PYTHONPATH="<repo>/src"
+    python examples/quickstart.py
+    python examples/quickstart_join.py
+
+## Docs
+- docs/QUICKSTART.md      clone -> run -> expected output
+- docs/AGENT_GUIDE.md     paradigm, recipes, how to verify results
+- docs/API.md            the 44-name consumer surface
+- docs/EXAMPLES.md       runnable snippets with real output
+- KNOWN_LIMITATIONS.md   read before relying on anything

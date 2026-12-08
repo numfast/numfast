@@ -14,6 +14,7 @@ python examples/quickstart.py
 |---|---|---|
 | [`quickstart.py`](quickstart.py) | the smallest NumFast program that produces a real result: group, sort, and assert agreement with pandas | **runs clean — start here** |
 | [`quickstart_join.py`](quickstart_join.py) | join two tables on a key, derive a column, composite group, assert against pandas | **runs clean** |
+| [`app_aggregate.py`](app_aggregate.py) | a complete little app: CSV in, grouped CSV out, oracle-checked before writing | **runs clean** |
 | [`end_to_end.py`](end_to_end.py) | one complete program: filter, derive, group, sort, verified against pandas | **runs clean** |
 
 The development microbenchmarks that used to sit here are gone; none of them
