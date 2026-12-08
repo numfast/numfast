@@ -83,6 +83,39 @@ out = (nf.from_pandas(df).query()
        .compile())
 ```
 
+## Numeric dtype rules (read before mixing int and float)
+
+NumFast arithmetic keeps the **left operand's dtype**: the
+result is cast to it, so mixing `int64 * float64` silently
+truncates the computed product to integers:
+
+```python
+import numpy as np, pandas as pd, numfast as nf
+app = nf.app()
+df = pd.DataFrame({"units": np.array([3, 5], dtype=np.int64),
+                   "price": np.array([10.5, 2.25])})
+trap = (nf.from_pandas(df).query()
+        .derive("rev", app.c("units") * app.c("price"))
+        .compile().to_pandas())
+assert trap["rev"].tolist() == [31, 11]        # 31.5 and 11.25 truncated!
+
+# Fix: convert EXPLICITLY before the operation (there is no in-engine
+# cast verb in v0; conversion happens at the boundary).
+df["units"] = df["units"].astype(np.float64)
+ok = (nf.from_pandas(df).query()
+      .derive("rev", app.c("units") * app.c("price"))
+      .compile().to_pandas())
+assert ok["rev"].tolist() == [31.5, 11.25]
+```
+
+Rules:
+- check dtypes before any mixed int/float math (`series.dtype`);
+- convert explicitly at the boundary
+  (`pandas .astype`, `from_numpy` with the target dtype, or Arrow cast
+  before `from_arrow`);
+- do not rely on operand order to save you: float-on-the-left happens
+  to work today, but it is not a documented contract.
+
 ## Verifying a run
 
 Every recipe above ends in `compile()`; assert against the pandas

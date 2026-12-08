@@ -9,7 +9,8 @@
 
 ## When to use it
 - Table/column analytics in Python: groupby, multi-key groupby, joins,
-  sorting, rolling sums, text filtering, cumulative math.
+  sorting, text filtering, cumulative math (no `window` verb in the v0 Chain/registry;
+  `nf.rolling_mean` exists as unstable kernel-level API).
 - You need exact int32/int64 arithmetic with explicit validity masks
   (not NaN-as-NULL).
 - You want the same kernels available on CPU (native/WASM) and GPU
