@@ -590,7 +590,27 @@ def _native_mt(keys, vcols, m, t, _vb=_SENT):
                 return _ow
         s = _mt_states(len(cols), m, t, n)
         bounds = np.linspace(0, n, s + 1).astype(np.int64)
-        k32 = np.ascontiguousarray(keys, dtype=np.int32)
+        # int64->int32 key cast (waiver Q4_CAST_WAIVER.md): chunked
+        # over the SAME _pool(t) the lane workers use next, fully
+        # consumed before any lane submit (no nested parallelism).
+        # Serial cast verbatim below the pinned thresholds. astype
+        # wrap semantics are per-element, identical under chunking;
+        # a chunk failure propagates to the outer except -> None
+        # fallback, and the partially filled buffer is discarded.
+        if (t >= 8 and keys.dtype != np.int32
+                and keys.nbytes >= 32_000_000):
+            _workers = min(t, max(1, keys.nbytes // 4_000_000))
+            _flat = np.ascontiguousarray(keys).reshape(-1)
+            k32 = np.empty(_flat.size, dtype=np.int32)
+
+            def _cast_i(w):
+                a = (w * _flat.size) // _workers
+                b = ((w + 1) * _flat.size) // _workers
+                k32[a:b] = _flat[a:b].astype(np.int32)
+
+            list(_pool(t).map(_cast_i, range(_workers)))
+        else:
+            k32 = np.ascontiguousarray(keys, dtype=np.int32)
         ex = _pool(t)
         t0 = time.perf_counter()
         futs = []
