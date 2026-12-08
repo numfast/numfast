@@ -339,11 +339,12 @@ you put it in a claim.
 
 ---
 
-## 9. Join is kernel-level, and unstable
+## 9. Join
 
-There is no `join` on `app` or on a `Chain` — see
-[KNOWN_LIMITATIONS.md §3](../KNOWN_LIMITATIONS.md). The engine has it, reachable
-only through `kernel.alias`, which is below the version promise:
+There is no `join` on `app` or on a `Chain`; the stable spelling is the
+module-level `nf.join` (see [API.md](API.md#join) and
+[KNOWN_LIMITATIONS.md §3](../KNOWN_LIMITATIONS.md)). The kernel-level
+aliases below it are what this example uses:
 
 ```python
 K = nf.get_kernel().alias

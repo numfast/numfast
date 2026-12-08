@@ -98,6 +98,9 @@ python examples/quickstart.py
 
 ## Quick start
 
+New here? [docs/QUICKSTART.md](docs/QUICKSTART.md) is the one-page
+clone-to-result path (and says which NumFast you are getting).
+
 The smallest program that produces a real result — group, sort, and check the
 answer against pandas:
 
