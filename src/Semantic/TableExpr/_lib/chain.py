@@ -258,9 +258,9 @@ def _single_key(keys):
             "group('utm', {'price': ('sum',)})")
     raise plan.fail(
         "group",
-        f"v0 groups by exactly one key column, got {seq!r}. Composite keys "
-        "have no TableExpr lowering (DESIGN §2.2a).",
-        "group by one column, or pack the keys yourself")
+        f"v0 single-key groupby takes exactly one key column, got {seq!r}.",
+        "group by one column here, or pass a list of >=2 key names "
+        "for composite groupby")
 
 
 # --- the chain -------------------------------------------------------------
@@ -1275,6 +1275,13 @@ class Chain:
 
     def group(self, keys, aggs):
         self._branch()
+        if isinstance(keys, (list, tuple)) and len(keys) >= 2:
+            if not all(isinstance(k, str) for k in keys):
+                raise plan.fail(
+                    "group",
+                    f"composite keys must be column names, got {list(keys)!r}.",
+                    "group(['id1', 'id2'], {'v1': ('sum', 'count')})")
+            return self._group_composite(list(keys), aggs)
         key = _single_key(keys)
         kcol = self._col(key, "group")
         if not isinstance(aggs, dict) or not aggs:
@@ -1441,6 +1448,164 @@ class Chain:
         fresh = {name: _source_col(self._kernel, name, table.column(name))
                  for name in cols}
         out = Chain(self._kernel, fresh, len(ukeys), [], pending=table)
+        out._group_diagnostic = dict(ginfo) if isinstance(ginfo, dict) else None
+        return out
+
+    def _group_composite(self, key_names, aggs):
+        """Composite-key groupby (Q2 v1): integer/text keys, sum/count/mean.
+
+        Lowering reuses the driver tuple path via
+        pack_keys(mode='hash') -> groupby_multi (exact lex-sorted
+        tuple grouping, validity AND over key columns). min/max
+        and nunique on composite keys are loud refusals in v1:
+        the tuple lane supports sum/count/mean only, and
+        count_distinct has no tuple path yet.
+        """
+        if len(set(key_names)) != len(key_names):
+            raise plan.fail(
+                "group",
+                f"duplicate key columns in {key_names!r}.",
+                "name each key column once")
+        kcols = [self._col(column_name(k, "group"), "group")
+                 for k in key_names]
+        for kcol in kcols:
+            if kcol.dtype not in ("int32", "int64", "text"):
+                raise plan.fail(
+                    "group",
+                    f"composite key column {kcol.name!r} has dtype "
+                    f"{kcol.dtype!r}; v1 composite keys must be "
+                    "integer or text.",
+                    "encode the key to int32 codes or group by one column")
+        if not isinstance(aggs, dict) or not aggs:
+            raise plan.fail(
+                "group",
+                f"aggs must be a non-empty {{col: (ops,)}} dict, got {aggs!r}.",
+                "group(['id1', 'id2'], {'v1': ('sum', 'count')})")
+        specs = {}
+        for raw_name, ops in aggs.items():
+            col_name = column_name(raw_name, "group")
+            ops_t = (ops,) if isinstance(ops, str) else tuple(ops)
+            if not ops_t:
+                raise plan.fail("group", f"aggs[{col_name!r}] is empty.",
+                                "name at least one of sum/count/mean")
+            for agg in ops_t:
+                if agg == "nunique":
+                    raise plan.fail(
+                        "group",
+                        "nunique on composite keys is not supported in v1 "
+                        "(count_distinct has no tuple path yet).",
+                        "group by one column for nunique, or drop it")
+                if agg not in plan.GROUPBY_OPS:
+                    raise plan.fail(
+                        "group", f"unknown aggregate {agg!r} for "
+                                 f"{col_name!r}.",
+                        "use one of sum/count/mean")
+                if agg in ("min", "max"):
+                    raise plan.fail(
+                        "group",
+                        f"aggregate {agg!r} on composite keys is not "
+                        "supported in v1 (tuple lane is sum/count/mean).",
+                        "group by one column for min/max, or drop it")
+            specs[col_name] = ops_t
+        for col_name in specs:
+            mcol = self._col(col_name, "group")
+            if mcol.dtype == "text":
+                raise plan.fail(
+                    "group",
+                    f"aggregate over TEXT column {col_name!r} is meaningless "
+                    "(dictionary codes are ranks, not values).",
+                    "encode the text first (filter / str_len), group that")
+        for kcol in kcols:
+            self._refuse_null_key(kcol)
+        knodes = [self._need(kcol) for kcol in kcols]
+        pknode = self._emit("pack_keys", self._next("pk"), *knodes,
+                            mode="hash")
+        gb_ops = {}
+        for col_name, ops_t in specs.items():
+            for agg in ops_t:
+                gb_ops.setdefault(col_name, []).append(agg)
+        cols_order = list(gb_ops)
+        if len(cols_order) == 1:
+            values = self._need(self._col(cols_order[0], "group"))
+            carry_cols = {cols_order[0]: values}
+            ops_arg = tuple(gb_ops[cols_order[0]])
+        else:
+            values = []
+            ops_arg = {}
+            carry_cols = {}
+            for v in cols_order:
+                node = self._need(self._col(v, "group"))
+                carry_cols[v] = node
+                if node not in ops_arg:
+                    values.append(node)
+                    ops_arg[node] = []
+                for agg in gb_ops[v]:
+                    if agg not in ops_arg[node]:
+                        ops_arg[node].append(agg)
+            ops_arg = {k: tuple(x) for k, x in ops_arg.items()}
+        gnode = self._emit("groupby_multi", self._next("G"), values, pknode,
+                           ops_arg, result="carry")
+        carry = self._buffers()[gnode + "#carry"]
+        ginfo = self._buffers().get(gnode + "#groupindex")
+        return self._grouped_composite(kcols, specs, carry, carry_cols, ginfo)
+
+    def _grouped_composite(self, kcols, specs, carry, carry_cols, ginfo=None):
+        """Composite GroupedResult -> the next chain.
+
+        carry.ukeys on the tuple path is a 2-D int64 array
+        (ngroups, ncols) lex-sorted; empty results arrive as
+        shape (0,) and are reshaped before slicing.
+        """
+        ukeys = np.asarray(carry.ukeys)
+        if ukeys.ndim == 1:
+            if ukeys.size:
+                raise plan.fail(
+                    "group",
+                    "composite groupby returned a flat ukeys array; "
+                    "expected the tuple lane's (ngroups, ncols) shape.",
+                    "this is an internal consistency guard, not a user fix")
+            ukeys = ukeys.reshape(0, len(kcols))
+        cols = {}
+        for i, kcol in enumerate(kcols):
+            slice_i = np.ascontiguousarray(
+                ukeys[:, i].astype(np.int64, copy=False))
+            if kcol.dtype == "text" and kcol.sidecar and kcol.node is not None and (
+                    not slice_i.size
+                    or (int(slice_i.min()) >= 0
+                        and int(slice_i.max()) < len(kcol.sidecar))):
+                key_col = Col(kcol.name, "text", None,
+                              values=np.ascontiguousarray(
+                                  slice_i.astype(np.int32, copy=False)),
+                              sidecar=(kcol.sidecar if _is_body_carrier(kcol.sidecar)
+                                       else list(kcol.sidecar)))
+            elif kcol.dtype == "text":
+                key_col = Col(kcol.name, "text", None,
+                              values=np.asarray(
+                                  plan.decode_text(slice_i, kcol.sidecar or [""]),
+                                  dtype=object))
+            else:
+                key_col = Col(kcol.name, kcol.dtype, None, values=slice_i)
+            cols[kcol.name] = key_col
+        for col_name, ops_t in specs.items():
+            node_name = carry_cols.get(col_name, col_name)
+            for agg in ops_t:
+                field = f"{col_name}.{agg}"
+                if agg == "count":
+                    vals = carry.counts_of(node_name)
+                elif agg == "mean":
+                    vals = carry.means(node_name)
+                else:
+                    vals = carry.sums[node_name]
+                cols[field] = Col(field, None, None,
+                                  values=np.ascontiguousarray(
+                                      np.asarray(vals)))
+        table = _kernel_table(self._kernel, {
+            name: _kernel_series(self._kernel, cols[name], cols[name].values,
+                                 cols[name].validity)
+            for name in cols})
+        fresh = {name: _source_col(self._kernel, name, table.column(name))
+                 for name in cols}
+        out = Chain(self._kernel, fresh, int(ukeys.shape[0]), [], pending=table)
         out._group_diagnostic = dict(ginfo) if isinstance(ginfo, dict) else None
         return out
 

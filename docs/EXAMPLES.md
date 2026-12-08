@@ -286,10 +286,12 @@ ValueError: group: unknown aggregate 'avg' for 'v'.
 Fix: use one of sum/count/mean/min/max/nunique.
 ```
 
-### `group` takes exactly one key
+### `group` with one key or a key list (composite)
 
-`group("k", ...)` and `group(["k"], ...)` are the accepted spellings. Two keys
-raise, because a composite key has no TableExpr lowering — **pack it yourself**:
+`group("k", ...)` and `group(["k"], ...)` are the single-key spellings.
+A list of two or more key names groups by the tuple instead
+(`group(["id1", "id2"], ...)`; sum/count/mean only in v1). Packing
+yourself into a derived column also still works:
 
 ```python
 composite = pd.DataFrame({"id1": [1, 1, 2, 2],

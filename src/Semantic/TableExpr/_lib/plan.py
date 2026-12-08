@@ -33,6 +33,7 @@ NODE_ALIAS = {
     "cumsum": "ir_cumsum",
     "shift": "ir_shift",
     "groupby_multi": "ir_groupby_multi",
+    "pack_keys": "ir_pack_keys",
     "count_distinct": "ir_count_distinct",
     "text_length": "ir_text_length",
     "text_contains": "ir_text_contains",

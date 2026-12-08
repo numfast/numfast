@@ -359,9 +359,13 @@ Fix: use one of sum/count/mean/min/max/nunique.
 `nunique` needs an integer column; over a float column it raises rather than
 guessing.
 
-**`group` takes exactly ONE key column.** `group("k", ...)` and `group(["k"], ...)`
-are the two accepted spellings. Two keys raise — a composite key has no
-TableExpr lowering, so **pack it yourself**:
+**`group` takes ONE key column, or a list of key columns (composite).**
+`group("k", ...)` and `group(["k"], ...)` are the single-key spellings.
+`group(["id1", "id2"], ...)` groups by the tuple of keys (v1: integer or
+text keys, `sum`/`count`/`mean` aggregates only — `min`/`max`/`nunique` on
+composite keys raise; float keys raise; rows with a NULL in any key are
+refused). Output rows are lex-sorted by the key tuple. Alternatively
+**pack the key yourself** into one derived column:
 
 ```python
 t.query()
