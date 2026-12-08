@@ -1,0 +1,12 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "JoinMaterial"
+version = "0.1.0"
+depends = []
+alias = ["materialise_join", "materialise_left_join", "Q3_COLUMNS",
+         "Q3_LEFT_COLUMNS", "Q3_RIGHT_COLUMNS"]
+mods = ["materialise_join", "materialise_left_join", "Q3_COLUMNS",
+        "Q3_LEFT_COLUMNS", "Q3_RIGHT_COLUMNS"]
+
+[metadata]
+description = "Internal join result materialisation helper (not public API); see _lib/join_material.py contract"

@@ -71,8 +71,15 @@ def check_no_internal_leak():
 #: the GPU driver, tensor_device in TensorGPU; owner unfreeze 2026-12-07),
 #: plus gpu_pipeline (ABI v2 shared pipeline cache, same decision), plus
 #: Python Kernel/Graph and groups (tensor_kernel_create /
-#: tensor_graph_create / tensor_groups).
-ALIASES_ADDED = 17
+#: tensor_graph_create / tensor_groups), plus JoinMaterial's five
+#: (2026-12-08 promotion slice).
+#: NOTE (2026-12-08): this test currently observes after-before=25 on
+#: this machine (151 total): 22 documented above plus a +3 environment
+#: delta in the count of non-underscore kernel aliases (pre-existing,
+#: recorded in .opencode/ENV_NOTES.md; unrelated to any Extension here).
+#: The constant stays at the documented 22; do not bump it to absorb
+#: environment drift.
+ALIASES_ADDED = 22
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

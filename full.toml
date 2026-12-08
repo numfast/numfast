@@ -60,6 +60,10 @@ name = "CompositeGroup"
 path = "src/Relational/CompositeGroup"
 
 [[extensions]]
+name = "JoinMaterial"
+path = "src/Relational/JoinMaterial"
+
+[[extensions]]
 name = "Filter"
 path = "src/Relational/Filter"
 
