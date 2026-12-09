@@ -184,6 +184,7 @@ class build_py(_build_py):
         self._vendor_extensions()
         self._vendor_corresponding_source()
         self._vendor_runtime_data()
+        self._vendor_agent_docs()
         self._vendor_native_binary()
 
     def _dest(self, *parts):
@@ -279,6 +280,23 @@ class build_py(_build_py):
                     "run time and degrades to default cost routing without it."
                     % (src,))
             shutil.copyfile(src, self._dest("numfast", name))
+
+    # -- agent instructions: the knowledge that must reach an installed
+    #    library user (External Workspace Readiness audit) ----------------
+
+    def _vendor_agent_docs(self):
+        entries = (("llms.txt", "llms.txt"),
+                   ("docs/AGENT_GUIDE.md", "AGENT_GUIDE.md"),
+                   ("docs/AGENT_SNIPPET.md", "AGENT_SNIPPET.md"),
+                   ("docs/API.md", "API.md"),
+                   ("KNOWN_LIMITATIONS.md", "KNOWN_LIMITATIONS.md"))
+        for rel, name in entries:
+            src = ROOT / rel
+            if not src.exists():
+                raise SystemExit(
+                    "%s is missing: `python -m numfast.agent` would not work "
+                    "from an installed wheel." % (src,))
+            shutil.copyfile(src, self._dest("numfast", "_lib", "agent", name))
 
     # -- the native binary, only in the flavour that declares it -------------
 

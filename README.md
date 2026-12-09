@@ -96,6 +96,8 @@ python examples/quickstart.py
 
 ---
 
+**Using an AI coding agent?** Run `python -m numfast.agent` after installing (it prints the agent entry page and the copyable `AGENTS.md` snippet), or read [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md).
+
 ## Quick start
 
 New here? [docs/QUICKSTART.md](docs/QUICKSTART.md) is the one-page

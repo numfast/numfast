@@ -185,3 +185,5 @@ trigger in CI. The PyPI project name `numfast` also carries three earlier
 releases from a superseded design generation (`0.0.1`, yanked; `1.0.0a1`;
 `1.0.0a2`). `pip install numfast` selects **0.2.1**; `pip install numfast --pre`
 selects `1.0.0a2`, which is not this project.
+
+**Using an AI coding agent?** After installing, run `python -m numfast.agent` for the agent entry page and a copyable `AGENTS.md` snippet.

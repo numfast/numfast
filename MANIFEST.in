@@ -20,6 +20,7 @@ include KNOWN_LIMITATIONS.md
 include COMMERCIAL-LICENCE.md
 include CORRESPONDING-SOURCE.md
 include pyproject.toml
+include llms.txt
 include setup.py
 include full.toml
 

@@ -29,9 +29,13 @@
     python examples/quickstart.py
     python examples/quickstart_join.py
 
-## Docs
+## Docs shipped inside the package (readable without the repository)
+- `python -m numfast.agent`            this page
+- `python -m numfast.agent --snippet`  copyable AGENTS.md block
+- numfast/_lib/agent/AGENT_GUIDE.md    paradigm, recipes, how to verify
+- numfast/_lib/agent/API.md           the 44-name consumer surface
+- numfast/_lib/agent/KNOWN_LIMITATIONS.md  read before relying on anything
+
+## Docs in the repository only
 - docs/QUICKSTART.md      clone -> run -> expected output
-- docs/AGENT_GUIDE.md     paradigm, recipes, how to verify results
-- docs/API.md            the 44-name consumer surface
 - docs/EXAMPLES.md       runnable snippets with real output
-- KNOWN_LIMITATIONS.md   read before relying on anything

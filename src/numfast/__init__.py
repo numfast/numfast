@@ -19,6 +19,10 @@ internals and any other underscore modules) is NOT part of the public
 API and carries no backward-compat promise; the physical import of
 such modules is NOT blocked (introspection still works), but new code
 must use only the public nf.* names listed in __all__.
+
+AI coding agents: run `python -m numfast.agent` for the agent entry
+page, and `python -m numfast.agent --snippet` for a copyable AGENTS.md
+block. Their content ships inside the package.
 """
 
 from __future__ import annotations
