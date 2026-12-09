@@ -33,3 +33,25 @@ def test_ms_build_inner_lane():
                   nf.from_numpy(np.arange(n, dtype=np.int32)), how="inner")
     assert res["ms"]["build"] > 0.0
     assert res["ms"]["e2e"] >= res["ms"]["build"]
+
+
+def test_int64_lane_e2e_is_not_just_build():
+    n = 200_000
+    keys = np.arange(n, dtype=np.int64)
+    res = nf.join(nf.from_numpy(keys), nf.from_numpy(np.arange(n, dtype=np.int32)),
+                  nf.from_numpy(keys), nf.from_numpy(np.arange(n, dtype=np.int32)),
+                  how="left")
+    ms = res["ms"]
+    assert ms["build"] > 0.0, ms
+    # e2e is the wall of the whole call: it must exceed build alone
+    # (the probe/gather/own work is real on the i64 lane too).
+    assert ms["e2e"] > ms["build"], ms
+
+
+def test_empty_input_ms_shape_is_uniform():
+    res = nf.join(nf.from_numpy(np.zeros(0, dtype=np.int32)),
+                  nf.from_numpy(np.zeros(0, dtype=np.int32)),
+                  nf.from_numpy(np.zeros(0, dtype=np.int32)),
+                  nf.from_numpy(np.zeros(0, dtype=np.int32)), how="left")
+    assert res["ms"]["build"] == 0.0
+    assert res["ms"]["e2e"] >= 0.0

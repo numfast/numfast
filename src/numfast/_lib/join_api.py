@@ -435,10 +435,11 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
                                 backend="cpu"),
             }
         result["backend"] = "none (empty input, no engine call)"
-        result["ms"] = {"e2e": (float(
-            _time.perf_counter() - t0) * 1000)}
+        result["ms"] = {"build": 0.0,
+                        "e2e": float((_time.perf_counter() - t0) * 1000)}
         return result
     a = kernel.alias
+    t0 = _time.perf_counter()
     # Measured at the public boundary: the i64 lane returns a dict
     # with a hardcoded build_ms 0.0, so the lane's own value cannot be
     # trusted for telemetry; the wall time around the call can.
@@ -521,5 +522,8 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     # discarded here, so the public ms dict reported build 0.0 and an
     # "e2e" that excluded ~85% of the operation. Keep both honest.
     result["ms"]["build"] = float(build_ms)
-    result["ms"]["e2e"] = float(result["ms"].get("e2e", 0.0)) + float(build_ms)
+    # e2e = the wall time of the whole public call (both lanes, probe
+    # included). Never synthesised from a missing key: the i64 lane does
+    # not return an e2e of its own, so it is measured here.
+    result["ms"]["e2e"] = float((_time.perf_counter() - t0) * 1000)
     return result
