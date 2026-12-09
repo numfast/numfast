@@ -439,7 +439,12 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
             _time.perf_counter() - t0) * 1000)}
         return result
     a = kernel.alias
+    # Measured at the public boundary: the i64 lane returns a dict
+    # with a hardcoded build_ms 0.0, so the lane's own value cannot be
+    # trusted for telemetry; the wall time around the call can.
+    _tb = _time.perf_counter()
     build, _build_ms = a["join_build" + lane](rk_arr, rv_arr)
+    build_ms = (_time.perf_counter() - _tb) * 1000
     if how == "inner":
         (ok, o1, o2), timing = a["join_inner" + lane](xk, xv, build,
                                                       threads=threads)
@@ -512,4 +517,9 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     result["backend"] = str(timing.get("backend", "unknown"))
     result["ms"] = {k: float(v) for k, v in timing.items()
                     if k != "backend"}
+    # The build IS timed (join_build returns its ms); it used to be
+    # discarded here, so the public ms dict reported build 0.0 and an
+    # "e2e" that excluded ~85% of the operation. Keep both honest.
+    result["ms"]["build"] = float(build_ms)
+    result["ms"]["e2e"] = float(result["ms"].get("e2e", 0.0)) + float(build_ms)
     return result
