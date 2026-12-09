@@ -62,6 +62,8 @@ Deliberately NOT here
     carrier set, its int64 lane and its error messages.
 """
 
+import os
+
 import numpy as np
 
 try:
@@ -75,6 +77,102 @@ except ImportError:  # pragma: no cover -- Arrow-less install
 from _lib.dictionary import BODY_FORMAT, ENCODING, TEXT_DTYPE, DictionaryBody, _body_build
 
 ORDERS = ("sorted", "first_seen")
+
+# Chunked parallel dictionary encode (PROFILE: T16 ingest audit /
+# T16_DICT_PROTO in the dev-env). The N-scale pc.dictionary_encode is
+# single-threaded and dominated from_pandas ingest (94-97%); chunking
+# it and merging with Arrow compute is bitwise exact (asserted in
+# tests/fast/test_dict_parallel_encode.py). Gates are conservative and
+# evidence-based:
+#   * only for order="sorted", large inputs, NUMFAST_THREADS >= 2;
+#   * distinct count estimated on a 1M-row sample: above
+#     _D_SAMPLE_MAX the merge cost (workers * D) is not worth it and
+#     the proven serial path runs unchanged.
+_PARALLEL_MIN_ROWS = 1_000_000
+_SAMPLE_ROWS = 1_000_000
+_D_SAMPLE_MAX = 100_000
+_MAX_WORKERS = 8
+
+
+def _thread_budget():
+    # Same env contract as Drivers/CPU _mt_threads (NUMFAST_THREADS),
+    # clamped to the ladder this lane was measured on. Storage must not
+    # import the CPU driver, so the read is duplicated deliberately; if
+    # that ladder ever changes, revisit both places together.
+    try:
+        t = int(os.environ.get("NUMFAST_THREADS", "1"))
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(16, t))
+
+
+def _parallel_workers(arr, n):
+    t = _thread_budget()
+    if t < 2 or n < _PARALLEL_MIN_ROWS:
+        return 0
+    # Sample across the WHOLE column (head/middle/tail), not the head
+    # only: on ordered data the head under-estimates distinct count.
+    m = min(n, _SAMPLE_ROWS)
+    third = m // 3
+    pieces = [arr.slice(0, third),
+              arr.slice(max(0, n // 2 - third // 2), third),
+              arr.slice(n - third, third)]
+    sample = pa.concat_arrays([p for p in pieces if len(p) > 0])
+    d_sample = len(pc.unique(sample))
+    if d_sample > _D_SAMPLE_MAX:
+        return 0
+    workers = min(t, _MAX_WORKERS)
+    if d_sample > 10_000:
+        workers = min(workers, 4)
+    return max(2, workers)
+
+
+def _dict_encode_parallel(arr, valid):
+    """Chunked encode + Arrow-compute merge; None means "use serial".
+
+    Exactness: the serial dictionary is in first-occurrence order and
+    the final codes are sorted ranks; this path assigns sorted ranks
+    directly (global unique via pc.unique, per-chunk map via
+    pc.index_in, one rank table). NULL rows are excluded through
+    `valid`: they keep chunk-local code 0 through the remap and are
+    overwritten with the code-0 placeholder afterwards, exactly as
+    the serial path does.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    n = len(arr)
+    workers = _parallel_workers(arr, n)
+    if not workers or not bool(np.any(valid)):
+        return None
+    bounds = np.linspace(0, n, workers + 1).astype(np.int64)
+
+    def enc(w):
+        return pc.dictionary_encode(
+            arr.slice(int(bounds[w]), int(bounds[w + 1]) - int(bounds[w])))
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        parts = list(ex.map(enc, range(workers)))
+    dicts = [p.dictionary for p in parts]
+    uniq = pc.unique(pa.concat_arrays(dicts))
+    sort_idx = np.asarray(pc.sort_indices(uniq).to_numpy(zero_copy_only=False),
+                          dtype=np.int64)
+    sorted_vals = uniq.take(pa.array(sort_idx, type=pa.int32()))
+    rank_of_uniq = np.empty(len(uniq), dtype=np.int32)
+    rank_of_uniq[sort_idx] = np.arange(len(uniq), dtype=np.int32)
+    codes = np.empty(n, dtype=np.int32)
+    for w, part in enumerate(parts):
+        lo, hi = int(bounds[w]), int(bounds[w + 1])
+        if len(part.dictionary) == 0:
+            # A fully-NULL chunk has an empty dictionary; its codes are
+            # placeholders overwritten by codes[~valid] = 0 below.
+            codes[lo:hi] = 0
+            continue
+        pos = np.asarray(pc.index_in(part.dictionary, value_set=uniq)
+                         .to_numpy(zero_copy_only=False), dtype=np.int64)
+        idx = np.asarray(part.indices.fill_null(0)
+                         .to_numpy(zero_copy_only=False), dtype=np.int64)
+        codes[lo:hi] = rank_of_uniq[pos][idx]
+    return sorted_vals, codes
 
 
 def _err(format_error, what, fix, doc=""):
@@ -200,6 +298,9 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
     arr = _carrier(values, op, format_error)
     n = len(arr)
     valid = _validity(arr, validity, n, op, format_error)
+    parallel = None
+    if not assume_sorted_unique and order == "sorted":
+        parallel = _dict_encode_parallel(arr, valid)
     # assume_sorted_unique: the CALLER proves the input is already the
     # sorted-unique dictionary (null-free) -- dedup and sort are skipped
     # and codes are the identity. Any other input shape is the caller's
@@ -207,6 +308,8 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
     if assume_sorted_unique:
         d = None
         dict_array = arr
+    elif parallel is not None:
+        dict_array, _par_codes = parallel
     else:
         d = pc.dictionary_encode(arr)
         dict_array = d.dictionary
@@ -225,6 +328,9 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
                              "nulls": int(n - int(np.count_nonzero(valid)))}}
     if assume_sorted_unique:
         codes = np.arange(dd, dtype=np.int64)
+        body_array = dict_array
+    elif parallel is not None:
+        codes = _par_codes
         body_array = dict_array
     else:
         indices = np.ascontiguousarray(
