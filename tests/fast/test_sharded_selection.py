@@ -24,22 +24,16 @@ class _FakeLib:
             self.nf_join_build_sharded = lambda *a: 0
 
 
-def _with_threads(t, fn, opt_in=True):
+def _with_threads(t, fn):
     old = os.environ.get("NUMFAST_THREADS")
-    old_o = os.environ.get("NUMFAST_SHARDED_BUILD")
     os.environ["NUMFAST_THREADS"] = str(t)
-    if opt_in:
-        os.environ["NUMFAST_SHARDED_BUILD"] = "1"
-    else:
-        os.environ.pop("NUMFAST_SHARDED_BUILD", None)
     try:
         return fn()
     finally:
-        for k, v in (("NUMFAST_THREADS", old), ("NUMFAST_SHARDED_BUILD", old_o)):
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+        if old is None:
+            os.environ.pop("NUMFAST_THREADS", None)
+        else:
+            os.environ["NUMFAST_THREADS"] = old
 
 
 def test_plan_engages_for_large_tables_at_t16():
@@ -56,21 +50,22 @@ def test_plan_serial_for_small_tables_t1_and_missing_symbol():
 
 def test_plan_serial_when_t_does_not_divide_cap():
     lib = _FakeLib(True)
-    # cap=2 with T=16: the documented JOIN_GEOM case must never engage.
-    assert _with_threads(16, lambda: JN._sharded_plan(2_000_000, 2, lib)) == 0
+    # T=12 is on the documented thread ladder but 2^22 % 12 != 0: the
+    # kernel would refuse with JOIN_GEOM, so the plan stays serial.
+    assert _with_threads(12, lambda: JN._sharded_plan(2_000_000, 2 ** 22, lib)) == 0
+    assert _with_threads(16, lambda: JN._sharded_plan(2_000_000, 2 ** 22, lib)) == 16
 
 
-def test_default_path_is_serial_without_env():
+def test_plan_serial_at_t1_and_engages_automatically_at_t16():
     lib = _FakeLib(True)
     old = os.environ.pop("NUMFAST_THREADS", None)
-    old_o = os.environ.pop("NUMFAST_SHARDED_BUILD", None)
     try:
+        # no NUMFAST_THREADS -> T1 -> serial (the unchanged default)
         assert JN._sharded_plan(10_000_000, 2 ** 25, lib) == 0
-        # threads alone never activate the experimental lane
+        # owner policy 2026-12-10: large table + T>=2 engages automatically
         os.environ["NUMFAST_THREADS"] = "16"
-        assert JN._sharded_plan(10_000_000, 2 ** 25, lib) == 0
+        assert JN._sharded_plan(10_000_000, 2 ** 25, lib) == 16
     finally:
         os.environ.pop("NUMFAST_THREADS", None)
-        for k, v in (("NUMFAST_THREADS", old), ("NUMFAST_SHARDED_BUILD", old_o)):
-            if v is not None:
-                os.environ[k] = v
+        if old is not None:
+            os.environ["NUMFAST_THREADS"] = old

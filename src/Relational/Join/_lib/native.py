@@ -174,7 +174,7 @@ def _lib():
                       _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
                       _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
         p.restype = _ct.c_int32
-        # Experimental sharded build (owner decision 2026-12-09): declare the
+        # Experimental sharded build (owner policy 2026-12-10): declare the
         # signature when the loaded binary exports it. Without argtypes ctypes
         # truncates 64-bit buffer addresses to C int - silently in
         # [2^31, 2^32) (wild pointer writes), with ArgumentError above.
@@ -334,7 +334,7 @@ class NativeJoinBuild:
             raise RuntimeError(f"nf_join_build rc={rc}")
 
 
-#: Sharded build selection (owner decision 2026-12-09, stage 1): engage
+#: Sharded build selection (owner policy 2026-12-10: automatic for large tables; int32 lane only - NativeJoinBuildI64 does not use it): engage
 #: only for large tables and >= 2 threads, and only when the loaded binary
 #: exports the experimental symbol and T divides cap. Any failure falls
 #: back to the serial build with no partial state.
@@ -353,13 +353,11 @@ def _thread_budget():
 def _sharded_plan(s, cap, lib):
     """Thread count for the sharded build, or 0 for the serial path.
 
-    The experimental lane is OPT-IN: NUMFAST_SHARDED_BUILD=1 is required.
-    NUMFAST_THREADS alone never activates it (it is pinned by other
-    subsystems and must not silently switch the join layout).
+    Owner policy 2026-12-10: automatic for LARGE tables only -
+    s >= 1M, NUMFAST_THREADS >= 2, the loaded DLL exports the symbol,
+    and T divides cap. Small tables and T1 stay serial; JOIN_GEOM or
+    any failure falls back to a full serial retry (see __init__).
     """
-    import os
-    if os.environ.get("NUMFAST_SHARDED_BUILD") != "1":
-        return 0
     if s < SHARDED_MIN_KEYS:
         return 0
     if not hasattr(lib, "nf_join_build_sharded"):
