@@ -35,7 +35,7 @@ const PROBE_THREADS_MAX: usize = 64;
 
 /// `cap` valid iff power of two and `cap >= 2*s` (`s > 0`).
 #[inline]
-fn valid_cap(cap: usize, s: usize) -> bool {
+pub(crate) fn valid_cap(cap: usize, s: usize) -> bool {
     cap.is_power_of_two() && cap >= s.saturating_mul(2)
 }
 

@@ -18,6 +18,7 @@ pub mod core;
 pub mod cost;
 pub mod groupby;
 pub mod join;
+pub mod join_sharded;
 pub mod join_i64;
 pub mod pair_insert;
 pub mod result;
@@ -1144,6 +1145,52 @@ pub unsafe extern "C" fn nf_join_probe(
     crate::join::join_probe(
         table_keys, table_pos, table_occ, cap, left_keys, n, pos_out, hit_out, nthreads,
     )
+}
+
+/// EXPERIMENTAL (not ABI-stable): sharded parallel hash build.
+///
+/// Contract (caller-owned buffers, all contiguous):
+/// - `right_keys[0..s]`: unique int32 keys (duplicates -> -2)
+/// - `table_keys/table_pos[0..cap]` int32, `table_occ[0..cap]` u8:
+///   overwritten; `cap` power of two `>= 2*s`
+/// - `nthreads`: threads; must be a power of two dividing cap
+///   (clamped to [1, 64])
+/// - `diag`: optional `u64[3]` -> parked count, min/max keys per shard
+/// - returns 0 ok, -1 null pointer, -2 duplicate key, -3 bad geometry
+///
+/// Same lookup semantics as `nf_join_build`; the slot layout may differ.
+#[no_mangle]
+pub unsafe extern "C" fn nf_join_build_sharded(
+    right_keys: *const i32,
+    s: usize,
+    table_keys: *mut i32,
+    table_pos: *mut i32,
+    table_occ: *mut u8,
+    cap: usize,
+    nthreads: usize,
+    diag: *mut u64,
+) -> i32 {
+    if s == 0 {
+        return OK;
+    }
+    if !non_null(right_keys)
+        || !non_null(table_keys)
+        || !non_null(table_pos)
+        || !non_null(table_occ)
+    {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let right = unsafe { borrow(right_keys, s) };
+    let keys = unsafe { borrow_mut(table_keys, cap) };
+    let pos = unsafe { borrow_mut(table_pos, cap) };
+    let occ = unsafe { borrow_mut(table_occ, cap) };
+    let diag_slice = if diag.is_null() {
+        None
+    } else {
+        Some(unsafe { std::slice::from_raw_parts_mut(diag, crate::join_sharded::DIAG_LEN) })
+    };
+    crate::join_sharded::build_sharded(right, keys, pos, occ, cap, nthreads, diag_slice)
 }
 
 /// FFI (M2): MT positional gather of one int32 payload column.
