@@ -174,6 +174,16 @@ def _lib():
                       _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
                       _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
         p.restype = _ct.c_int32
+        # Experimental sharded build (owner decision 2026-12-09): declare the
+        # signature when the loaded binary exports it. Without argtypes ctypes
+        # truncates 64-bit buffer addresses to C int - silently in
+        # [2^31, 2^32) (wild pointer writes), with ArgumentError above.
+        _sh = getattr(lib, "nf_join_build_sharded", None)
+        if _sh is not None:
+            _sh.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                            _ct.c_void_p, _ct.c_void_p, _ct.c_size_t,
+                            _ct.c_size_t, _ct.c_void_p]
+            _sh.restype = _ct.c_int32
         _ = lib.nf_join_build  # force Windows lookup now, not mid-query
         _dll, _loaded_path = lib, _DLL_PATH
         _why = "loaded:" + _DLL_PATH
@@ -293,14 +303,71 @@ class NativeJoinBuild:
         self.pu = _np.ascontiguousarray(rv)
         self.cap = cap
         self.k = s
-        rc = lib.nf_join_build(
-            rk.ctypes.data, s, self.t_keys.ctypes.data,
-            self.t_pos.ctypes.data, self.t_occ.ctypes.data, cap)
+        self.build_lane = "serial"
+        self.build_fallback_reason = None
+        t = _sharded_plan(s, cap, lib)
+        if t:
+            try:
+                rc = lib.nf_join_build_sharded(
+                    rk.ctypes.data, s, self.t_keys.ctypes.data,
+                    self.t_pos.ctypes.data, self.t_occ.ctypes.data, cap, t, None)
+            except Exception as e:  # noqa: BLE001 - any failure -> full serial retry
+                self.build_fallback_reason = f"{type(e).__name__}: {e}"
+                rc = -1
+            if rc == 0:
+                self.build_lane = f"sharded_t{t}"
+            else:
+                self.build_fallback_reason = self.build_fallback_reason or f"rc={rc}"
+                # No partial result is kept: the serial build below
+                # rewrites the table from scratch (it zeroes occ itself).
+                self.t_keys[:] = 0
+                self.t_pos[:] = 0
+                self.t_occ[:] = 0
+        if self.build_lane == "serial":
+            rc = lib.nf_join_build(
+                rk.ctypes.data, s, self.t_keys.ctypes.data,
+                self.t_pos.ctypes.data, self.t_occ.ctypes.data, cap)
         if rc == -2:
             raise ValueError("NativeJoin build keys not unique: "
                              "dupes collapse")
         if rc != 0:
             raise RuntimeError(f"nf_join_build rc={rc}")
+
+
+#: Sharded build selection (owner decision 2026-12-09, stage 1): engage
+#: only for large tables and >= 2 threads, and only when the loaded binary
+#: exports the experimental symbol and T divides cap. Any failure falls
+#: back to the serial build with no partial state.
+SHARDED_MIN_KEYS = 1_000_000
+SHARDED_MAX_THREADS = 16
+
+
+def _thread_budget():
+    import os
+    try:
+        return max(1, min(SHARDED_MAX_THREADS, int(os.environ.get("NUMFAST_THREADS", "1"))))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _sharded_plan(s, cap, lib):
+    """Thread count for the sharded build, or 0 for the serial path.
+
+    The experimental lane is OPT-IN: NUMFAST_SHARDED_BUILD=1 is required.
+    NUMFAST_THREADS alone never activates it (it is pinned by other
+    subsystems and must not silently switch the join layout).
+    """
+    import os
+    if os.environ.get("NUMFAST_SHARDED_BUILD") != "1":
+        return 0
+    if s < SHARDED_MIN_KEYS:
+        return 0
+    if not hasattr(lib, "nf_join_build_sharded"):
+        return 0
+    t = _thread_budget()
+    if t < 2 or cap % t != 0:
+        return 0
+    return t
 
 
 def build_timed(right_keys, right_v2):
