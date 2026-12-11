@@ -137,13 +137,22 @@ def _valid_values(series, dtype=np.int32):
 
     `to_numpy_view()` REFUSES rather than falling back -- text, a
     non-zero-offset window, float-with-NULL, rank/contiguity. Those Series
-    still take `to_numpy()`, so the set of Series `nf.join` accepts is
-    unchanged.
+    still take `to_numpy()` (or, for nullable int/bool, the raw masked
+    buffer), so the set of Series `nf.join` accepts is unchanged.
     """
     try:
         src = series.to_numpy_view()
     except TypeError:
-        src = series.to_numpy()
+        # The view refuses text, offset windows, float-with-NULL etc.
+        # For nullable int/bool to_numpy() is an object array with None,
+        # which cannot be cast to a numeric dtype - use the raw masked
+        # buffer instead (invalid rows hold the fill and are filtered by
+        # validity below). Same fallback as rng_api.lookup.
+        try:
+            src = series.to_numpy()
+            np.asarray(src, dtype=dtype)
+        except (TypeError, ValueError):
+            src = np.asarray(series.to_masked().data)
     vals = np.ascontiguousarray(np.asarray(src, dtype=dtype))
     valid = series.validity
     if valid is not None:

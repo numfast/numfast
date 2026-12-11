@@ -133,21 +133,24 @@ key on the stated ground that NULL rows would come **first**. They come
 **last**. That refusal was a false premise and was deleted on 2026-10-04;
 parity is now pinned by `tests/fast/test_consumer_sort_null_parity.py`.
 
-## 6. `to_numpy()` and `to_pandas()` disagree on NULL for integer columns — **PROVEN**
+## 6. `to_numpy()` and `to_pandas()` disagree on NULL for integer columns — **FIXED 2026-12-10 (owner contract)**
 
 **MEASURED** 2026-10-04, column `[1, None, 3]` as pandas `Int64`:
 
 ```
-to_numpy()   -> [1, 0, 3]        <- the NULL reads as 0
+to_numpy()   -> [1, None, 3]     <- object array (fixed 2026-12-10)
 to_pandas()  -> [1, <NA>, 3]      <- correct
 ```
 
-`Series.to_numpy()` restores float invalid rows as `NaN` but has nowhere to put
-an integer NULL, so the underlying buffer value shows through. `to_pandas()`
-reads the validity sidecar and is correct.
+`Series.to_numpy()` restores float invalid rows as `NaN`; nullable int/bool
+columns return an object array with `None`. `to_pandas()` reads the validity
+sidecar and remains the oracle.
 
-**Consequence for you.** If a column can hold NULL, compare with
-`to_pandas()` or read `Series.validity` — never with `to_numpy()`.
+**Fixed behaviour (owner contract 2026-12-10).** Nullable int/bool
+columns now return an OBJECT array with Python ints/bools and `None`
+(never a silent 0, never a lossy float64 cast - int64 above 2^53 would
+lose precision). Fully valid columns keep their dtype; float columns keep
+the NaN restoration. `to_pandas()` remains the oracle and is unchanged.
 
 ## 7. Arithmetic on a text column computed on dictionary codes — **FIXED 2026-10-04; found STILL LIVE on the Series boundary 2026-10-18 and fixed there too**
 

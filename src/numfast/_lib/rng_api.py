@@ -239,7 +239,22 @@ def lookup(kernel, build, probe, name=None):
                 "Fix: encode categoricals to int32 codes first "
                 "(float/bool/text have no key semantics)."
             )
-    bvals = np.ascontiguousarray(build.to_numpy(), dtype=np.int32)
+    # Nullable int (owner contract 2026-12-10: to_numpy() is object with
+    # None) - read the RAW int view instead of round-tripping every row
+    # through Python objects. Invalid keys never match: they hold the
+    # driver fill value here and are dropped by the validity filter below.
+    if build.dtype in ("int32", "int64") and build.validity is not None:
+        try:
+            bvals = np.ascontiguousarray(build.to_numpy_view(), dtype=np.int32)
+        except (TypeError, ValueError):
+            # offset / non-contiguous owner buffer: the view refuses by
+            # contract. to_masked().data is the raw int buffer (invalid
+            # rows hold the fill value and are dropped by validity), so
+            # no Python-object round trip is needed here either.
+            bvals = np.ascontiguousarray(
+                np.asarray(build.to_masked().data), dtype=np.int32)
+    else:
+        bvals = np.ascontiguousarray(build.to_numpy(), dtype=np.int32)
     bvalid = build.validity
     if bvalid is not None and not bool(bvalid.all()):
         bvals = np.ascontiguousarray(bvals[bvalid])

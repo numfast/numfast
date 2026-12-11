@@ -238,17 +238,32 @@ class Series:
 
     # -- exit -----------------------------------------------------------
     def to_numpy(self):
-        """Logical values; float invalid rows restored as NaN (copy).
+        """Logical values (copy).
 
-        Text decodes via Dictionary (display-only boundary restore).
+        Float invalid rows are restored as NaN. Nullable int/bool
+        columns become an object array with Python ints/bools and None
+        (never a silent 0, never a lossy float64 cast); fully valid
+        columns keep their dtype. Text decodes via Dictionary
+        (display-only boundary restore).
         """
         if self._logical == "text":
             out = self._kernel.alias["dictionary_decode"](
                 self._values, self._sidecar["values"], self._validity)
             return np.asarray(out, dtype=object)
         out = self._values.copy()
-        if self._validity is not None and out.dtype.kind == "f":
-            out[~self._validity] = np.nan
+        if self._validity is not None:
+            invalid = ~np.asarray(self._validity, dtype=bool)
+            if out.dtype.kind == "f":
+                out[invalid] = np.nan
+            elif invalid.any() and out.dtype.kind in "iub":
+                # No NaN exists for integers/bools, and casting int64 to
+                # float64 silently loses precision above 2^53 - so a
+                # nullable int/bool column becomes an object array with
+                # Python ints/bools and None (owner contract 2026-12-10).
+                obj = np.empty(out.shape[0], dtype=object)
+                obj[:] = out.tolist()
+                obj[invalid] = None
+                return obj
         return out
 
     def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
@@ -403,8 +418,10 @@ class Series:
           * `_values` is 1-D, C-contiguous, offset 0 inside its owner
           * no NULL restoration is due -- that is: validity is None, or
             validity is all-true, or the dtype is not float. Only float
-            to_numpy() writes NaN into invalid rows, so only float is
-            refused when some row is invalid.
+            to_numpy() writes NaN into invalid rows; nullable int/bool
+            to_numpy() returns an object array with None instead (owner
+            contract 2026-12-10), so the view is still allowed there and
+            deliberately differs from to_numpy().
 
         WRITE PROHIBITION SCOPE. `writeable` is False on the RETURNED
         ndarray only. It is not an immutability guarantee: when the Series
@@ -417,8 +434,10 @@ class Series:
         Validity is NOT represented in the view. An invalid row is
         indistinguishable from a valid one there: it reads as whatever the
         buffer holds (0 after a NaN-float ingest; after an explicit
-        validity= ingest the original bytes are kept). That is exactly what
-        to_numpy() reads for non-float dtypes -- the two agree bit for bit.
+        validity= ingest the original bytes are kept). For float columns
+        that is exactly what to_numpy() reads; for nullable int/bool
+        to_numpy() now returns an object array with None instead (owner
+        contract 2026-12-10), so the two deliberately differ there.
         Read `.validity` for the sidecar.
 
         Fix: use to_numpy() when any precondition fails; it always copies

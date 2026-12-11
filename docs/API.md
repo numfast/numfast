@@ -114,18 +114,18 @@ validity sidecar. Methods: `backend`, `compare`, `cumsum`, `dtype`, `filter`,
 `nf.Table(kernel, {name: series})`, or the result of `compile()`. Methods:
 `column(name)`, `names`, `ncols`, `to_arrow`, `to_numpy`, `to_pandas`, `query()`.
 
-**`to_numpy()` and `to_pandas()` disagree on NULL for integer columns.**
+**`to_numpy()` on NULL: object array for nullable int/bool (fixed 2026-12-10).**
 
 ```
 column [1, None, 3] as pandas Int64:
 
-  to_numpy()   -> [1, 0, 3]        <- the NULL reads as 0
+  to_numpy()   -> [1, None, 3]     <- object array for nullable int/bool
   to_pandas()  -> [1, <NA>, 3]      <- correct
 ```
 
-`Series.to_numpy()` restores float invalid rows as `NaN` but has nowhere to put
-an integer NULL, so the underlying buffer value shows through. **If a column can
-hold NULL, compare with `to_pandas()` or read `Series.validity`.**
+`Series.to_numpy()` restores float invalid rows as `NaN`; nullable int/bool
+columns return an object array with `None` (owner contract 2026-12-10).
+`to_pandas()` remains the oracle for NULL placement.
 
 ### Disclosure functions
 

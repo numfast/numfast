@@ -32,9 +32,10 @@ Contract (six properties, each one test below):
    view" shortcut cannot land silently.
 6. MATRIX. NULL / strings / chunks / dtype-converting types are either
    handled correctly or explicitly refused, never silently mis-typed:
-   int32 and bool are viewable with any validity and agree bit for bit
-   with to_numpy(); float is viewable only when no NULL restoration is
-   due; the view's dtype follows the STORED width, not the input width;
+   int32 and bool are viewable with any validity; the view keeps the raw
+   fill values while to_numpy() returns an object array with None for
+   nullable int/bool (owner contract 2026-12-10); float is viewable only
+   when no NULL restoration is due; the view's dtype follows the STORED width, not the input width;
    a Table's columns are independently viewable.
 
 Every assertion here is falsifiable: each scenario was proven able to
@@ -227,7 +228,13 @@ def test_null_strings_chunks_and_dtype_conversions(nf):
                       validity=np.array([True, False, True]))
     iv = i.to_numpy_view()
     assert iv.dtype == np.int32
-    assert np.array_equal(iv, i.to_numpy())
+    # to_numpy() returns object with None for nullable int (owner
+    # contract 2026-12-10); the view keeps the raw fill values and the
+    # sidecar is what marks them invalid.
+    tn = i.to_numpy()
+    assert tn.dtype == object
+    assert tn.tolist() == [7, None, 9]
+    assert np.array_equal(iv, np.asarray([7, 8, 9], dtype=np.int32))
     assert iv.tolist() == [7, 8, 9]
     assert i.validity.tolist() == [True, False, True]
 
@@ -236,7 +243,12 @@ def test_null_strings_chunks_and_dtype_conversions(nf):
                       validity=np.array([True, True, False]))
     bv = b.to_numpy_view()
     assert bv.dtype == np.bool_
-    assert np.array_equal(bv, b.to_numpy())
+    # same owner contract: nullable bool -> object with None
+    bn = b.to_numpy()
+    assert bn.dtype == object
+    for i, v in enumerate(bn.tolist()):
+        if v is not None:
+            assert bv[i] == v
 
     # float with an all-true validity: no restoration is due, so viewable.
     f = nf.from_numpy(np.array([1.5, 2.5], dtype=np.float64), name="f",

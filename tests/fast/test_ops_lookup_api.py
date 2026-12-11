@@ -166,7 +166,13 @@ def test_lookup_chain_gather_left(nf):
     full = np.where(hit, sorted_payload[np.where(hit, pos, 0)], np.int32(0))
     out = nf.from_numpy(full, name="v2", validity=hit)
     (lk, l1, l2, valid), _ = _J.join_left(xk, xv, build, threads=2)
-    assert np.array_equal(nf.to_numpy(out), np.where(valid, l2, 0))
+    got = nf.to_numpy(out)
+    exp = np.where(valid, l2, 0)
+    # nullable int to_numpy() is an object array with None (owner
+    # contract 2026-12-10): invalid rows must read None, never 0.
+    assert got.dtype == object
+    assert [v for v in got.tolist()] == [None if not v_ else int(e)
+                                         for v_, e in zip(valid, exp)]
     assert np.array_equal(out.validity, valid)
     assert np.array_equal(xk, lk) and np.array_equal(xv, l1)
     print(f"\nlookup gather-left stages ms: total={(time.perf_counter()-t0)*1000:.2f}")

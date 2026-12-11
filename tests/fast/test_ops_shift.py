@@ -221,11 +221,14 @@ def test_series_and_nf_shift_api(kernel):
     s = nf.from_numpy(np.array([1, 2, 3, 4], dtype=np.int32))
     g = s.shift(1)
     assert g.dtype == "int32"
-    # to_numpy keeps int fill 0 at invalid head (ints have no NaN restore)
-    assert list(np.asarray(g.to_numpy()).tolist()) == [0, 1, 2, 3]
+    # nullable int to_numpy() is an object array with None (owner
+    # contract 2026-12-10) - the invalid head reads None, never 0.
+    tn = g.to_numpy()
+    assert tn.dtype == object
+    assert list(tn.tolist()) == [None, 1, 2, 3]
     assert [bool(v) for v in g.validity] == [False, True, True, True]
     g2 = nf.shift(s, 2)
-    assert list(np.asarray(g2.to_numpy()).tolist()) == [0, 0, 1, 2]
+    assert list(g2.to_numpy().tolist()) == [None, None, 1, 2]
     assert [bool(v) for v in g2.validity] == [False, False, True, True]
     with pytest.raises(ValueError, match="periods>=0|negative"):
         s.shift(-1)

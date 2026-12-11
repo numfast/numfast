@@ -236,6 +236,14 @@ def _to_series_pd(s):
     if s.dtype == "text":
         return _text_to_pd(s, name)
     vals, valid = s.to_numpy(), s.validity
+    if vals.dtype == object and valid is not None:
+        # to_numpy() returns object with None for nullable int/bool
+        # (owner contract 2026-12-10); pandas builds the nullable
+        # extension array from it directly, exactly preserving values.
+        pd_dtype = {"int64": "Int64", "int32": "Int32",
+                    "bool": "boolean"}.get(s.dtype)
+        if pd_dtype is not None:
+            return pd.Series(pd.array(vals, dtype=pd_dtype), name=name)
     if valid is None:
         return pd.Series(vals, name=name)
     inv = ~valid

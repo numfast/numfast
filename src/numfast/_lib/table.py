@@ -54,9 +54,29 @@ class Table:
             ) from None
 
     def to_numpy(self):
-        """Stack columns (C-contiguous 2D); mixed dtypes -> upcast via numpy."""
+        """Stack columns (C-contiguous 2D); mixed dtypes -> upcast via numpy.
+
+        When any column is nullable int/bool, its to_numpy() is an object
+        array with None; a mixed stack is then returned as an OBJECT 2D
+        matrix (None preserved, never silently turned into 0).
+        """
         mats = [c.to_numpy() for c in self._columns.values()]
         kinds = {m.dtype.kind for m in mats}
+        has_text_object = any(
+            c.dtype == "text" and m.dtype.kind == "O"
+            for c, m in zip(self._columns.values(), mats))
+        if has_text_object and any(c.dtype != "text"
+                                    for c in self._columns.values()):
+            # A text column mixed with anything non-text keeps the
+            # documented ValueError, whatever the validity content.
+            raise ValueError(
+                f"Table.to_numpy needs uniform dtype kind, got {sorted(kinds)}. "
+                "Fix: convert columns first or read per-column to_numpy().")
+        if "O" in kinds and len(kinds) > 1:
+            out = np.empty((len(self), len(mats)), dtype=object)
+            for j, m in enumerate(mats):
+                out[:, j] = m
+            return out
         if len(kinds) > 1:
             raise ValueError(
                 f"Table.to_numpy needs uniform dtype kind, got {sorted(kinds)}. "
