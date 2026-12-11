@@ -11,15 +11,15 @@ Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
 
 | Layer | What it is | Stability |
 |---|---|---|
-| **Consumer facade** | the 45-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
+| **Consumer facade** | the 46-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
 | **Package boundary** | `Series`, `Table`, `from_pandas`, `to_arrow`, `native_info()`, `gpu_capabilities()`, `get_kernel()` | Stable within 0.2.x |
 | **Kernel-level names** | `nf.cumsum`, `nf.shift`, `nf.unique`, `nf.lookup`, `nf.map_round`, `nf.rolling_mean`, `nf.returns`, `nf.fused`, `nf.rng_*` | **Unstable.** Lower-level, not in the v0 registry, may change shape. |
 
 ---
 
-## Layer 1 — the consumer facade (45 names)
+## Layer 1 — the consumer facade (46 names)
 
-The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_45_names_and_has_no_window_or_or`.
+The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_46_names_and_has_no_window`.
 
 ### Boundary adapters (6)
 
@@ -33,7 +33,7 @@ nf.to_arrow(x)           -> pa.Table
 ```
 
 `nf.from_pandas(frame)` also exists and is what the quickstart uses. It is a
-pandas entry point, not one of the 45 registry entries.
+pandas entry point, not one of the 46 registry entries.
 
 ### App (5)
 
@@ -64,25 +64,26 @@ out = ch.compile()   # -> Table
 
 `jobs()` is the semantic IR made visible: one node per column, no second IR
 anywhere. `Chain.material(col)` also exists on the class and takes a column; it
-is an internal helper and is not one of the 45 names.
+is an internal helper and is not one of the 46 names.
 
-### Expression (24)
+### Expression (25)
 
 | Group | Names |
 |---|---|
 | Arithmetic | `add` `sub` `mul` `truediv` `mod` `pow` — also spelled `+ - * / % **` |
 | Comparison | `eq` `ne` `lt` `le` `gt` `ge` — also spelled `== != < <= > >=` |
-| Logic / test | `and_` (`&`), `not_` (`~`), `isin(list)`, `is_null()` |
+| Logic / test | `and_` (`&`), `or_` (`|`), `not_` (`~`), `isin(list)`, `is_null()` |
 | Row-wise select | `where(cond, other)` — CASE; NULL cond takes `other`, result validity follows the chosen branch. The true branch is the expression itself; a literal true branch needs a column (no public `const` in v1) |
 | Positional | `cumsum()`, `shift(n)` |
 | Text | `str_len()`, `str_contains(s)`, `str_startswith(s)`, `str_endswith(s)`, `str_eq(s)` |
 
 Notes that matter:
 
-* **`or_` is not in the registry and raises.** `(a > 1) | (b > 10)` raises
-  `ValueError: or_ is not in v0: …`. The reason is in the message: the mask's
-  validity is AND-ed, so the filter would drop rows Kleene logic keeps. Use
-  `and_`, or write the two filters you actually mean.
+* **`or_` is Kleene three-valued.** `(a > 1) | (b > 10)` keeps a row when
+  either side is definitely TRUE, even if the other side is NULL; a row is
+  UNKNOWN only when neither side decides it. AND follows the same rule
+  (`FALSE AND UNKNOWN` is FALSE), and NOT preserves UNKNOWN. This is the SQL
+  three-valued logic, and `filter` keeps only TRUE rows.
 * **`is_null()` is a NULL test, not a negation.** It answers hard True/False on
   every row. `not_` is the correct three-valued negation of a predicate. They
   share no code path and both are in the registry; `is_null()` is what makes
@@ -95,9 +96,9 @@ Notes that matter:
 
 ### Absent, on purpose
 
-`window` (rolling), `or_`, `replace`, `fill_null`. Each is documented
+`window` (rolling), `replace`, `fill_null`. Each is documented
 with its reason in [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) and summarised
-in the README. `or_` is the only one that exists as a method: it raises.
+in the README.
 
 ---
 
@@ -223,7 +224,7 @@ unstable Layer 3.
 
 ## Layer 3 — kernel-level names (unstable)
 
-These are in `numfast.__all__`, are not part of the 45-name registry, and may
+These are in `numfast.__all__`, are not part of the 46-name registry, and may
 change shape between releases. They work on a single `Series`.
 
 ```python

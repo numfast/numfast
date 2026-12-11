@@ -1988,6 +1988,27 @@ def _gb_keep(names, bufs):
     return m
 
 
+def _gb_kleene_valid(names, bufs, op):
+    """Kleene 3VL validity for ir_mask AND/OR (CPU mirror); None if dense.
+
+    F AND U is a known FALSE and T OR U is a known TRUE, so the plain AND of
+    sidecars must not be used for boolean connectives. Data bits are read
+    only under their own validity.
+    """
+    va = bufs.get(names[0] + "#validity")
+    vb = bufs.get(names[1] + "#validity")
+    if va is None and vb is None:
+        return None
+    a = _np.asarray(bufs[names[0]], dtype=bool).ravel()
+    b = _np.asarray(bufs[names[1]], dtype=bool).ravel()
+    n = a.size
+    va = _np.ones(n, dtype=bool) if va is None else _np.asarray(va, dtype=bool).ravel()
+    vb = _np.ones(n, dtype=bool) if vb is None else _np.asarray(vb, dtype=bool).ravel()
+    if op == "and":
+        return (va & ~a) | (vb & ~b) | (va & vb)
+    return (va & a) | (vb & b) | (va & vb)
+
+
 # ---- Scaled float64 -> int32 fixed-point (SPEC-DELTA-7) ----
 # WGSL/WebGPU portable path has no f64: float64 logical values with an
 # explicit Schema scale/offset contract run as exact integer WGSL on int32
@@ -3103,7 +3124,11 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
             a = bufs[p["inputs"][0]]
             b = bufs[p["inputs"][1]] if len(p["inputs"]) > 1 else None
             bufs[p["out"]] = mask_op(a, b, params["op"])
-            keep = _gb_keep(p["inputs"], bufs)  # DELTA-3: validity=AND
+            if params["op"] == "not":
+                # NOT preserves the input's validity (U stays U).
+                keep = _gb_keep(p["inputs"], bufs)
+            else:
+                keep = _gb_kleene_valid(p["inputs"], bufs, params["op"])
             if keep is not None:
                 bufs[p["out"] + "#validity"] = keep
         elif op == "filter":

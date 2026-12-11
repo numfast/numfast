@@ -6,23 +6,21 @@ PRIVATE file (07:36: PRIVATE = all of _lib). It is the *specification of
 publicness*: a name is public iff it is listed here. Nothing else in the
 Extension decides what is public.
 
-45 names, derived from the normative `Semantic/TableExpr` vocabulary of
+46 names, derived from the normative `Semantic/TableExpr` vocabulary of
 specs/core/07:60 (query/filter/derive/group/reduce, jobs/compile) plus the
 boundary adapters and the expression vocabulary.
 
 `window` is DELIBERATELY ABSENT (owner decision, DESIGN §3.3): the lowering
 `ir_rolling_sum` silently loses exactness on int64 above 2**53
-(Drivers/CPU/_lib/cpu.py:3270 casts to float64 BEFORE folding), so an
-operation that lies quietly is not shipped. The fix is FROZEN
-(CPU_Driver), therefore the operation is deferred, not "documented as is".
+(Drivers/CPU/_lib/cpu.py casts to float64 BEFORE folding), so an
+operation that lies quietly is not shipped. The exactness fix and the public
+`Expr.rolling` API are a separate Stage-2 contract (WINDOW_CONTRACT.md),
+not started.
 
-`or_` is DELIBERATELY ABSENT, on the same grounds: `ir_mask(..., 'or')`
-produces a correct 3VL data vector but AND-s the two operands' validity
-sides, so `ir_filter` drops every row either side was NULL on -- an empty
-frame where Kleene keeps rows. The fix is FROZEN (IR + CPU_Driver). The
-name stays on `Expr` as a loud refusal (`Expr.or_` raises) so the mistake is
-a `ValueError`, never a silently empty result. `and_` and `not_` are correct
-and stay in v0.
+`or_` IS in v0: `ir_mask` computes Kleene 3VL validity for AND/OR (NOT
+preserves it), so `filter(a | b)` keeps every row Kleene keeps. The old
+plain-AND sidecar rule was fixed in IR + CPU_Driver + GPU_Driver
+(OR_CONTRACT.md).
 
 `is_null` is a NULL TEST, not a negation: it reuses the
 `material()` the two NULL-key guards already call and answers hard True/False
@@ -54,24 +52,23 @@ CHAIN = frozenset({
     "compile", "jobs", "explain", "nrows",
 })
 
-# expression vocabulary (24)
+# expression vocabulary (25)
 EXPR = frozenset({
     "add", "sub", "mul", "truediv", "mod", "pow",
-    "eq", "ne", "lt", "le", "gt", "ge", "and_", "not_",
+    "eq", "ne", "lt", "le", "gt", "ge", "and_", "or_", "not_",
     "isin", "is_null", "where", "cumsum", "shift",
     "str_len", "str_contains", "str_startswith", "str_endswith", "str_eq",
 })
 
 V0 = frozenset(BOUNDARY | APP_TABLE | CHAIN | EXPR)
 
-# recounted, not estimated: 6 + 5 + 10 + 24 = 45
+# recounted, not estimated: 6 + 5 + 10 + 25 = 46
 assert len(BOUNDARY) == 6, sorted(BOUNDARY)
 assert len(APP_TABLE) == 5, sorted(APP_TABLE)
 assert len(CHAIN) == 10, sorted(CHAIN)
-assert len(EXPR) == 24, sorted(EXPR)
-assert len(V0) == 45, sorted(V0)
+assert len(EXPR) == 25, sorted(EXPR)
+assert len(V0) == 46, sorted(V0)
 assert "window" not in V0
-assert "or_" not in V0
 # `is_null` is a null test; `not_` is the 3VL negation of a predicate. Two
 # names, two questions -- this step must not let one answer for the other.
 assert {"is_null", "not_"} <= V0
@@ -80,7 +77,7 @@ SURFACE_VERSION = "0.1.0"
 
 
 def v0_names():
-    """Sorted tuple of the canonical v0 public names (45)."""
+    """Sorted tuple of the canonical v0 public names (46)."""
     return tuple(sorted(V0))
 
 

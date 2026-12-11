@@ -1438,6 +1438,30 @@ def _valid_mask(bufs, *names):
     return m
 
 
+def _kleene_mask_valid(bufs, a_name, b_name, op):
+    """Kleene 3VL validity for ir_mask AND/OR; None if both sides dense.
+
+    The DELTA-3 AND of sidecars is correct for value ops (a NULL operand
+    makes the value unknown) but wrong for boolean connectives:
+    F AND U is a known FALSE and T OR U is a known TRUE. AND-ing marked
+    both UNKNOWN, so ir_filter dropped rows it must keep. The data bits
+    are read only under their own validity, so an UNKNOWN row's arbitrary
+    data never leaks into the answer.
+    """
+    va = bufs.get(a_name + "#validity")
+    vb = bufs.get(b_name + "#validity")
+    if va is None and vb is None:
+        return None
+    a = _to_bool_array(bufs[a_name])
+    b = _to_bool_array(bufs[b_name])
+    n = a.size
+    va = np.ones(n, dtype=bool) if va is None else np.asarray(va, dtype=bool)
+    vb = np.ones(n, dtype=bool) if vb is None else np.asarray(vb, dtype=bool)
+    if op == "and":
+        return (va & ~a) | (vb & ~b) | (va & vb)
+    return (va & a) | (vb & b) | (va & vb)
+
+
 def _measure_masks(bufs, cols, keep):
     """Per-measure-column validity, over the KEY-compacted row set.
 
@@ -3311,7 +3335,12 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     fix="pass BoolMask inputs (compare outputs) of equal length",
                 ) from None
             bufs[p["out"]] = r
-            m = _valid_mask(bufs, *p["inputs"])
+            if mop == "not":
+                # NOT preserves the input's validity (U stays U).
+                m = _valid_mask(bufs, *p["inputs"])
+            else:
+                m = _kleene_mask_valid(bufs, p["inputs"][0],
+                                       p["inputs"][1], mop)
             if m is not None:
                 bufs[p["out"] + "#validity"] = m
         elif op == "where":

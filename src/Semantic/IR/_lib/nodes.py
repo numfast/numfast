@@ -114,8 +114,17 @@ def ir_mask(out, a, b=None, op="and"):
     """Boolean combine for AND/OR/NOT (chunkable=true): BoolMask -> BoolMask.
 
     op='not': inputs [a]. op='and'/'or': inputs [a, b]. No SQL code in
-    Runtime: SQL AND/OR/NOT lower to this node only. Output validity = AND
-    of input validities (DELTA-3 sidecar rule, same as map/compare).
+    Runtime: SQL AND/OR/NOT lower to this node only.
+
+    Output validity is Kleene 3VL, NOT a plain AND of input validities:
+        V_and = (Va & ~a) | (Vb & ~b) | (Va & Vb)
+        V_or  = (Va &  a) | (Vb &  b) | (Va & Vb)
+        V_not = Va
+    where a/b are the DATA bits, read only under their own validity. The
+    plain AND was wrong for both connectives: F AND U is a known FALSE and
+    T OR U is a known TRUE, yet both were marked UNKNOWN, and `ir_filter`
+    then drops rows it must keep (`or` directly, `and` through `~`). A mask
+    row is a TRUE predicate iff data AND validity.
     """
     if op not in _MASK_OPS:
         raise _err(f"unknown mask op '{op}': use one of {list(_MASK_OPS)}.", "pass op from and/or/not")

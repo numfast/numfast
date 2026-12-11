@@ -26,8 +26,8 @@ Read this page to decide whether it is useful to you in thirty seconds:
   loses on high-cardinality grouping by several times rather than a few percent.
   That is not a footnote, it is the main performance fact.
 * **What works today, and what does not** — the 33 operations, the guards, and
-  the one primitive (`CASE`) whose absence costs a real query shape.
-* **What is absent** — `window`, `or_` and `replace` are not in the API (`join` arrived as `nf.join`).
+  the refusals you can rely on.
+* **What is absent** — `window` and `replace` are not in the API (`join` arrived as `nf.join`).
   The reasons are named too.
 * **What the GPU does** — 15 of 33 operations, measured on one RTX 2060 over
   Vulkan. The other 18 run on the CPU. No GPU speedup is claimed anywhere.
@@ -154,8 +154,7 @@ are CPU-only and say so rather than falling back silently.**
 | | Count | Detail |
 |---|---|---|
 | Implemented | **33** | Every one raises rather than guessing: a fused indicator plan carrying a parameter key no operation consumes, an array exponent, a CPU-only op requested on the GPU — each refuses and names the cause. |
-| Absent | 3 names | `window`, `or_`, `replace` — reasons above. |
-| One shape we cannot express | — | a **conditional / `CASE` primitive**. There is no way to say "value if predicate else value", so a conditional aggregate or a pivot has to be expressed as several queries. This is a real gap, not a preference. |
+| Absent | 2 names | `window`, `replace` — reasons above. |
 
 The one design decision that shows up as a limitation: logical values are
 `int32`. A BIGINT key or literal above 2³¹ **raises**, naming the column, rather
@@ -166,7 +165,7 @@ wrong answer on any table would cost more.
 
 ## Capabilities
 
-**The consumer surface is 45 names, and that is all of it.** It is a new layer —
+**The consumer surface is 46 names, and that is all of it.** It is a new layer —
 first released in 0.2.1 — and it is small on purpose.
 
 | Group | Count | Names |
@@ -174,14 +173,14 @@ first released in 0.2.1 — and it is small on purpose.
 | Boundary adapters | 6 | `app`, `from_numpy`, `from_arrow`, `to_numpy`, `to_pandas`, `to_arrow` |
 | App and column reference | 5 | `c`, `capabilities`, `open_stream`, `query`, `schema` |
 | Chain | 10 | `compile`, `derive`, `explain`, `filter`, `group`, `jobs`, `limit`, `nrows`, `reduce`, `sort` |
-| Expression | 24 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `pow` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` `where` |
+| Expression | 25 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `or_` `pow` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` `where` |
 
 The count is asserted in the test suite, not maintained by hand.
 
 `nf.from_pandas`, `nf.Series`, `nf.Table`, `nf.native_info()`,
 `nf.gpu_capabilities()`, `nf.get_kernel()` and `nf.__version__` are also part of
 `import numfast`, and every example in this repository uses them. They are simply
-not entries in the 45-name v0 registry, which governs the *consumer* surface: the
+not entries in the 46-name v0 registry, which governs the *consumer* surface: the
 pandas entry point, the two public types, and the three disclosure functions.
 
 **Absent from the surface, deliberately:**
@@ -189,7 +188,6 @@ pandas entry point, the two public types, and the three disclosure functions.
 | Absent | Why |
 |---|---|
 | `window` (rolling) | the lowering loses exactness silently on int64 above 2⁵³. An operation that can only be wrong quietly is not shipped as if it were right. The fix is in frozen code. |
-| `or_` | `ir_mask(..., 'or')` AND-s the two operands' validity, so the filter drops rows Kleene logic keeps. `Expr.or_` exists and **raises**. Use `and_`, or run the two filters. |
 | `join` | present as `nf.join` (ONE key column of int32 or int64 via native_i64, payloads int32-only; kernel-level names stay unstable). |
 | `replace` | no method on `app` or a chain. Use `derive` with `isin` / `str_eq`. |
 | `fill_null` | filling is not chunkable over the current layout; it would be a row-count trap. |
@@ -224,7 +222,7 @@ normative for the semantic contract.
    ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ Semantic/IR        one node per column, one DAG per chain    │
-│ Semantic/TableExpr the consumer facade; 45 public names      │
+│ Semantic/TableExpr the consumer facade; 46 public names      │
 ├─────────────────────────────────────────────────────────────┤
 │ Runtime/Planner    capability query + measured cost model    │
 │                    → ONE execution graph per chain           │
@@ -345,7 +343,7 @@ reproduction; a tag without a reproduction is not a claim. The short version:
 
 | | Limitation |
 |---|---|
-| Absent | `window` (rolling), `or_`, `replace`, `fill_null` — reasons above |
+| Absent | `window` (rolling), `replace`, `fill_null` — reasons above |
 | Refused | `group` on a NULL key — a NULL group is *absent*, not wrong, and cannot be told apart from an answer |
 | Refused | arithmetic on a TEXT column — it computed on dictionary codes (ranks, not values); all six operators now refuse, and `str_len()` is the honest route |
 | Silent | `group` drops a key whose measure is entirely NULL. Documented, not fixed: fixing it means changing the grouping path. |
@@ -411,7 +409,7 @@ Security policy: [`SECURITY.md`](SECURITY.md).
 ```
 src/Core/            canonical dtypes, the public Series / Table types
 src/Semantic/IR/     the semantic IR: one node per column
-src/Semantic/TableExpr/  the consumer facade (45 public names)
+src/Semantic/TableExpr/  the consumer facade (46 public names)
 src/Runtime/         planner + runtime  (FROZEN)
 src/Drivers/CPU/     the NumPy-backed reference driver (FROZEN)
 src/Drivers/GPU/     the wgpu-py / WGSL driver
@@ -500,7 +498,7 @@ green, so it is not published.
 | Document | What it is |
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | **how to install, all five channels**, and what each one gives you |
-| [docs/API.md](docs/API.md) | the 45-name surface, the kernel-level names, and every guard |
+| [docs/API.md](docs/API.md) | the 46-name surface, the kernel-level names, and every guard |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the pieces fit: IR, Builder, CPU, native, GPU, WASM |
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | runnable programs with their real output |
 | [showcase/](showcase/README.md) | five executable notebooks — `Table`/`Series`, the GPU path and its crossover, the WASM package, the comparative matrix, and a full task cross-checked against pandas |

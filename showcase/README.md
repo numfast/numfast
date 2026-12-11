@@ -56,9 +56,9 @@ Guidance for an agent that wants to use NumFast as a library — as opposed to a
 agent working on NumFast's *source*, which is what the dev-environment's
 `AGENTS.md` covers. There is deliberately no `AGENTS.md` in this repository.
 
-**Read the API, do not guess it.** The public surface is **44 names** and it is
-asserted as 44 in
-`tests/fast/test_consumer_surface.py::test_v0_is_44_names_and_has_no_window_or_or`.
+**Read the API, do not guess it.** The public surface is **46 names** and it is
+asserted in
+`tests/fast/test_consumer_surface.py::test_v0_is_46_names_and_has_no_window`.
 The registry is `src/Semantic/TableExpr/_lib/names.py`; a name is public iff it is
 listed there. Before you write a line:
 
@@ -68,8 +68,8 @@ listed there. Before you write a line:
 3. `KNOWN_LIMITATIONS.md` is tagged **PROVEN / MEASURED / INFERENCE / HYPOTHESIS
    / UNKNOWN**. Check the tag before you rely on a limitation.
 
-**Four names are absent on purpose.** `window` (rolling), `or_`, `join` and
-`replace`. If your task needs one, it cannot be done in this version — say so,
+**Two names are absent on purpose.** `window` (rolling) and `replace`.
+If your task needs one, it cannot be done in this version — say so,
 do not approximate it with something that silently differs.
 
 **Do not use these, they are not public:** anything under `numfast._*`. That is
@@ -81,7 +81,7 @@ functions.
 from NumFast is the feature working. Do not catch it and substitute a NumPy
 computation — that reintroduces exactly the silent divergence the refusal exists
 to prevent. The refusals you can rely on are tabulated in `docs/API.md`; the most
-common are a NULL group key, arithmetic on a TEXT column, `or_`, an array
+common are a NULL group key, arithmetic on a TEXT column, an array
 exponent, and a CPU-only operation requested on the GPU.
 
 **dtypes decide answers.** Logical values are `int32`/`int64`; an out-of-range
@@ -182,7 +182,7 @@ integer-divided. `nf.rolling_mean(s, 2)` returns `[nan, 2.0, 2.5, 2.5, 3.0]`, wh
 the leading element is NaN rather than a partial-window value.
 
 **Blocks a release?** **No.** Both are kernel-level names, explicitly outside the
-44-name v0 registry and documented as unstable. The `RuntimeWarning: divide by
+46-name v0 registry and documented as unstable. The `RuntimeWarning: divide by
 zero` is emitted rather than swallowed.
 
 **Cost to fix.** Out of scope for this tree; noted so no agent reaches for these
@@ -215,7 +215,7 @@ confusing `BackendUnavailable` without it.
 
 | Claim | Pinned by |
 |---|---|
-| the surface is 44 names | `test_v0_is_44_names_and_has_no_window_or_or` |
+| the surface is 46 names | `test_v0_is_46_names_and_has_no_window` |
 | no GPU-residency verb exists | `test_the_surface_has_no_gpu_residency_verb` |
 | no residency claim in prose, notebooks or notebook outputs | `test_no_public_document_claims_gpu_residency`, `test_no_public_notebook_claims_gpu_residency` |
 | the notebook guard itself fires | `test_the_notebook_guard_catches_a_claim_on_every_channel` |

@@ -13,8 +13,8 @@ the class the semantic gate was commissioned to remove.
 2. `isin` on text lowered through `dict_contains_lut` -- `col LIKE '%needle%'`
    -- so `isin(['app'])` kept `'apple'`.
 3. `ir_mask(..., 'or')` AND-s the two operands' validity sides, so `filter(a|b)`
-   dropped every row either side was NULL on. The fix is FROZEN, so `or_` is
-   out of v0 and raises loudly (same grounds as `window`).
+   dropped every row either side was NULL on. FIXED (OR_CONTRACT.md): validity
+   is Kleene 3VL for AND/OR on CPU and GPU, and `or_` is in v0.
 """
 
 import importlib.util
@@ -783,36 +783,33 @@ def test_truediv_refusal_does_not_change_the_column_dtype():
     assert t.query().compile().column("a").to_numpy().tolist() == [1, 2, 3]
 
 
-# --- 8. or_ is out of v0; and_ / not_ are correct -----------------------
+# --- 8. or_ is in v0 (Kleene); and_ / not_ are correct ------------------
 
 @pytest.mark.fast
-def test_or_raises_loudly_naming_the_frozen_cause():
+def test_or_keeps_the_rows_kleene_keeps():
+    """a=[1,NULL,3], b=[10,20,NULL]: row 1 is U|T and row 2 is T|U, both TRUE."""
     import numfast as nf
     q = nf.app()
-    t = _kleene()
-    with pytest.raises(ValueError) as err:
-        (q.c("a") > 1) | (q.c("b") > 10)
-    msg = str(err.value)
-    assert "or_ is not in v0" in msg
-    assert "AND-s the validities" in msg
-    assert "FROZEN" in msg
-    # the named method call and the operator are the same refusal
-    with pytest.raises(ValueError, match="or_ is not in v0"):
-        (q.c("a") > 1).or_(q.c("b") > 10)
-    with pytest.raises(ValueError, match="or_ is not in v0"):
-        t.query().filter((q.c("a") > 1) | (q.c("b") > 10))
+    out = _kleene().query().filter((q.c("a") > 1) | (q.c("b") > 10))         .compile().to_pandas()
+    assert out["a"].isna().tolist() == [True, False]
+    assert out["a"].dropna().tolist() == [3]
+    assert out["b"].isna().tolist() == [False, True]
+    assert out["b"].dropna().tolist() == [20]
+    # the named method and the operator agree
+    out2 = _kleene().query().filter((q.c("a") > 1).or_(q.c("b") > 10))         .compile().to_pandas()
+    assert out2["a"].isna().tolist() == [True, False]
 
 
 @pytest.mark.fast
-def test_or_removed_from_v0_and_window_still_absent():
-    assert "or_" not in V0
+def test_or_in_v0_and_window_still_absent():
+    assert "or_" in V0
     assert "window" not in V0
-    assert len(V0) == 45, len(V0)
+    assert len(V0) == 46, len(V0)
     # `is_null` is a null test (a hard True/False on every row), NOT a
     # negation; `where` is a row-wise select and neither. See tests/fast/
     # test_consumer_is_null.py::test_is_null_is_not_the_negation_of_a_predicate
     assert "is_null" in V0
-    assert "or_" not in NAMES.v0_names()
+    assert "or_" in NAMES.v0_names()
 
 
 @pytest.mark.fast
@@ -888,6 +885,6 @@ def test_every_v0_name_is_reachable_by_a_real_attribute_lookup():
                   if not any(hasattr(carrier, name)
                              for carrier in carriers.values())]
     assert not unresolved, unresolved
-    assert len(V0) == 45, len(V0)
+    assert len(V0) == 46, len(V0)
     # the split the counts in names.py assert, re-derived from the objects
-    assert len(V0 - _NOT_CHAIN) == 31, len(V0 - _NOT_CHAIN)
+    assert len(V0 - _NOT_CHAIN) == 32, len(V0 - _NOT_CHAIN)

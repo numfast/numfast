@@ -94,15 +94,14 @@ def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):
 # --- V0 itself -------------------------------------------------------------
 
 @pytest.mark.fast
-def test_v0_is_45_names_and_has_no_window_or_or():
-    assert len(V0) == 45, len(V0)
+def test_v0_is_46_names_and_has_no_window():
+    assert len(V0) == 46, len(V0)
     assert "window" not in V0
-    # `or_` is out of v0 for the same reason as `window`: ir_mask(..., 'or')
-    # AND-s the operands' validities and ir_filter drops UNKNOWN rows. The fix
-    # is FROZEN, so Expr.or_ raises loudly instead of returning [].
-    assert "or_" not in V0
-    assert len(V0 - NOT_CHAIN) == 31
-    assert len(_NAMES.v0_names()) == 45
+    # `or_` IS in v0: ir_mask computes Kleene 3VL validity for AND/OR
+    # (NOT preserves it) on CPU and GPU (OR_CONTRACT.md).
+    assert "or_" in V0
+    assert len(V0 - NOT_CHAIN) == 32
+    assert len(_NAMES.v0_names()) == 46
 
 
 @pytest.mark.fast
@@ -116,12 +115,13 @@ def test_window_is_absent_from_the_chain_surface():
 
 
 @pytest.mark.fast
-def test_or_is_absent_from_the_v0_registry_and_refuses_loudly():
+def test_or_is_in_v0_and_builds_a_logic_expression():
     import numfast as nf
     app = nf.app()
-    assert not hasattr(app, "or_")
-    with pytest.raises(ValueError, match="or_ is not in v0"):
-        (app.c("x") > 1) | (app.c("y") > 10)
+    expr = (app.c("x") > 1) | (app.c("y") > 10)
+    assert expr.kind == "logic" and expr.arg[0] == "or"
+    # Kleene semantics are proven in test_mask_kleene.py; this pins the surface.
+    assert "or_" in V0
 
 
 @pytest.mark.fast

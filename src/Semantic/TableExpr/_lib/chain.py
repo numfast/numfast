@@ -56,10 +56,9 @@ contract note (5), all recorded in DESIGN §2.2a / §2.2b / §3.3:
 `window` is NOT here and must not be added: `ir_rolling_sum` loses exactness
 silently on int64 above 2**53 (DESIGN §3.3).
 
-`or_` is NOT here either and must not be added: `ir_mask(..., 'or')` AND-s the
-two operands' validity sides, so `ir_filter` silently drops every row either
-side was UNKNOWN on (DESIGN §2.2a point 8). `Expr.or_` refuses loudly -- the
-`logic` branch below only ever sees `and` / `not`.
+`or_` lowers through the same `logic` branch as `and_`/`not_`: `ir_mask`
+computes Kleene 3VL validity for AND/OR (NOT preserves it), so `filter(a | b)`
+keeps every row Kleene keeps. See OR_CONTRACT.md.
 """
 
 import numpy as np

@@ -21,7 +21,7 @@
 - You need multi-threaded analytics at maximum throughput: measured
   benchmarks show DuckDB/Polars faster on 16 threads for some queries
   (see README "where it loses" and KNOWN_LIMITATIONS.md).
-- You need `window`, `or_`, `replace` or a CASE primitive: not in the API.
+- You need `window` or `replace`: not in the API. (CASE is `Expr.where`; `or_` / `|` is Kleene 3VL.)
 
 ## Start (source checkout; the PyPI 0.2.1 package is an older facade
 ## with the same version string and lacks nf.join / composite group)
@@ -33,7 +33,7 @@
 - `python -m numfast.agent`            this page
 - `python -m numfast.agent --snippet`  copyable AGENTS.md block
 - numfast/_lib/agent/AGENT_GUIDE.md    paradigm, recipes, how to verify
-- numfast/_lib/agent/API.md           the 44-name consumer surface
+- numfast/_lib/agent/API.md           the 46-name consumer surface
 - numfast/_lib/agent/KNOWN_LIMITATIONS.md  read before relying on anything
 
 ## Docs in the repository only

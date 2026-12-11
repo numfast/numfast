@@ -179,27 +179,32 @@ a different planner path.
 
 ---
 
-## 5. `or_` refuses loudly
+## 5. `or_` is Kleene three-valued
 
 ```python
-app.c("units") > 1 | app.c("price") > 5
+frame = pd.DataFrame({"a": pd.array([1, None, 3], dtype="Int64"),
+                      "b": pd.array([10, 20, None], dtype="Int64")})
+out = (nf.from_pandas(frame).query()
+       .filter((app.c("a") > 1) | (app.c("b") > 10))
+       .compile().to_pandas())
 ```
 
 ```
-ValueError: or_ is not in v0: ir_mask(..., 'or') AND-s the validities of its two
-operands, so ir_filter drops every row either side was NULL on -- filter((a>1)|(b>10))
-returns an empty frame where Kleene keeps both rows. The 3VL data vector is right; the
-validity is AND-ed. The fix is FROZEN (IR + CPU_Driver), so the operation is deferred,
-not documented as is.
+      a     b
+0  <NA>    20
+1     3  <NA>
 ```
 
-Combine predicates with `and_` / `&`, or write the two filters you actually mean.
+Row 0 is `FALSE | FALSE` and is dropped. Row 1 is `UNKNOWN | TRUE` and row 2 is
+`TRUE | UNKNOWN`; both are kept because one side already decides the answer.
+`AND` follows the same rule (`FALSE AND UNKNOWN` is FALSE), and `NOT` preserves
+UNKNOWN. Combine predicates with `and_` / `&`, `or_` / `|` and `not_` / `~`.
 
 ---
 
 ## 6. Kernel-level operations on a `Series`
 
-These names are below the consumer facade and are **not** part of the 44-name v0
+These names are below the consumer facade and are **not** part of the 46-name v0
 registry:
 
 ```python

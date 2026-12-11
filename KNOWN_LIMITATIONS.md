@@ -42,19 +42,20 @@ in the CPU driver, which is FROZEN.
 public API. `cumsum` is available and is exact for the integer widths it
 accepts.
 
-## 2. `or_` is absent from the surface — **PROVEN**
+## 2. `or_` — **FIXED** (2026-12-11); kept as the record of the old defect
 
-`(app.c('a') > 1) | (app.c('b') > 10)` raises `ValueError: or_ is not in v0`.
-Tests: `test_consumer_surface.py::test_or_is_absent_from_the_v0_registry_and_refuses_loudly`.
+`(app.c('a') > 1) | (app.c('b') > 10)` now works. `ir_mask` computes Kleene
+3VL validity for AND and OR, and NOT preserves it, on CPU and GPU. Proof:
+`tests/fast/test_mask_kleene.py` (nine T/F/U combinations, nested
+compositions, `filter`/`where`/`is_null`, CPU/GPU parity including validity).
 
-**Why.** `ir_mask(..., 'or')` AND-s the two operands' validity sidecars, so the
-mask is UNKNOWN on any row where either side was NULL, and `ir_filter` then
-drops that row. `filter(a | b)` would silently return fewer rows than either
-predicate alone. FROZEN; refused loudly instead.
+**What was wrong.** `ir_mask(..., 'or')` AND-ed the operands' validity
+sidecars, so the mask was UNKNOWN on any row where either side was NULL and
+`ir_filter` dropped that row. AND had the same rule, which also marked
+`FALSE AND UNKNOWN` as UNKNOWN (visible through `~`).
 
-**Consequence for you.** Combine predicates with `and_` only, or run the two
-filters as two separate steps and re-check that the row count is what you
-expect.
+**Consequence for you.** `filter(a | b)` keeps every row SQL three-valued
+logic keeps: a row is UNKNOWN only when neither side decides it.
 
 ## 3. `join` lives at the package boundary, not on a chain — **PROVEN**
 
@@ -424,8 +425,8 @@ or `derive` a replacement column with `isin` / `str_eq`.
 
 **This entry does not change §1.** `app.window` is still absent from the
 consumer facade and still not in the v0 registry. The pinning test
-`test_consumer_surface.py::test_v0_is_45_names_and_has_no_window_or_or`
-(v0 = 45 names) and the "Absent, on purpose" note in `docs/API.md` are
+`test_consumer_surface.py::test_v0_is_46_names_and_has_no_window`
+(v0 = 46 names) and the "Absent, on purpose" note in `docs/API.md` are
 untouched by the Layer-3 work below.
 
 **What is PROVEN (2026-10-18, `develop/rolling_window/`).** An exact rolling

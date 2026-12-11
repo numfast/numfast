@@ -22,10 +22,10 @@ WHY THESE AND NOT THE OTHERS. A counter qualifies here if the source of truth
 already exists in the tree and reading it costs nothing at test time:
 
   * `len(V0)` is the registry the Extension builds at import. Seven separate
-    assertions already pin it to 45 (test_consumer_surface,
+    assertions already pin it to 46 (test_consumer_surface,
     test_consumer_is_null, test_consumer_silent_regressions,
     test_release_blockers). What no assertion did was check the six places the
-    DOCUMENTATION states 45 -- README.md, README_PYPI.md, docs/API.md. A name
+    DOCUMENTATION states 46 -- README.md, README_PYPI.md, docs/API.md. A name
     added without a doc edit passes every test in this repository.
   * `TOTAL_EXPORTS` / `WRAPPED.length` / `SCOPE.statement` are generated in
     index.ts at module load, and the README quotes the sentence word for word.
@@ -91,7 +91,7 @@ DOC_CLAIMS = (
 #: adding one is a deliberate act and not an accident this file would then flag.
 #: Each was confirmed by reading its line during the search.
 OTHER_COUNTS = (
-    ("README.md", r"Absent \| (\d+) names", "the names deliberately left out (3 since nf.join landed)"),
+    ("README.md", r"Absent \| (\d+) names", "the names deliberately left out (2: window and replace)"),
     ("README_PYPI.md", r"a (\d+)-name expression vocabulary",
      "the expression vocabulary, a subset of the surface"),
 )
@@ -131,8 +131,8 @@ def test_the_non_surface_counts_are_still_what_the_docs_say():
     for rel, pattern, claim in OTHER_COUNTS:
         m = re.search(pattern, _text(rel))
         assert m, f"{rel} no longer states {claim}"
-        # 3 = names absent from v0 (README; was 4 before nf.join landed in
-        # 0.2.2); 24 = the expression vocabulary (where joined in CASE).
-        assert int(m.group(1)) in (3, 24), (
+        # 2 = names absent from v0 (README: window, replace); 25 = the
+        # expression vocabulary (where joined in CASE, or_ in Kleene 3VL).
+        assert int(m.group(1)) in (2, 25), (
             f"{rel} changed {claim} to {m.group(1)}. If that is a correction, "
             f"update this file with the new value and say why in the commit.")
