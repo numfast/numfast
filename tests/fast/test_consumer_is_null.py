@@ -443,11 +443,11 @@ def test_is_null_mask_is_a_chunkable_series_and_ir_where_stays_absent():
 # --- the surface bookkeeping ----------------------------------------------
 
 @pytest.mark.fast
-def test_is_null_is_in_v0_and_the_registry_counts_are_44():
+def test_is_null_is_in_v0_and_the_registry_counts_are_45():
     assert "is_null" in NAMES.V0
     assert "is_null" in NAMES.v0_names()
-    assert len(NAMES.V0) == 44, len(NAMES.V0)
-    assert len(NAMES.v0_names()) == 44
+    assert len(NAMES.V0) == 45, len(NAMES.V0)
+    assert len(NAMES.v0_names()) == 45
     assert "window" not in NAMES.V0 and "or_" not in NAMES.V0
     assert "fill_null" not in NAMES.V0
     assert hasattr(_c("v"), "is_null")

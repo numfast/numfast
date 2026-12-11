@@ -123,6 +123,19 @@ class Expr:
     def not_(self):
         return Expr("logic", arg=("not", self, None))
 
+    # -- row-wise select (CASE, v1: numeric/bool) ------------------------
+    def where(self, cond, other):
+        """Row-wise select: self where cond else other (CASE).
+
+        `cond` must lower to a boolean mask (comparison / and_ / not_ /
+        is_null). A NULL cond row selects `other` (SQL 3VL: only TRUE
+        keeps the then-branch), and the result's validity is the chosen
+        branch's validity per row. Numeric and bool branches only in v1;
+        text is refused here at the facade (the engine primitive itself
+        has no dtype guard).
+        """
+        return Expr("where", arg=(self, cond, other))
+
     # -- set / null ------------------------------------------------------
     def isin(self, values):
         seq = list(values)

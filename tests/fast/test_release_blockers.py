@@ -768,6 +768,6 @@ def test_v0_surface_is_unchanged():
         "_lib.names_rb", ext / "_lib" / "names.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    assert len(m.V0) == 44
+    assert len(m.V0) == 45
     for name in ("or_", "window", "abs", "neg", "const", "rpow"):
         assert name not in m.V0

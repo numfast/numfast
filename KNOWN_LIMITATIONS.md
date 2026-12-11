@@ -424,8 +424,8 @@ or `derive` a replacement column with `isin` / `str_eq`.
 
 **This entry does not change §1.** `app.window` is still absent from the
 consumer facade and still not in the v0 registry. The pinning test
-`test_consumer_surface.py::test_v0_is_44_names_and_has_no_window_or_or`
-(v0 = 44 names) and the "Absent, on purpose" note in `docs/API.md` are
+`test_consumer_surface.py::test_v0_is_45_names_and_has_no_window_or_or`
+(v0 = 45 names) and the "Absent, on purpose" note in `docs/API.md` are
 untouched by the Layer-3 work below.
 
 **What is PROVEN (2026-10-18, `develop/rolling_window/`).** An exact rolling

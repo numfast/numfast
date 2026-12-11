@@ -263,6 +263,33 @@ def _single_key(keys):
         "for composite groupby")
 
 
+def _where_literal(value):
+    """(scalar, logical dtype) a `where` literal branch is emitted with.
+
+    ONE source of truth for `_dtype_of` and `_bind_new`: a Python int is
+    int32 when it fits (the v0 int32 rule) and int64 otherwise, a float is
+    float64, a bool is bool. `np.asarray(int).dtype` is int64 on Windows,
+    which would DECLARE a dtype the emitted series does not have -- the
+    int32 overflow guard keys on that declaration, so the mismatch would
+    be a silent int32 wrap, not a cosmetic one.
+
+    Returns (None, None) for a value with no numeric/bool lowering.
+    """
+    kind = np.asarray(value).dtype.kind
+    if kind in "iu":
+        try:
+            lit = np.int32(value)
+        except OverflowError:
+            lit = np.int64(value)
+    elif kind == "f":
+        lit = np.float64(value)
+    elif kind == "b":
+        lit = np.bool_(value)
+    else:
+        return None, None
+    return lit, np.dtype(np.asarray(lit).dtype).name
+
+
 # --- the chain -------------------------------------------------------------
 
 class Chain:
@@ -392,6 +419,23 @@ class Chain:
                 return "int32" if expr.arg[0] == "str_len" else "bool"
             if expr.kind == "cmp" or expr.kind == "logic":
                 return "bool"
+            if expr.kind == "where":
+                # Read-only: no node is emitted here. Promotion follows
+                # np.result_type; None when a side is not knowable.
+                _T = {"int32": np.int32, "int64": np.int64,
+                      "float32": np.float32, "float64": np.float64,
+                      "bool": np.bool_}
+                td = self._dtype_of(expr.arg[0], op)
+                else_e = expr.arg[2]
+                fd = (self._dtype_of(else_e, op) if isinstance(else_e, Expr)
+                      else _where_literal(else_e)[1])
+                if td in _T and fd in _T:
+                    # np.dtype(...).name IS the logical name for the five
+                    # supported dtypes; logical_of takes a buffer, not a dtype.
+                    return np.dtype(np.result_type(_T[td], _T[fd])).name
+                if td == "text" or fd == "text":
+                    return "text"
+                return None
             if expr.kind == "isin":
                 return "bool"
             if expr.kind == "null":
@@ -994,6 +1038,57 @@ class Chain:
                     out = self._emit("mask", self._next("mk"), anode,
                                      self._bind(b, op)[0], logic_op)
                 return out, "bool"
+            if expr.kind == "where":
+                then_e, cond_e, else_e = expr.arg
+                cnode, cdtype = self._bind(cond_e, op)
+                if cdtype != "bool":
+                    raise plan.fail(
+                        op,
+                        f"where condition must be a boolean predicate, got "
+                        f"{cdtype!r}.",
+                        "use a comparison: c('a') > 0, or is_null()")
+                tnode, tdtype = self._bind(then_e, op)
+                if isinstance(else_e, Expr):
+                    fnode, fdtype = self._bind(else_e, op)
+                else:
+                    # ir_where takes SERIES NAMES; a literal is emitted as a
+                    # constant column of the CURRENT row space. `self._n` is
+                    # the SOURCE length and goes stale after filter/limit, so
+                    # the count comes from nrows() -- the same public method a
+                    # user would call (it materializes only when a row-count
+                    # changing node exists; a plain table answers from _n).
+                    _lit, fdtype = _where_literal(else_e)
+                    if _lit is None:
+                        raise plan.fail(
+                            op, f"where else-branch literal {else_e!r} has no "
+                            "lowering.", "pass a column or a numeric literal")
+                    fnode = self._emit(
+                        "series", self._next("lit"),
+                        np.full(self.nrows(), _lit, dtype=np.asarray(_lit).dtype),
+                        fdtype)
+                for side, dt in (("then", tdtype), ("else", fdtype)):
+                    if dt == "text":
+                        raise plan.fail(
+                            op,
+                            f"where {side}-branch is TEXT; v1 CASE is "
+                            "numeric/bool only.",
+                            "decode the text first, or use filter()")
+                _T = {"int32": np.int32, "int64": np.int64,
+                      "float32": np.float32, "float64": np.float64,
+                      "bool": np.bool_}
+                if tdtype in _T and fdtype in _T:
+                    rdtype = np.result_type(_T[tdtype], _T[fdtype])
+                else:
+                    # One side is not knowable: declare None instead of
+                    # guessing from the other side alone (the driver's
+                    # np.where promotion is the authority at execution).
+                    rdtype = None
+                out = self._emit("where", self._next("w"), cnode, tnode, fnode)
+                if rdtype is None:
+                    return out, None
+                # np.dtype(...).name IS the logical name for the five
+                # supported dtypes; logical_of takes a buffer, not a dtype.
+                return out, np.dtype(rdtype).name
             if expr.kind == "isin":
                 return self._bind_isin(expr.name, expr.arg), "bool"
             if expr.kind == "null":

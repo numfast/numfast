@@ -807,9 +807,9 @@ def test_or_raises_loudly_naming_the_frozen_cause():
 def test_or_removed_from_v0_and_window_still_absent():
     assert "or_" not in V0
     assert "window" not in V0
-    assert len(V0) == 44, len(V0)
-    # `is_null` is the 44th name and is NOT a negation: it is a null
-    # test, a hard True/False on every row. See tests/fast/
+    assert len(V0) == 45, len(V0)
+    # `is_null` is a null test (a hard True/False on every row), NOT a
+    # negation; `where` is a row-wise select and neither. See tests/fast/
     # test_consumer_is_null.py::test_is_null_is_not_the_negation_of_a_predicate
     assert "is_null" in V0
     assert "or_" not in NAMES.v0_names()
@@ -888,6 +888,6 @@ def test_every_v0_name_is_reachable_by_a_real_attribute_lookup():
                   if not any(hasattr(carrier, name)
                              for carrier in carriers.values())]
     assert not unresolved, unresolved
-    assert len(V0) == 44, len(V0)
+    assert len(V0) == 45, len(V0)
     # the split the counts in names.py assert, re-derived from the objects
-    assert len(V0 - _NOT_CHAIN) == 30, len(V0 - _NOT_CHAIN)
+    assert len(V0 - _NOT_CHAIN) == 31, len(V0 - _NOT_CHAIN)

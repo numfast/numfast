@@ -11,15 +11,15 @@ Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
 
 | Layer | What it is | Stability |
 |---|---|---|
-| **Consumer facade** | the 44-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
+| **Consumer facade** | the 45-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
 | **Package boundary** | `Series`, `Table`, `from_pandas`, `to_arrow`, `native_info()`, `gpu_capabilities()`, `get_kernel()` | Stable within 0.2.x |
 | **Kernel-level names** | `nf.cumsum`, `nf.shift`, `nf.unique`, `nf.lookup`, `nf.map_round`, `nf.rolling_mean`, `nf.returns`, `nf.fused`, `nf.rng_*` | **Unstable.** Lower-level, not in the v0 registry, may change shape. |
 
 ---
 
-## Layer 1 — the consumer facade (44 names)
+## Layer 1 — the consumer facade (45 names)
 
-The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_44_names_and_has_no_window_or_or`.
+The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_45_names_and_has_no_window_or_or`.
 
 ### Boundary adapters (6)
 
@@ -33,7 +33,7 @@ nf.to_arrow(x)           -> pa.Table
 ```
 
 `nf.from_pandas(frame)` also exists and is what the quickstart uses. It is a
-pandas entry point, not one of the 44 registry entries.
+pandas entry point, not one of the 45 registry entries.
 
 ### App (5)
 
@@ -64,15 +64,16 @@ out = ch.compile()   # -> Table
 
 `jobs()` is the semantic IR made visible: one node per column, no second IR
 anywhere. `Chain.material(col)` also exists on the class and takes a column; it
-is an internal helper and is not one of the 44 names.
+is an internal helper and is not one of the 45 names.
 
-### Expression (23)
+### Expression (24)
 
 | Group | Names |
 |---|---|
 | Arithmetic | `add` `sub` `mul` `truediv` `mod` `pow` — also spelled `+ - * / % **` |
 | Comparison | `eq` `ne` `lt` `le` `gt` `ge` — also spelled `== != < <= > >=` |
 | Logic / test | `and_` (`&`), `not_` (`~`), `isin(list)`, `is_null()` |
+| Row-wise select | `where(cond, other)` — CASE; NULL cond takes `other`, result validity follows the chosen branch. The true branch is the expression itself; a literal true branch needs a column (no public `const` in v1) |
 | Positional | `cumsum()`, `shift(n)` |
 | Text | `str_len()`, `str_contains(s)`, `str_startswith(s)`, `str_endswith(s)`, `str_eq(s)` |
 
@@ -222,7 +223,7 @@ unstable Layer 3.
 
 ## Layer 3 — kernel-level names (unstable)
 
-These are in `numfast.__all__`, are not part of the 44-name registry, and may
+These are in `numfast.__all__`, are not part of the 45-name registry, and may
 change shape between releases. They work on a single `Series`.
 
 ```python

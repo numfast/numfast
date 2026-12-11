@@ -166,7 +166,7 @@ wrong answer on any table would cost more.
 
 ## Capabilities
 
-**The consumer surface is 44 names, and that is all of it.** It is a new layer —
+**The consumer surface is 45 names, and that is all of it.** It is a new layer —
 first released in 0.2.1 — and it is small on purpose.
 
 | Group | Count | Names |
@@ -174,14 +174,14 @@ first released in 0.2.1 — and it is small on purpose.
 | Boundary adapters | 6 | `app`, `from_numpy`, `from_arrow`, `to_numpy`, `to_pandas`, `to_arrow` |
 | App and column reference | 5 | `c`, `capabilities`, `open_stream`, `query`, `schema` |
 | Chain | 10 | `compile`, `derive`, `explain`, `filter`, `group`, `jobs`, `limit`, `nrows`, `reduce`, `sort` |
-| Expression | 23 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `pow` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` |
+| Expression | 24 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `pow` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` `where` |
 
 The count is asserted in the test suite, not maintained by hand.
 
 `nf.from_pandas`, `nf.Series`, `nf.Table`, `nf.native_info()`,
 `nf.gpu_capabilities()`, `nf.get_kernel()` and `nf.__version__` are also part of
 `import numfast`, and every example in this repository uses them. They are simply
-not entries in the 44-name v0 registry, which governs the *consumer* surface: the
+not entries in the 45-name v0 registry, which governs the *consumer* surface: the
 pandas entry point, the two public types, and the three disclosure functions.
 
 **Absent from the surface, deliberately:**
@@ -224,7 +224,7 @@ normative for the semantic contract.
    ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ Semantic/IR        one node per column, one DAG per chain    │
-│ Semantic/TableExpr the consumer facade; 44 public names      │
+│ Semantic/TableExpr the consumer facade; 45 public names      │
 ├─────────────────────────────────────────────────────────────┤
 │ Runtime/Planner    capability query + measured cost model    │
 │                    → ONE execution graph per chain           │
@@ -411,7 +411,7 @@ Security policy: [`SECURITY.md`](SECURITY.md).
 ```
 src/Core/            canonical dtypes, the public Series / Table types
 src/Semantic/IR/     the semantic IR: one node per column
-src/Semantic/TableExpr/  the consumer facade (44 public names)
+src/Semantic/TableExpr/  the consumer facade (45 public names)
 src/Runtime/         planner + runtime  (FROZEN)
 src/Drivers/CPU/     the NumPy-backed reference driver (FROZEN)
 src/Drivers/GPU/     the wgpu-py / WGSL driver
@@ -500,7 +500,7 @@ green, so it is not published.
 | Document | What it is |
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | **how to install, all five channels**, and what each one gives you |
-| [docs/API.md](docs/API.md) | the 44-name surface, the kernel-level names, and every guard |
+| [docs/API.md](docs/API.md) | the 45-name surface, the kernel-level names, and every guard |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the pieces fit: IR, Builder, CPU, native, GPU, WASM |
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | runnable programs with their real output |
 | [showcase/](showcase/README.md) | five executable notebooks — `Table`/`Series`, the GPU path and its crossover, the WASM package, the comparative matrix, and a full task cross-checked against pandas |

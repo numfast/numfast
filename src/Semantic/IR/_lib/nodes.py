@@ -131,11 +131,17 @@ def ir_mask(out, a, b=None, op="and"):
 def ir_where(out, mask, true, false):
     """Fused row-wise select (CASE): out[i] = true[i] if mask else false[i].
 
-    Fused compare->mask->select (single kernel, chunkable=true, CPU-only
-    observable). mask: BoolMask series name (compare/mask output); true /
-    false: value series names (equal length, any numeric dtype; promotion
-    follows np.where). NULL contract (DELTA-3): invalid mask rows select
-    the false branch (SQL 3VL: only TRUE keeps); output validity = chosen
+    Fused compare->mask->select (single kernel, CPU-only observable).
+
+    NOT chunkable: the chunk planner is a Planner/GPU facility
+    (planner.chunk_plan_impl) and the CPU driver receives whole buffers,
+    so there is no chunked CPU path to execute this op in. The capability
+    hint therefore stays absent; do not add it from this docstring.
+
+    mask: BoolMask series name (compare/mask output); true / false: value
+    series names (equal length, any numeric dtype; promotion follows
+    np.where). NULL contract (DELTA-3): invalid mask rows select the
+    false branch (SQL 3VL: only TRUE keeps); output validity = chosen
     branch validity per row (no sidecar iff all chosen rows valid).
     Empty / all-true / all-false masks are valid (never errors).
     """

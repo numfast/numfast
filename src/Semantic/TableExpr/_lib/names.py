@@ -6,7 +6,7 @@ PRIVATE file (07:36: PRIVATE = all of _lib). It is the *specification of
 publicness*: a name is public iff it is listed here. Nothing else in the
 Extension decides what is public.
 
-44 names, derived from the normative `Semantic/TableExpr` vocabulary of
+45 names, derived from the normative `Semantic/TableExpr` vocabulary of
 specs/core/07:60 (query/filter/derive/group/reduce, jobs/compile) plus the
 boundary adapters and the expression vocabulary.
 
@@ -24,7 +24,7 @@ name stays on `Expr` as a loud refusal (`Expr.or_` raises) so the mistake is
 a `ValueError`, never a silently empty result. `and_` and `not_` are correct
 and stay in v0.
 
-`is_null` is the 44th name and is a NULL TEST, not a negation: it reuses the
+`is_null` is a NULL TEST, not a negation: it reuses the
 `material()` the two NULL-key guards already call and answers hard True/False
 on every row, so it shares no path with `not_` (which is a correct 3VL
 predicate negation and is unchanged). `fill_null` stays out of v0 -- it would
@@ -54,22 +54,22 @@ CHAIN = frozenset({
     "compile", "jobs", "explain", "nrows",
 })
 
-# expression vocabulary (23)
+# expression vocabulary (24)
 EXPR = frozenset({
     "add", "sub", "mul", "truediv", "mod", "pow",
     "eq", "ne", "lt", "le", "gt", "ge", "and_", "not_",
-    "isin", "is_null", "cumsum", "shift",
+    "isin", "is_null", "where", "cumsum", "shift",
     "str_len", "str_contains", "str_startswith", "str_endswith", "str_eq",
 })
 
 V0 = frozenset(BOUNDARY | APP_TABLE | CHAIN | EXPR)
 
-# recounted, not estimated: 6 + 5 + 10 + 23 = 44
+# recounted, not estimated: 6 + 5 + 10 + 24 = 45
 assert len(BOUNDARY) == 6, sorted(BOUNDARY)
 assert len(APP_TABLE) == 5, sorted(APP_TABLE)
 assert len(CHAIN) == 10, sorted(CHAIN)
-assert len(EXPR) == 23, sorted(EXPR)
-assert len(V0) == 44, sorted(V0)
+assert len(EXPR) == 24, sorted(EXPR)
+assert len(V0) == 45, sorted(V0)
 assert "window" not in V0
 assert "or_" not in V0
 # `is_null` is a null test; `not_` is the 3VL negation of a predicate. Two
@@ -80,7 +80,7 @@ SURFACE_VERSION = "0.1.0"
 
 
 def v0_names():
-    """Sorted tuple of the canonical v0 public names (44)."""
+    """Sorted tuple of the canonical v0 public names (45)."""
     return tuple(sorted(V0))
 
 

@@ -61,7 +61,7 @@ declare.
 
 ## Read this before you rely on it
 
-**The API is 44 names.** It is small on purpose, and it is **new in 0.2.1**.
+**The API is 45 names.** It is small on purpose, and it is **new in 0.2.1**.
 `window`, `or_`, `replace` and `fill_null` are **not** in it (`join` is: `nf.join`). Each absence
 has a stated reason; `Expr.or_` exists and raises rather than returning an empty
 frame.
@@ -106,8 +106,8 @@ It is not a short list, and it is not apologetics.
 
 ## What is in the box
 
-- **A 44-name consumer facade** — `filter`, `derive`, `group`, `sort`, `limit`,
-  `reduce`, `compile`, a 23-name expression vocabulary including `isin`,
+- **A 45-name consumer facade** — `filter`, `derive`, `group`, `sort`, `limit`,
+  `reduce`, `compile`, a 24-name expression vocabulary including `isin` and `where`,
   `is_null`, `cumsum`, `shift` and five text predicates.
 - **30 Builder Extensions** forming the engine: a semantic IR of one node per
   column, a cost-calibrated planner, a NumPy reference CPU driver, a wgpu-py/WGSL
@@ -169,7 +169,7 @@ Full text: <https://github.com/numfast/numfast/blob/main/LICENSE>
 
 - [How to install, all five channels](https://github.com/numfast/numfast/blob/main/docs/INSTALL.md) — the single installation page
 - [README](https://github.com/numfast/numfast/blob/main/README.md) — the front door
-- [docs/API.md](https://github.com/numfast/numfast/blob/main/docs/API.md) — the 44-name surface and every guard
+- [docs/API.md](https://github.com/numfast/numfast/blob/main/docs/API.md) — the 45-name surface and every guard
 - [docs/ARCHITECTURE.md](https://github.com/numfast/numfast/blob/main/docs/ARCHITECTURE.md) — how it fits together
 - [docs/EXAMPLES.md](https://github.com/numfast/numfast/blob/main/docs/EXAMPLES.md) — runnable programs with real output
 - [KNOWN_LIMITATIONS.md](https://github.com/numfast/numfast/blob/main/KNOWN_LIMITATIONS.md) — what does not work, tagged by certainty
