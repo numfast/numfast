@@ -223,3 +223,20 @@ def test_chunked_execution_is_not_available_on_cpu():
     cpu = kernel.alias["cpu_capability"]()
     assert "where" in cpu["ops"]
     assert "where" not in cpu["chunkable_hints"]
+
+
+@pytest.mark.fast
+def test_where_memo_distinguishes_nested_sources():
+    # `expr_key` for `where` is keyed on its three parts: nested scan reprs do
+    # not carry the source column, so a repr-keyed memo would hand
+    # c('a').cumsum().where(...) back for c('b').cumsum().where(...).
+    df = pd.DataFrame({"a": np.array([1, 2, 3], np.int32),
+                       "b": np.array([10, 20, 30], np.int32),
+                       "k": [True, False, True]})
+    app = nf.app()
+    got = (nf.from_pandas(df).query()
+           .derive("xa", app.c("a").cumsum().where(app.c("k"), 0))
+           .derive("xb", app.c("b").cumsum().where(app.c("k"), 0))
+           .compile().to_pandas())
+    assert got["xa"].tolist() == [1, 0, 6]
+    assert got["xb"].tolist() == [10, 0, 60]

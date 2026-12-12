@@ -204,7 +204,7 @@ UNKNOWN. Combine predicates with `and_` / `&`, `or_` / `|` and `not_` / `~`.
 
 ## 6. Kernel-level operations on a `Series`
 
-These names are below the consumer facade and are **not** part of the 46-name v0
+These names are below the consumer facade and are **not** part of the 47-name v0
 registry:
 
 ```python
@@ -396,3 +396,34 @@ Use `check_dtype=False`: NumFast returns a **nullable** dtype where pandas' own
 assignment of `None` upcast to a plain `float64` with `NaN`. Values and order
 must match; the dtype label need not. That is the one systematic difference, and
 it is documented rather than smoothed over.
+
+---
+
+## 11. Rolling window aggregates
+
+`Expr.rolling(agg, window, min_periods=None)` is a TRAILING window over the
+current row order: `agg` is `"sum"`, `"mean"`, `"min"`, `"max"` or `"stddev"`.
+
+```python
+frame = pd.DataFrame({"v": pd.array([3, None, 4, 1, 5, 9], dtype="Int64")})
+out = (nf.from_pandas(frame).query()
+       .derive("s", app.c("v").rolling("sum", 3, min_periods=1))
+       .derive("m", app.c("v").rolling("mean", 3, min_periods=1))
+       .compile().to_pandas())
+```
+
+```
+   v  s        m
+   3  3 3.000000
+<NA>  3 3.000000
+   4  7 3.500000
+   1  5 2.500000
+   5 10 3.333333
+   9 15 5.000000
+```
+
+The NULL row is skipped (row 1 keeps only `3`), and `min_periods=1` lets a
+partial window answer; with the default `min_periods=window` a row stays absent
+until the window holds `window` valid observations. `mean` divides by the number
+of valid observations, not by `window`, and `stddev` is ddof=0. Integer sums
+widen to int64 with a loud overflow error; bool and text columns are refused.

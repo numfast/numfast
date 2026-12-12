@@ -56,9 +56,9 @@ Guidance for an agent that wants to use NumFast as a library — as opposed to a
 agent working on NumFast's *source*, which is what the dev-environment's
 `AGENTS.md` covers. There is deliberately no `AGENTS.md` in this repository.
 
-**Read the API, do not guess it.** The public surface is **46 names** and it is
+**Read the API, do not guess it.** The public surface is **47 names** and it is
 asserted in
-`tests/fast/test_consumer_surface.py::test_v0_is_46_names_and_has_no_window`.
+`tests/fast/test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`.
 The registry is `src/Semantic/TableExpr/_lib/names.py`; a name is public iff it is
 listed there. Before you write a line:
 
@@ -182,7 +182,7 @@ integer-divided. `nf.rolling_mean(s, 2)` returns `[nan, 2.0, 2.5, 2.5, 3.0]`, wh
 the leading element is NaN rather than a partial-window value.
 
 **Blocks a release?** **No.** Both are kernel-level names, explicitly outside the
-46-name v0 registry and documented as unstable. The `RuntimeWarning: divide by
+47-name v0 registry and documented as unstable. The `RuntimeWarning: divide by
 zero` is emitted rather than swallowed.
 
 **Cost to fix.** Out of scope for this tree; noted so no agent reaches for these
@@ -215,7 +215,7 @@ confusing `BackendUnavailable` without it.
 
 | Claim | Pinned by |
 |---|---|
-| the surface is 46 names | `test_v0_is_46_names_and_has_no_window` |
+| the surface is 47 names | `test_v0_is_47_names_and_has_rolling_not_window` |
 | no GPU-residency verb exists | `test_the_surface_has_no_gpu_residency_verb` |
 | no residency claim in prose, notebooks or notebook outputs | `test_no_public_document_claims_gpu_residency`, `test_no_public_notebook_claims_gpu_residency` |
 | the notebook guard itself fires | `test_the_notebook_guard_catches_a_claim_on_every_channel` |

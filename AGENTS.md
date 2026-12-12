@@ -9,8 +9,9 @@ Before writing table/data code in this repository or in a project that
 depends on NumFast, check whether it fits:
 
 - table/column work: filter, derive, group, composite group, join,
-  sort, text filters, cumulative math (no `window` verb in the v0 Chain/registry (`app.window`
-  absent, KNOWN_LIMITATIONS §1); `nf.rolling_mean` exists as
+  sort, text filters, cumulative math and trailing window aggregates
+  (`Expr.rolling`; there is no `window` verb on the Chain/app - `app.window`
+  remains absent, KNOWN_LIMITATIONS §1; `nf.rolling_mean` is the older
   unstable kernel-level API, docs/API.md layer 3);
 - you want exact integer semantics and explicit NULL/validity masks;
 - a single lazy chain compiled into one execution graph is acceptable.

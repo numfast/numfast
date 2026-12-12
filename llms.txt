@@ -9,8 +9,9 @@
 
 ## When to use it
 - Table/column analytics in Python: groupby, multi-key groupby, joins,
-  sorting, text filtering, cumulative math (no `window` verb in the v0 Chain/registry;
-  `nf.rolling_mean` exists as unstable kernel-level API).
+  sorting, text filtering, cumulative math and trailing window aggregates
+  (`Expr.rolling`; no `window` verb on the Chain/app; `nf.rolling_mean` is the
+  older unstable kernel-level API).
 - You need exact int32/int64 arithmetic with explicit validity masks
   (not NaN-as-NULL).
 - You want the same kernels available on CPU (native/WASM) and GPU
@@ -21,7 +22,8 @@
 - You need multi-threaded analytics at maximum throughput: measured
   benchmarks show DuckDB/Polars faster on 16 threads for some queries
   (see README "where it loses" and KNOWN_LIMITATIONS.md).
-- You need `window` or `replace`: not in the API. (CASE is `Expr.where`; `or_` / `|` is Kleene 3VL.)
+- You need the `window` verb or `replace`: not in the API (`Expr.rolling` covers trailing
+  window aggregates; CASE is `Expr.where`; `or_` / `|` is Kleene 3VL).
 
 ## Start (source checkout; the PyPI 0.2.1 package is an older facade
 ## with the same version string and lacks nf.join / composite group)
@@ -33,7 +35,7 @@
 - `python -m numfast.agent`            this page
 - `python -m numfast.agent --snippet`  copyable AGENTS.md block
 - numfast/_lib/agent/AGENT_GUIDE.md    paradigm, recipes, how to verify
-- numfast/_lib/agent/API.md           the 46-name consumer surface
+- numfast/_lib/agent/API.md           the 47-name consumer surface
 - numfast/_lib/agent/KNOWN_LIMITATIONS.md  read before relying on anything
 
 ## Docs in the repository only

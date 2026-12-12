@@ -27,8 +27,9 @@ Read this page to decide whether it is useful to you in thirty seconds:
   That is not a footnote, it is the main performance fact.
 * **What works today, and what does not** — the 34 operations, the guards, and
   the refusals you can rely on.
-* **What is absent** — `window` and `replace` are not in the API (`join` arrived as `nf.join`).
-  The reasons are named too.
+* **What is absent** — the `window` verb, `replace` and `fill_null` are not in the
+  API (`join` arrived as `nf.join`; window aggregates arrived as
+  `Expr.rolling`). The reasons are named too.
 * **What the GPU does** — 15 of 34 operations, measured on one RTX 2060 over
   Vulkan. The other 19 run on the CPU. No GPU speedup is claimed anywhere.
 * **[Known limitations](KNOWN_LIMITATIONS.md)** — every entry tagged by how sure
@@ -154,7 +155,7 @@ are CPU-only and say so rather than falling back silently.**
 | | Count | Detail |
 |---|---|---|
 | Implemented | **33** | Every one raises rather than guessing: a fused indicator plan carrying a parameter key no operation consumes, an array exponent, a CPU-only op requested on the GPU — each refuses and names the cause. |
-| Absent | 2 names | `window`, `replace` — reasons above. |
+| Absent | 2 names | the `window` verb, `replace` — reasons above; trailing window aggregates are `Expr.rolling`. |
 
 The one design decision that shows up as a limitation: logical values are
 `int32`. A BIGINT key or literal above 2³¹ **raises**, naming the column, rather
@@ -165,7 +166,7 @@ wrong answer on any table would cost more.
 
 ## Capabilities
 
-**The consumer surface is 46 names, and that is all of it.** It is a new layer —
+**The consumer surface is 47 names, and that is all of it.** It is a new layer —
 first released in 0.2.1 — and it is small on purpose.
 
 | Group | Count | Names |
@@ -173,21 +174,21 @@ first released in 0.2.1 — and it is small on purpose.
 | Boundary adapters | 6 | `app`, `from_numpy`, `from_arrow`, `to_numpy`, `to_pandas`, `to_arrow` |
 | App and column reference | 5 | `c`, `capabilities`, `open_stream`, `query`, `schema` |
 | Chain | 10 | `compile`, `derive`, `explain`, `filter`, `group`, `jobs`, `limit`, `nrows`, `reduce`, `sort` |
-| Expression | 25 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `or_` `pow` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` `where` |
+| Expression | 26 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `or_` `pow` `rolling` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` `where` |
 
 The count is asserted in the test suite, not maintained by hand.
 
 `nf.from_pandas`, `nf.Series`, `nf.Table`, `nf.native_info()`,
 `nf.gpu_capabilities()`, `nf.get_kernel()` and `nf.__version__` are also part of
 `import numfast`, and every example in this repository uses them. They are simply
-not entries in the 46-name v0 registry, which governs the *consumer* surface: the
+not entries in the 47-name v0 registry, which governs the *consumer* surface: the
 pandas entry point, the two public types, and the three disclosure functions.
 
 **Absent from the surface, deliberately:**
 
 | Absent | Why |
 |---|---|
-| `window` (rolling) | the lowering loses exactness silently on int64 above 2⁵³. An operation that can only be wrong quietly is not shipped as if it were right. The fix is in frozen code. |
+| `window` (the verb) | no `app.window` / `Chain.window`: trailing aggregates are `Expr.rolling`, lowered to one additive IR node (exact integer accumulation, native kernels). |
 | `join` | present as `nf.join` (ONE key column of int32 or int64 via native_i64, payloads int32-only; kernel-level names stay unstable). |
 | `replace` | no method on `app` or a chain. Use `derive` with `isin` / `str_eq`. |
 | `fill_null` | filling is not chunkable over the current layout; it would be a row-count trap. |
@@ -222,7 +223,7 @@ normative for the semantic contract.
    ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ Semantic/IR        one node per column, one DAG per chain    │
-│ Semantic/TableExpr the consumer facade; 46 public names      │
+│ Semantic/TableExpr the consumer facade; 47 public names      │
 ├─────────────────────────────────────────────────────────────┤
 │ Runtime/Planner    capability query + measured cost model    │
 │                    → ONE execution graph per chain           │
@@ -343,7 +344,7 @@ reproduction; a tag without a reproduction is not a claim. The short version:
 
 | | Limitation |
 |---|---|
-| Absent | `window` (rolling), `replace`, `fill_null` — reasons above |
+| Absent | the `window` verb, `replace`, `fill_null` — reasons above (rolling aggregates are `Expr.rolling`) |
 | Refused | `group` on a NULL key — a NULL group is *absent*, not wrong, and cannot be told apart from an answer |
 | Refused | arithmetic on a TEXT column — it computed on dictionary codes (ranks, not values); all six operators now refuse, and `str_len()` is the honest route |
 | Silent | `group` drops a key whose measure is entirely NULL. Documented, not fixed: fixing it means changing the grouping path. |
@@ -359,8 +360,8 @@ measurement this repository does not ship:
   composed as *W* × `shift`, and every `shift` writes a full-length buffer — so
   a width-*W* window costs *W* full-length materialisations plus the (M, W)
   matrix itself. `numpy.sliding_window_view` is a view that writes zero bytes;
-  the composition is not. This is why `window` is absent from the API rather
-  than merely slow.
+  the composition is not. This is why there is no generic `window` verb rather
+  than a merely slow one (trailing aggregates are `Expr.rolling`, one IR node).
 * **There is no resident GPU execution.** `gpu_execute` is a batch execute with
   per-node read-back, so a graph that stays on device is not expressible. Through
   the consumer surface the GPU is unreachable at all: `Chain.compile()` runs the
@@ -409,7 +410,7 @@ Security policy: [`SECURITY.md`](SECURITY.md).
 ```
 src/Core/            canonical dtypes, the public Series / Table types
 src/Semantic/IR/     the semantic IR: one node per column
-src/Semantic/TableExpr/  the consumer facade (46 public names)
+src/Semantic/TableExpr/  the consumer facade (47 public names)
 src/Runtime/         planner + runtime  (FROZEN)
 src/Drivers/CPU/     the NumPy-backed reference driver (FROZEN)
 src/Drivers/GPU/     the wgpu-py / WGSL driver
@@ -498,7 +499,7 @@ green, so it is not published.
 | Document | What it is |
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | **how to install, all five channels**, and what each one gives you |
-| [docs/API.md](docs/API.md) | the 46-name surface, the kernel-level names, and every guard |
+| [docs/API.md](docs/API.md) | the 47-name surface, the kernel-level names, and every guard |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the pieces fit: IR, Builder, CPU, native, GPU, WASM |
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | runnable programs with their real output |
 | [showcase/](showcase/README.md) | five executable notebooks — `Table`/`Series`, the GPU path and its crossover, the WASM package, the comparative matrix, and a full task cross-checked against pandas |

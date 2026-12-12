@@ -28,19 +28,30 @@ python -m pytest tests/fast -q -p no:cacheprovider
 
 ---
 
-## 1. `window` is absent from the surface — **PROVEN**
+## 1. `window` verb is absent; window aggregates are `Expr.rolling` — **FIXED (2026-12-12)**
 
-`app.window` does not exist and is not in the v0 registry.
-Test: `tests/fast/test_consumer_surface.py::test_window_is_absent_from_the_chain_surface`.
+`app.window` / `Chain.window` do not exist and that stays deliberate: the v0
+form is `Expr.rolling(agg, window, min_periods=None)` (owner decision
+2026-12-11, WINDOW_CONTRACT.md). Test:
+`tests/fast/test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`
+and `tests/fast/test_rolling_public.py`.
 
-**Why.** `ir_rolling_sum` accumulates in float64, so on an int64 column above
-2^53 it loses exactness **silently** — no exception, wrong number. A capability
-that can only be wrong quietly is not shipped as if it were right. The fix is
-in the CPU driver, which is FROZEN.
+**Why it used to be absent.** `ir_rolling_sum` accumulates in float64, so on
+an int64 column above 2^53 it loses exactness **silently** — no exception,
+wrong number. That reason no longer applies to the new API: `rolling` lowers
+to the additive ABI v2 node `ir_rolling_agg`, whose integer accumulation is
+exact and whose production path is the native Rust kernels (Guardian
+accepted, commit 13c0c10). The v1 `ir_rolling_sum` node behind
+`Series.rolling_mean` is untouched (still float64), which is why the `window`
+verb itself stays absent.
 
-**Consequence for you.** No rolling / windowed aggregate is reachable from the
-public API. `cumsum` is available and is exact for the integer widths it
-accepts.
+**Known float limitation.** Float sum/mean are exact within the dynamic range
+of the double-double prefix. When one window's exact sum is more than ~2^60
+below the largest accumulated value, the small terms can be lost entirely
+(measured: a prefix of ~4.6e300 swallows a window sum of 3e-100). Pinned by
+`tests/fast/test_rolling_native.py::test_float_sum_dynamic_range_limitation_is_pinned`.
+Float stddev is not affected: it has a proven accuracy gate and an exact
+fallback.
 
 ## 2. `or_` — **FIXED** (2026-12-11); kept as the record of the old defect
 
@@ -425,9 +436,10 @@ or `derive` a replacement column with `isin` / `str_eq`.
 
 **This entry does not change §1.** `app.window` is still absent from the
 consumer facade and still not in the v0 registry. The pinning test
-`test_consumer_surface.py::test_v0_is_46_names_and_has_no_window`
-(v0 = 46 names) and the "Absent, on purpose" note in `docs/API.md` are
-untouched by the Layer-3 work below.
+`test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`
+(v0 = 47 names) and the "Absent, on purpose" note in `docs/API.md` are
+untouched by the Layer-3 work below. (Since 2026-12-12 the v0 exact path also
+exists natively as `Expr.rolling`; see §1.)
 
 **What is PROVEN (2026-10-18, `develop/rolling_window/`).** An exact rolling
 path now exists at Layer 3 — `develop/`, not shipped, not in the wheel, not in

@@ -94,14 +94,17 @@ def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):
 # --- V0 itself -------------------------------------------------------------
 
 @pytest.mark.fast
-def test_v0_is_46_names_and_has_no_window():
-    assert len(V0) == 46, len(V0)
+def test_v0_is_47_names_and_has_rolling_not_window():
+    assert len(V0) == 47, len(V0)
+    # `window` stays absent as a chain/app verb: the v0 form is Expr.rolling.
     assert "window" not in V0
+    assert "rolling" in V0
     # `or_` IS in v0: ir_mask computes Kleene 3VL validity for AND/OR
     # (NOT preserves it) on CPU and GPU (OR_CONTRACT.md).
     assert "or_" in V0
-    assert len(V0 - NOT_CHAIN) == 32
-    assert len(_NAMES.v0_names()) == 46
+    # rolling lives on Expr, like every other expression-vocabulary name
+    assert len(V0 - NOT_CHAIN) == 33
+    assert len(_NAMES.v0_names()) == 47
 
 
 @pytest.mark.fast
@@ -160,6 +163,7 @@ def test_every_v0_name_is_reachable_from_nf():
     expr_surface = {"add", "sub", "mul", "truediv", "mod", "pow",
                     "eq", "ne", "lt", "le", "gt", "ge", "and_", "or_",
                     "not_", "isin", "is_null", "cumsum", "shift", "where",
+                    "rolling",
                     "str_len", "str_contains", "str_startswith",
                     "str_endswith", "str_eq"}
     reachable = set(nf.__all__) | table_surface | chain_surface | expr_surface

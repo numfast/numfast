@@ -11,15 +11,15 @@ Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
 
 | Layer | What it is | Stability |
 |---|---|---|
-| **Consumer facade** | the 46-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
+| **Consumer facade** | the 47-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
 | **Package boundary** | `Series`, `Table`, `from_pandas`, `to_arrow`, `native_info()`, `gpu_capabilities()`, `get_kernel()` | Stable within 0.2.x |
 | **Kernel-level names** | `nf.cumsum`, `nf.shift`, `nf.unique`, `nf.lookup`, `nf.map_round`, `nf.rolling_mean`, `nf.returns`, `nf.fused`, `nf.rng_*` | **Unstable.** Lower-level, not in the v0 registry, may change shape. |
 
 ---
 
-## Layer 1 — the consumer facade (46 names)
+## Layer 1 — the consumer facade (47 names)
 
-The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_46_names_and_has_no_window`.
+The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`.
 
 ### Boundary adapters (6)
 
@@ -33,7 +33,7 @@ nf.to_arrow(x)           -> pa.Table
 ```
 
 `nf.from_pandas(frame)` also exists and is what the quickstart uses. It is a
-pandas entry point, not one of the 46 registry entries.
+pandas entry point, not one of the 47 registry entries.
 
 ### App (5)
 
@@ -64,9 +64,9 @@ out = ch.compile()   # -> Table
 
 `jobs()` is the semantic IR made visible: one node per column, no second IR
 anywhere. `Chain.material(col)` also exists on the class and takes a column; it
-is an internal helper and is not one of the 46 names.
+is an internal helper and is not one of the 47 names.
 
-### Expression (25)
+### Expression (26)
 
 | Group | Names |
 |---|---|
@@ -75,6 +75,7 @@ is an internal helper and is not one of the 46 names.
 | Logic / test | `and_` (`&`), `or_` (`|`), `not_` (`~`), `isin(list)`, `is_null()` |
 | Row-wise select | `where(cond, other)` — CASE; NULL cond takes `other`, result validity follows the chosen branch. The true branch is the expression itself; a literal true branch needs a column (no public `const` in v1) |
 | Positional | `cumsum()`, `shift(n)` |
+| Window | `rolling(agg, window, min_periods=None)` — trailing aggregate over the current row order; `agg` is `"sum"`, `"mean"`, `"min"`, `"max"` or `"stddev"` |
 | Text | `str_len()`, `str_contains(s)`, `str_startswith(s)`, `str_endswith(s)`, `str_eq(s)` |
 
 Notes that matter:
@@ -96,9 +97,9 @@ Notes that matter:
 
 ### Absent, on purpose
 
-`window` (rolling), `replace`, `fill_null`. Each is documented
-with its reason in [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) and summarised
-in the README.
+`replace`, `fill_null`, and the `window` verb itself (the v0 form is
+`Expr.rolling`, documented above). Each is documented with its reason in
+[KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) and summarised in the README.
 
 ---
 
@@ -224,7 +225,7 @@ unstable Layer 3.
 
 ## Layer 3 — kernel-level names (unstable)
 
-These are in `numfast.__all__`, are not part of the 46-name registry, and may
+These are in `numfast.__all__`, are not part of the 47-name registry, and may
 change shape between releases. They work on a single `Series`.
 
 ```python

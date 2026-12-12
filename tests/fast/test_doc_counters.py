@@ -22,10 +22,10 @@ WHY THESE AND NOT THE OTHERS. A counter qualifies here if the source of truth
 already exists in the tree and reading it costs nothing at test time:
 
   * `len(V0)` is the registry the Extension builds at import. Seven separate
-    assertions already pin it to 46 (test_consumer_surface,
+    assertions already pin it to 47 (test_consumer_surface,
     test_consumer_is_null, test_consumer_silent_regressions,
     test_release_blockers). What no assertion did was check the six places the
-    DOCUMENTATION states 46 -- README.md, README_PYPI.md, docs/API.md. A name
+    DOCUMENTATION states 47 -- README.md, README_PYPI.md, docs/API.md. A name
     added without a doc edit passes every test in this repository.
   * `TOTAL_EXPORTS` / `WRAPPED.length` / `SCOPE.statement` are generated in
     index.ts at module load, and the README quotes the sentence word for word.
@@ -131,8 +131,9 @@ def test_the_non_surface_counts_are_still_what_the_docs_say():
     for rel, pattern, claim in OTHER_COUNTS:
         m = re.search(pattern, _text(rel))
         assert m, f"{rel} no longer states {claim}"
-        # 2 = names absent from v0 (README: window, replace); 25 = the
-        # expression vocabulary (where joined in CASE, or_ in Kleene 3VL).
-        assert int(m.group(1)) in (2, 25), (
+        # 2 = names absent from v0 (README: the window verb, replace);
+        # 26 = the expression vocabulary (where joined in CASE, or_ in
+        # Kleene 3VL, rolling in Window).
+        assert int(m.group(1)) in (2, 26), (
             f"{rel} changed {claim} to {m.group(1)}. If that is a correction, "
             f"update this file with the new value and say why in the commit.")

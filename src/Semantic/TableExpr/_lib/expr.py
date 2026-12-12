@@ -178,6 +178,36 @@ class Expr:
     def shift(self, periods):
         return _scan("shift", int(periods), self)
 
+    # -- window (v0: trailing aggregates over the current row order) ------
+    def rolling(self, agg, window, min_periods=None):
+        """Trailing-window aggregate: row i covers rows [i-window+1, i].
+
+        `agg` is "sum", "mean", "min", "max" or "stddev". NULL rows are
+        skipped, `min_periods` counts VALID observations (default: window,
+        allowed 1..window), mean/stddev divide by that count and stddev is
+        ddof=0. A valid NaN is an observation and propagates, window-locally.
+        Result dtypes: sum keeps the float lane but widens int to int64,
+        mean/stddev are float64, min/max keep the source lane; bool and text
+        sources are refused at bind time. No `partition_by`: the window is
+        the current row order.
+        """
+        if not isinstance(agg, str) or agg not in _ROLLING_AGGS:
+            raise ValueError(
+                f"rolling agg must be one of {tuple(_ROLLING_AGGS)}, got "
+                f"{agg!r}. Fix: pass 'sum', 'mean', 'min', 'max' or 'stddev'.")
+        if (isinstance(window, bool) or not isinstance(window, int)
+                or window < 1):
+            raise ValueError(
+                f"rolling window must be an int >= 1, got {window!r}. "
+                "Fix: pass window >= 1.")
+        mp = window if min_periods is None else min_periods
+        if (isinstance(mp, bool) or not isinstance(mp, int)
+                or not 1 <= mp <= window):
+            raise ValueError(
+                f"rolling min_periods must be an int in [1, window], got "
+                f"{min_periods!r}. Fix: pass 1 <= min_periods <= window.")
+        return _roll(_ROLLING_AGGS[agg], window, mp, self)
+
     # -- text ------------------------------------------------------------
     def str_len(self):
         return Expr("text", self.name, ("str_len", None))
@@ -285,6 +315,19 @@ class Expr:
     __hash__ = None
 
 
+#: rolling agg name -> ABI v2 typed discriminator. Mirrors
+#: Semantic/IR ROLLING_AGG_CODE: the code is a frozen ABI constant, so each
+#: layer speaks it locally instead of importing across Extensions.
+_ROLLING_AGGS = {"sum": 0, "mean": 1, "min": 2, "max": 3, "stddev": 4}
+
+
+def _roll(agg, window, mp, src):
+    """One `rolling` aggregate over `src` (same flat/nested split as `_scan`)."""
+    if isinstance(src, Expr) and src.kind == "col":
+        return Expr("rolling", src.name, (agg, window, mp))
+    return Expr("rolling", None, (agg, window, mp, src))
+
+
 def _scan(op, arg, src):
     """One `cumsum`/`shift` over `src`.
 
@@ -358,6 +401,14 @@ def expr_key(expr):
             source = expr.arg[2] if len(expr.arg) == 3 else expr.name
             return ("scan", scan_op, expr_key(source),
                     _scalar_key(expr.arg[1]))
+        if kind == "rolling":
+            # (agg, window, min_periods) plus the SOURCE, exactly like scan:
+            # the source lives in `name` (flat) or arg[3] (nested), and
+            # neither appears in repr - a repr-keyed memo would hand
+            # c('a').rolling(...) back for c('b').rolling(...).
+            agg, window, mp = expr.arg[:3]
+            source = expr.arg[3] if len(expr.arg) == 4 else expr.name
+            return ("rolling", agg, window, mp, expr_key(source))
         if kind == "text":
             return ("text", expr.name, expr.arg[0], _scalar_key(expr.arg[1]))
         if kind == "isin":
@@ -376,6 +427,11 @@ def expr_key(expr):
         if kind == "logic":
             op, a, b = expr.arg
             return ("logic", op, expr_key(a), expr_key(b))
+        if kind == "where":
+            then_e, cond_e, else_e = expr.arg
+            return ("where", expr_key(then_e), expr_key(cond_e),
+                    expr_key(else_e) if isinstance(else_e, Expr)
+                    else _scalar_key(else_e))
         return (kind, repr(expr))
     if isinstance(expr, str):
         return ("col", expr)

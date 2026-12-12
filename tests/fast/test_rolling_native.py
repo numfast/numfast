@@ -457,3 +457,51 @@ def test_native_extended_scan(lib):
         vals = off + np.arange(600, dtype=np.float64) * abs(off) * 1e-13
         rows += _check_case(lib, "stddev", f64, vals, np.ones(600, bool), 4096, 1)
     assert rows >= 20000
+
+
+def test_float_sum_ordinary_dynamic_range_is_within_ulp(lib):
+    """Within a moderate dynamic range the DD-prefix sum stays exact-ish."""
+    rng = np.random.default_rng(42)
+    f64 = np.dtype(np.float64)
+    rows = 0
+    for _ in range(200):
+        w = int(rng.choice([2, 8, 50]))
+        ex = rng.integers(-40, 41, size=w)
+        vals = (rng.choice([-1.0, 1.0], w) * rng.uniform(1.0, 2.0, w)
+                * 2.0 ** ex)
+        rc, out, _, _ = _raw_call(lib, "sum", f64, vals, np.ones(w, bool), w, w)
+        assert rc == 0
+        exact = float(sum((Fraction(v) for v in vals), Fraction(0)))
+        if exact == 0:
+            continue
+        rows += 1
+        assert ulp_err(out[w - 1], exact, f64) <= 2.0
+    assert rows >= 150
+
+
+def test_float_sum_dynamic_range_limitation_is_pinned(lib):
+    """KNOWN LIMITATION (documented): DD-prefix float sum has a finite range.
+
+    The prefix accumulator carries ~106 bits relative to the LARGEST running
+    value, so a window whose exact sum sits far below that resolution is
+    returned as 0. This pins the measured boundary so a future fix has to
+    update it deliberately - it is not a contract.
+    """
+    f64 = np.dtype(np.float64)
+    rng = np.random.default_rng(7)
+    n = 400
+    ex = rng.integers(-1000, 1000, size=n)
+    vals = np.ldexp(rng.choice([-1.0, 1.0], n) * rng.uniform(1.0, 2.0, n), ex)
+    vals[-2], vals[-1] = 2e-100, 1e-100
+    rc, out, _, _ = _raw_call(lib, "sum", f64, vals, np.ones(n, bool), 2, 2)
+    assert rc == 0
+    exact = float(Fraction(vals[-2]) + Fraction(vals[-1]))
+    prefix = float(np.max(np.abs(vals[:-2])))
+    assert prefix / exact > 2.0 ** 60          # beyond the measured boundary
+    # KNOWN LIMITATION: with more than ~2^60 dynamic range the small window
+    # sum can be lost entirely. The disjunction keeps this test green when a
+    # future fix returns the exact value (then the 2-ulp check applies).
+    assert out[-1] == 0.0 or ulp_err(out[-1], exact, f64) <= 2.0
+    # Always valid, before and after a fix: the error stays below the DD
+    # resolution of the accumulated prefix.
+    assert abs(out[-1] - exact) <= 2.0 ** -100 * prefix

@@ -30,6 +30,7 @@ NODE_ALIAS = {
     "sort": "ir_sort",
     "slice": "ir_slice",
     "reduce": "ir_reduce",
+    "rolling_agg": "ir_rolling_agg",
     "cumsum": "ir_cumsum",
     "shift": "ir_shift",
     "groupby_multi": "ir_groupby_multi",

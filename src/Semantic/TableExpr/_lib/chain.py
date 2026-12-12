@@ -262,6 +262,23 @@ def _single_key(keys):
         "for composite groupby")
 
 
+def _rolling_dtype(src_dtype, agg):
+    """Contract result dtype of `rolling(agg)` over `src_dtype`.
+
+    None when the source is not one of the four numeric lanes (bool and text
+    are refused at bind). Mirrors WINDOW_CONTRACT.md section 4: integer sum
+    widens to int64, mean/stddev are always float64, min/max and float sum
+    preserve the source lane.
+    """
+    if src_dtype not in ("int32", "int64", "float32", "float64"):
+        return None
+    if agg in (1, 4):  # mean, stddev
+        return "float64"
+    if agg == 0 and src_dtype in ("int32", "int64"):  # integer sum
+        return "int64"
+    return src_dtype
+
+
 def _where_literal(value):
     """(scalar, logical dtype) a `where` literal branch is emitted with.
 
@@ -439,6 +456,9 @@ class Chain:
                 return "bool"
             if expr.kind == "null":
                 return "bool"
+            if expr.kind == "rolling":
+                source = expr.arg[3] if len(expr.arg) == 4 else expr.name
+                return _rolling_dtype(self._dtype_of(source, op), expr.arg[0])
         return None
 
     def _buffers(self):
@@ -1152,6 +1172,30 @@ class Chain:
                 if scan_op == "cumsum":
                     return self._emit("cumsum", out, snode), sdtype
                 return self._emit("shift", out, snode, arg), sdtype
+            if expr.kind == "rolling":
+                agg, w, mp = expr.arg[0], expr.arg[1], expr.arg[2]
+                source = expr.arg[3] if len(expr.arg) == 4 else expr.name
+                snode, sdtype = self._bind(source, op)
+                odtype = _rolling_dtype(sdtype, agg)
+                if odtype is None:
+                    if sdtype is None:
+                        raise plan.fail(
+                            op,
+                            f"rolling cannot infer the dtype of {source!r} "
+                            "at bind time: arithmetic results carry no "
+                            "declared dtype in v0.",
+                            "roll a column whose dtype is declared (an "
+                            "ingested column, where(), or another rolling "
+                            "result): v0 has no cast")
+                    raise plan.fail(
+                        op,
+                        f"rolling needs an int32/int64/float32/float64 "
+                        f"column, {source!r} is {sdtype!r}.",
+                        "use a numeric column: bool and text have no window "
+                        "aggregate")
+                out = self._next("rw")
+                out = self._emit("rolling_agg", out, snode, agg, w, mp)
+                return out, odtype
             raise plan.fail(op, f"unsupported expression {expr!r}.",
                             "use filter(q.c('x') > 0)")
         if isinstance(expr, str):
