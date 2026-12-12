@@ -84,8 +84,8 @@ logical values are `int32` and narrowing them silently would be a wrong answer
 rather than a slow one. A query needing a conditional (`CASE`) cannot be
 expressed at all: there is no such primitive.
 
-**The GPU does 15 of 33 operations**, measured on one RTX 2060 over Vulkan. The
-other 18 run on the CPU and are listed by `nf.app().gpu_capabilities()`. The
+**The GPU does 15 of 34 operations**, measured on one RTX 2060 over Vulkan. The
+other 19 run on the CPU and are listed by `nf.app().gpu_capabilities()`. The
 recorded GPU timings at the sizes measured were **slower than the CPU path**. The
 GPU backend produces the same computed results and supports batch execution, but
 the current API does **not** provide a GPU-resident Table/Series; operation

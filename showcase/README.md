@@ -219,7 +219,7 @@ confusing `BackendUnavailable` without it.
 | no GPU-residency verb exists | `test_the_surface_has_no_gpu_residency_verb` |
 | no residency claim in prose, notebooks or notebook outputs | `test_no_public_document_claims_gpu_residency`, `test_no_public_notebook_claims_gpu_residency` |
 | the notebook guard itself fires | `test_the_notebook_guard_catches_a_claim_on_every_channel` |
-| 15 of 33 ops on GPU, 18 CPU-only | `test_gpu_disclosure.py`, measured at run time |
+| 15 of 34 ops on GPU, 19 CPU-only | `test_gpu_disclosure.py`, measured at run time |
 | 86 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
 | the `.wasm` is the build `BUILD.json` records | `numfast-native/ts/test/artifact.mjs` sha256 check, reproduced in `03` |
 | the documented CPU/GPU figures | `calibration_dataset.json`, `source: "measured:seed42"` |

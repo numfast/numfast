@@ -1912,7 +1912,7 @@ class App:
         `chunkable_hints`, `note`) and adds the disclosure the public surface
         used to withhold:
 
-          op_count / gpu_op_count / cpu_only_op_count  -- the 15-of-33 split
+          op_count / gpu_op_count / cpu_only_op_count  -- the 15-of-34 split
           gpu_ops        -- the operations that execute on the GPU
           cpu_only_ops   -- the operations that execute on the CPU
           gpu_note       -- the GPU driver's own per-op note, verbatim

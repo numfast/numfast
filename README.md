@@ -25,12 +25,12 @@ Read this page to decide whether it is useful to you in thirty seconds:
 * **What it does well, and where it is slower than DuckDB** — where it loses, it
   loses on high-cardinality grouping by several times rather than a few percent.
   That is not a footnote, it is the main performance fact.
-* **What works today, and what does not** — the 33 operations, the guards, and
+* **What works today, and what does not** — the 34 operations, the guards, and
   the refusals you can rely on.
 * **What is absent** — `window` and `replace` are not in the API (`join` arrived as `nf.join`).
   The reasons are named too.
-* **What the GPU does** — 15 of 33 operations, measured on one RTX 2060 over
-  Vulkan. The other 18 run on the CPU. No GPU speedup is claimed anywhere.
+* **What the GPU does** — 15 of 34 operations, measured on one RTX 2060 over
+  Vulkan. The other 19 run on the CPU. No GPU speedup is claimed anywhere.
 * **[Known limitations](KNOWN_LIMITATIONS.md)** — every entry tagged by how sure
   we are, with a reproduction. Read it before you rely on anything.
 * **[Licence](#licence)** — AGPL-3.0-only, with the Corresponding Source inside
@@ -148,7 +148,7 @@ More examples, each one runnable and each one with its real output:
 
 ## What works today
 
-**33 operations, all of them exact on `int32`. 15 have a GPU implementation; 18
+**34 operations, all of them exact on `int32`. 15 have a GPU implementation; 19
 are CPU-only and say so rather than falling back silently.**
 
 | | Count | Detail |
@@ -203,7 +203,7 @@ refusals you can rely on:**
 | ordering a TEXT column (`< <= > >=`) | `filter` raises: ordering on text needs a collation the engine does not define. Use `str_eq` / `isin` / `str_len`. |
 | an `int64` value outside `int32` in an `int32` column | raises rather than wrapping. |
 | a BIGINT key or literal (ClickBench's `UserID`, `URLHash`, …) | raises rather than narrowing. |
-| `backend='gpu'` on a graph using one of the 18 CPU-only ops | `RuntimeError` naming `op:<name>`. There is no silent CPU fallback. |
+| `backend='gpu'` on a graph using one of the 19 CPU-only ops | `RuntimeError` naming `op:<name>`. There is no silent CPU fallback. |
 | a fused GPU indicator plan with a parameter key no operation consumes | raises, naming the output, the key, the op and that op's accepted keys. Dropping the key silently used to re-root the body to the wrong input. |
 
 Full surface, with signatures and worked output:
@@ -229,7 +229,7 @@ normative for the semantic contract.
 │ Runtime/Runtime    job → IR → optimise → plan → execute     │
 ├─────────────────────────────────────────────────────────────┤
 │ Drivers/CPU        NumPy-backed reference executor (FROZEN)  │
-│ Drivers/GPU        wgpu-py / WGSL, 15 of 33 ops             │
+│ Drivers/GPU        wgpu-py / WGSL, 15 of 34 ops             │
 │ Drivers/GroupedHash, GroupedHashMT                           │
 ├─────────────────────────────────────────────────────────────┤
 │ Storage            schema, dictionary coding, NFS            │
@@ -255,7 +255,7 @@ normative for the semantic contract.
   schedule, does not stream, does not own memory. The executor is the Python
   planner and the CPU driver.
 * **The GPU split** is by operation, declared at run time: `gpu_capabilities()`
-  reports **15 of 33** operations, with a `chunkable` hint and dispatch limits
+  reports **15 of 34** operations, with a `chunkable` hint and dispatch limits
   per operation. The other **18** are CPU-only and say so.
 * **The WASM path** compiles the same Rust kernels to
   `@numfast/kernels` (npm): a portable kernel library, **86 function exports, one
@@ -303,7 +303,7 @@ The GPU path runs through `wgpu-py` 0.31.1 (WebGPU over Vulkan/DX12; no CUDA).
 All GPU cost measurements in this repository were taken on **one** RTX 2060
 driving Vulkan.
 
-* **15 of 33** operations have a GPU implementation; **18 are CPU-only** and are
+* **15 of 34** operations have a GPU implementation; **19 are CPU-only** and are
   listed by `nf.app().gpu_capabilities()`.
 * The recorded GPU measurements at the sizes measured were **slower than the CPU
   path**. The GPU backend produces the same computed results and supports batch

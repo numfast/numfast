@@ -15,6 +15,7 @@ pub mod fir;
 pub mod map;
 pub mod notch;
 pub mod reduce;
+pub mod rolling;
 pub mod scan;
 pub mod select;
 pub mod shift;

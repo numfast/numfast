@@ -247,6 +247,43 @@ def ir_rolling_sum(out, inp, window, min_periods=None):
     return {"op": "rolling_sum", "inputs": [inp], "params": {"window": window, "min_periods": mp}, "out": out}
 
 
+#: Rolling-aggregate discriminator: a TYPED int code in the node params
+#: (owner decision O2), never a Python string name. The codes are ABI v2.
+ROLLING_AGG_CODE = {"sum": 0, "mean": 1, "min": 2, "max": 3, "stddev": 4}
+
+
+def ir_rolling_agg(out, inp, agg, window, min_periods=None):
+    """Rolling aggregate over ROW POSITION (window `[i-w+1, i]`), CPU-only v2.
+
+    Additive ABI v2 node. v1 `ir_rolling_sum` is untouched (its NaN/validity
+    semantics and row-based min_periods stay for Series.rolling_mean).
+
+    agg: int code from ROLLING_AGG_CODE (typed discriminator). window: int
+    >= 1. min_periods: int in [1, window], default window. Semantics: NULL
+    (validity) rows are skipped; a valid IEEE NaN counts as an observation and
+    propagates; mean/stddev divide by the count of valid observations; stddev
+    is ddof=0. The driver owns the dtype matrix and the exactness guards.
+    """
+    if not isinstance(inp, str) or not inp:
+        raise _err(f"rolling_agg input must be a non-empty series name, got {inp!r}.",
+                   "pass the column name")
+    codes = tuple(ROLLING_AGG_CODE.values())
+    if isinstance(agg, bool) or not isinstance(agg, int) or agg not in codes:
+        raise _err(f"rolling_agg agg must be one of the int codes {codes} "
+                   f"(sum/mean/min/max/stddev), got {agg!r}.",
+                   "pass ROLLING_AGG_CODE['sum'] etc.")
+    if isinstance(window, bool) or not isinstance(window, int) or window < 1:
+        raise _err(f"rolling window must be int >= 1, got {window!r}.",
+                   "pass window>=1")
+    mp = window if min_periods is None else min_periods
+    if isinstance(mp, bool) or not isinstance(mp, int) or not 1 <= mp <= window:
+        raise _err(f"rolling min_periods must be int in [1, window], got "
+                   f"{min_periods!r}.", "pass 1<=min_periods<=window")
+    return {"op": "rolling_agg", "inputs": [inp],
+            "params": {"agg": agg, "window": window, "min_periods": mp},
+            "out": out}
+
+
 def ir_shift(out, inp, periods):
     """Positional shift N->N (v1, CPU): periods>0 shifts right.
 

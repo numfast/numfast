@@ -90,7 +90,7 @@ the drivers implement — `series`, `compare`, `mask`, `filter`, `gather`, `redu
 and a few specialised ones.
 
 `app().capabilities()["ops"]` enumerates the live set at run time:
-**33 operations**, each with a dtype contract and a `chunkable` hint.
+**34 operations**, each with a dtype contract and a `chunkable` hint.
 
 Two properties worth knowing:
 
@@ -269,7 +269,7 @@ The split is by operation, declared at run time, not by wish:
 * **15 operations have a GPU implementation.** `series`, `pack_keys`, `compare`,
   `mask`, `filter`, `gather`, `reduce`, `groupby`, `groupby_multi`, `sort`,
   `slice`, `shift`, `map`, `cumsum`, `rng_fill_i32`.
-* **18 are CPU-only**, and asking for the GPU on a graph that uses one raises and
+* **19 are CPU-only**, and asking for the GPU on a graph that uses one raises and
   names it.
 * Several GPU operations are **hybrids**: `reduce` computes GPU partials and
   finishes in int64/float64 on the host; `groupby` accumulates WGSL partial

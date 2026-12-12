@@ -99,7 +99,7 @@ def _has_gpu_extension():
 # graph -- not about the op's data path.
 
 def _series_jobs(alias):
-    """op -> jobs list, for all 18 CPU-only operations."""
+    """op -> jobs list, for all 19 CPU-only operations."""
     i32 = [3, 1, 2]
     f32 = np.array([1.0, 2.0, 3.0], dtype=np.float32)
     ser = lambda tag, v, d="int32": alias["ir_series"](tag, v, d)
@@ -116,6 +116,8 @@ def _series_jobs(alias):
         "rng_permutation": [alias["ir_rng_permutation"]("x", 3, 42, 0, 0)],
         "rng_sample_no_replace": [
             alias["ir_rng_sample_no_replace"]("x", 3, 2, 42, 0, 0)],
+        "rolling_agg": [ser("s", i32),
+                        alias["ir_rolling_agg"]("x", "s", 0, 2)],
         "rolling_sum": [ser("s", i32), alias["ir_rolling_sum"]("x", "s", 2)],
         "text_contains": [codes, alias["ir_text_contains"]("x", "c", "a")],
         "text_endswith": [codes, alias["ir_text_endswith"]("x", "c", "a")],
@@ -139,7 +141,7 @@ def _series_jobs(alias):
 def test_capabilities_report_the_gpu_op_count():
     """FAILS BEFORE: capabilities() had no gpu_op_count key at all.
 
-    The disclosure is the whole point -- 15 of 33, stated by a public call --
+    The disclosure is the whole point -- 15 of 34, stated by a public call --
     so the count is asserted AND derived, from the two live capability
     records. If a kernel is added to one set and not the other, both halves
     fail together instead of the published sentence quietly going stale.
@@ -148,9 +150,9 @@ def test_capabilities_report_the_gpu_op_count():
     caps = nf.app().capabilities()
     gpu = nf.gpu_capabilities()
 
-    assert caps["op_count"] == 33, caps["op_count"]
+    assert caps["op_count"] == 34, caps["op_count"]
     assert caps["gpu_op_count"] == 15, caps["gpu_op_count"]
-    assert caps["cpu_only_op_count"] == 18, caps["cpu_only_op_count"]
+    assert caps["cpu_only_op_count"] == 19, caps["cpu_only_op_count"]
 
     # derived, not asserted: the numbers must follow the records
     assert caps["op_count"] == len(caps["ops"])
@@ -190,7 +192,7 @@ def test_cpu_only_ops_are_named_and_complete():
     expected = [
         "encode_pattern", "group_count_distinct", "lookup", "map_round",
         "rng_compat", "rng_fill_f64", "rng_permutation",
-        "rng_sample_no_replace", "rolling_sum", "text_contains",
+        "rng_sample_no_replace", "rolling_agg", "rolling_sum", "text_contains",
         "text_endswith", "text_equals", "text_length", "text_regex_replace",
         "text_startswith", "unique", "unique_inverse", "where",
     ]
@@ -274,7 +276,7 @@ def test_gpu_capabilities_is_on_the_public_surface():
 def test_every_cpu_only_op_is_a_named_gpu_blocker():
     """Locks the G3 clause the disclosure now makes in public.
 
-    For all 18, without exception: `select_backend` names the op as an
+    For all 19, without exception: `select_backend` names the op as an
     `op:<name>` blocker, and `evaluate(graph, 'gpu', n)` raises RuntimeError
     whose message CONTAINS that `op:<name>`. A silent CPU fallback would
     return a value instead of raising, and a raise that did not name the op

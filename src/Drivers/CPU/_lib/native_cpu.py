@@ -10,6 +10,8 @@ manifest wiring (alias/mods/setup) happens only after proof.
 Contract: every wrapper has identical outputs with backend available or
 not (available=False never breaks correctness, only speed). Backend
 absence (missing DLL, NUMFAST_NATIVE_DISABLE=1) -> numpy fallback.
+EXCEPTION: the Window `rolling_agg` wrappers have NO fallback - the CPU
+driver refuses loudly when the rolling symbols are absent (WINDOW_CONTRACT).
 """
 
 # ONE documented exception to the NO-INTERNAL-IMPORTS rule above:
@@ -64,6 +66,7 @@ _select_ok = None  # memoized select/mask entry points (new ABI, optional until 
 _shift_ok = None  # memoized shift entry points (same optional-ABI discipline)
 _map_ok = None  # memoized map entry points (same optional-ABI discipline)
 _cumsum_ok = None  # memoized cumsum entry points (same optional-ABI discipline)
+_rolling_ok = None  # memoized rolling entry points (Window: NO fallback)
 
 
 def _abi_key():
@@ -93,7 +96,7 @@ def _abi_key():
 def _probe():
     global _lib, _why, _probe_env, _lib_gen
     global _select_ok, _shift_ok, _map_ok, _cumsum_ok
-    global _rng_ok
+    global _rolling_ok, _rng_ok
     key = (os.environ.get("NUMFAST_NATIVE_DISABLE"),
            os.environ.get("NUMFAST_NATIVE_DLL", _DLL_DEFAULT))
     if key == _probe_env and _why != "unprobed":
@@ -107,6 +110,7 @@ def _probe():
     _shift_ok = None  # DLL identity changed -> re-probe shift entry points
     _map_ok = None  # DLL identity changed -> re-probe map entry points
     _cumsum_ok = None  # DLL identity changed -> re-probe cumsum entry points
+    _rolling_ok = None  # DLL identity changed -> re-probe rolling entry points
     # argtypes are set on the CDLL OBJECT, so a new CDLL has none. Without
     # this reset `_rng_ok` stays True and `_req_rng()` hands out the fresh
     # un-argtyped lib: every RNG call then raises ctypes.ArgumentError
@@ -1069,6 +1073,131 @@ _MAP_SYMBOLS = ("nf_map_i32", "nf_map_scalar_i32", "nf_map_fscalar_i32",
                 "nf_map_f32", "nf_map_scalar_f32",
                 "nf_map_f32_divpow", "nf_map_scalar_f32_divpow",
                 "nf_map_f64", "nf_map_scalar_f64")
+
+
+# Window `rolling_agg` entry points: additive ABI v2 in the same DLL.
+# NO FALLBACK: the CPU driver refuses loudly when these are missing
+# (WINDOW_CONTRACT.md - the Rust kernels are the only production path).
+_ROLLING_EXPORTS = (
+    "nf_rolling_sum_i32", "nf_rolling_sum_i64",
+    "nf_rolling_mean_i32", "nf_rolling_mean_i64",
+    "nf_rolling_min_i32", "nf_rolling_min_i64",
+    "nf_rolling_min_f32", "nf_rolling_min_f64",
+    "nf_rolling_max_i32", "nf_rolling_max_i64",
+    "nf_rolling_max_f32", "nf_rolling_max_f64",
+    "nf_rolling_stddev_i32", "nf_rolling_stddev_i64",
+    "nf_rolling_sum_f32", "nf_rolling_sum_f64",
+    "nf_rolling_mean_f32", "nf_rolling_mean_f64",
+    "nf_rolling_stddev_f32", "nf_rolling_stddev_f64",
+)
+_ROLLING_ERR = frozenset((
+    "nf_rolling_sum_i32", "nf_rolling_sum_i64",
+    "nf_rolling_stddev_i32", "nf_rolling_stddev_i64",
+))
+
+#: agg name -> (int lanes, float lanes) symbol suffix tables.
+_ROLLING_LANE = {np.dtype(np.int32): "i32", np.dtype(np.int64): "i64",
+                 np.dtype(np.float32): "f32", np.dtype(np.float64): "f64"}
+#: agg name -> result dtype per input kind (contract table, WINDOW_CONTRACT 4).
+_ROLLING_OUT = {
+    "sum": {"int": np.int64, "float": None},      # float sum keeps the lane
+    "mean": {"int": np.float64, "float": np.float64},
+    "min": {"int": None, "float": None},          # dtype preserved
+    "max": {"int": None, "float": None},
+    "stddev": {"int": np.float64, "float": np.float64},
+}
+
+
+def _req_rolling():
+    """Rolling entry points (nf_rolling_* x20): lib or None.
+
+    Unlike the other optional-ABI memos, None here is NOT a fallback
+    signal: the Window production path has no NumPy/Python alternative,
+    so the CPU driver must refuse loudly (WINDOW_CONTRACT.md).
+    """
+    global _rolling_ok
+    _probe()
+    if _lib is None:
+        return None
+    if _rolling_ok is None:
+        try:
+            base = [ctypes.c_void_p] * 2 + [ctypes.c_size_t] * 3 + [ctypes.c_void_p] * 2
+            for name in _ROLLING_EXPORTS:
+                fn = getattr(_lib, name)
+                fn.argtypes = base + ([ctypes.c_void_p] if name in _ROLLING_ERR else [])
+                fn.restype = ctypes.c_int32
+            # Touch one symbol to force lazy Windows lookup now.
+            _ = _lib.nf_rolling_sum_i32
+            _rolling_ok = True
+        except (OSError, AttributeError, ValueError):
+            _rolling_ok = False
+    return _lib if _rolling_ok else None
+
+
+def rolling_available():
+    """True when the Window rolling entry points are present (env-aware)."""
+    return _req_rolling() is not None
+
+
+def rolling_agg(src, valid, agg, window, min_periods):
+    """Window aggregate over the native Rust kernels (NO fallback).
+
+    src: int32/int64/float32/float64 contiguous values; valid: bool/uint8
+    validity (NULL rows are skipped); agg: sum/mean/min/max/stddev;
+    window >= 1, 1 <= min_periods <= window. Returns (out, out_valid) with
+    the contract result dtype, or None when the rolling capability is
+    absent (caller must refuse loudly - never compute a fallback here).
+    Overflow / exact-arithmetic failures raise ValueError with the row.
+    """
+    lib = _req_rolling()
+    if lib is None:
+        return None
+    src = np.ascontiguousarray(src)
+    lane = _ROLLING_LANE.get(src.dtype)
+    if lane is None:
+        raise ValueError(f"rolling_agg: no native lane for dtype {src.dtype}")
+    if agg not in _ROLLING_OUT:
+        raise ValueError(f"rolling_agg: unknown agg {agg!r}")
+    n = int(src.size)
+    valid8 = np.ascontiguousarray(np.asarray(valid, dtype=bool).ravel(), dtype=np.uint8)
+    if valid8.size != n:
+        raise ValueError(f"rolling_agg: validity size {valid8.size} != values {n}")
+    kind = "int" if src.dtype.kind in "iu" else "float"
+    out_dt = _ROLLING_OUT[agg][kind] or src.dtype
+    out = np.zeros(n, dtype=out_dt)
+    out_valid = np.zeros(n, dtype=np.uint8)
+    name = "nf_rolling_%s_%s" % (agg, lane)
+    fn = getattr(lib, name)
+    w = int(window)
+    mp = int(min_periods)
+    if n == 0:
+        return out, out_valid.astype(bool)
+    if name in _ROLLING_ERR:
+        err = ctypes.c_size_t(0)
+        rc = fn(src.ctypes.data, valid8.ctypes.data, n, w, mp,
+                out.ctypes.data, out_valid.ctypes.data, ctypes.byref(err))
+    else:
+        err = None
+        rc = fn(src.ctypes.data, valid8.ctypes.data, n, w, mp,
+                out.ctypes.data, out_valid.ctypes.data)
+    if rc == 0:
+        return out, out_valid.astype(bool)
+    row = int(err.value) if err is not None else -1
+    if rc == -2:
+        lo = max(0, row - w + 1)
+        obs = np.asarray(src[lo:row + 1])[np.asarray(valid[lo:row + 1], dtype=bool)]
+        total = sum(int(v) for v in obs)
+        raise ValueError(
+            f"rolling_agg sum row {row}, window {w}: exact total {total} "
+            f"is outside int64 [-{2 ** 63}, {2 ** 63 - 1}] "
+            "Fix: use a narrower window or scale the values down")
+    if rc == -3:
+        raise ValueError(
+            f"rolling_agg stddev row {row}, window {w}: the exact arithmetic "
+            "exceeded its proven bounds Fix: reduce the window or the value magnitudes")
+    raise ValueError(
+        f"rolling_agg {agg} ({lane}): native call failed rc={rc} "
+        f"(window={w}, min_periods={mp}) Fix: check window/min_periods")
 
 
 def _req_map():

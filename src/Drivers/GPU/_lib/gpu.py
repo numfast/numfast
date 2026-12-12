@@ -2357,6 +2357,7 @@ def gpu_capability_impl():
                  "rng_permutation=global ordering + sequential draw stream; "
                  "rng_sample_no_replace=sequential draw stream; "
                  "rolling_sum=sequential dependency (window halo); "
+                 "rolling_agg=sequential dependency (window halo); "
                  "text_*=host-side string domain (UTF-8/regex); "
                  "unique=global ordering (sorted distinct set); "
                  "unique_inverse=global ordering (sorted unique + inverse map); "

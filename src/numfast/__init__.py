@@ -753,8 +753,8 @@ def gpu_capabilities() -> dict[str, Any]:
     internal. This mirrors ``capabilities()`` / ``App.gpu_capabilities()``
     -- a curated public name over an internal record.
 
-    Honest scope, measured on this checkout: **15 of 33** operations execute
-    on the GPU; the remaining 18 are CPU-only. Requesting ``backend='gpu'``
+    Honest scope, measured on this checkout: **15 of 34** operations execute
+    on the GPU; the remaining 19 are CPU-only. Requesting ``backend='gpu'``
     for a graph that uses a CPU-only operation raises an error naming it --
     there is no silent CPU fallback. ``backend='auto'`` resolves to the CPU
     unless a measured calibration reports a strictly lower GPU host cost.

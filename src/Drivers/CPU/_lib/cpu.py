@@ -59,6 +59,7 @@ from _lib.native_cpu import pack_i32_direct as _native_pack
 from _lib.native_cpu import pack_sum_count_f64 as _fused_f64
 from _lib.native_cpu import pack_sum_count_i32 as _fused_i32
 from _lib.native_cpu import resolve_on_worse as _resolve_on_worse
+from _lib.native_cpu import rolling_agg as _native_rolling
 from _lib.native_cpu import rng_available as _rng_native_available
 from _lib.native_cpu import rng_compat_runif_native as _rng_compat_runif_n
 from _lib.native_cpu import rng_compat_sample_native as _rng_compat_sample_n
@@ -78,6 +79,7 @@ from _lib.native_cpu import text_equals_buffers as _native_text_eq
 from _lib.native_cpu import text_length_buffers as _native_text_len
 from _lib.native_cpu import text_startswith_buffers as _native_text_head
 from _lib.native_cpu import unique_inverse as _native_unique_inv
+from _lib.native_cpu import why as _native_why
 from _lib.rng import compat_runif as _rng_compat_runif_fb
 from _lib.rng import compat_sample as _rng_compat_sample_fb
 from _lib.rng import fill_f64 as _rng_fill_f64_fb
@@ -1460,6 +1462,150 @@ def _kleene_mask_valid(bufs, a_name, b_name, op):
     if op == "and":
         return (va & ~a) | (vb & ~b) | (va & vb)
     return (va & a) | (vb & b) | (va & vb)
+
+
+# rolling_agg agg codes: the ABI v2 typed discriminator, mirroring
+# IR.ROLLING_AGG_CODE (the driver never imports Semantic).
+_R_SUM, _R_MEAN, _R_MIN, _R_MAX, _R_STDDEV = 0, 1, 2, 3, 4
+_R_NAMES = {_R_SUM: "sum", _R_MEAN: "mean", _R_MIN: "min",
+            _R_MAX: "max", _R_STDDEV: "stddev"}
+
+# REFERENCE PROTOTYPES ONLY - the dispatch below NEVER calls these.
+# The Window production path is the native Rust kernels through
+# `_native_rolling` (WINDOW_CONTRACT.md); these Python/NumPy mirrors of the
+# contract remain as readable references, never as a runtime fallback.
+_INT64_MIN, _INT64_MAX = -(2 ** 63), 2 ** 63 - 1
+_TWO53 = 2 ** 53
+
+
+def _abs_sum_exact(x, valid):
+    """sum(|x_i|) over valid rows as a Python int (INT64_MIN-safe).
+
+    |x| is taken on the uint64 two's-complement magnitude, so INT64_MIN
+    (magnitude 2**63) cannot overflow; the hi/lo 32-bit split keeps each
+    uint64 partial exact for n < 2**32.
+    """
+    if x.size >= 2 ** 32:
+        # The uint64 partial sums below are exact only for n < 2**32
+        # (hi <= n*2**31, lo <= n*(2**32-1)). Do not rely on the row-count
+        # format: answer "not provably small" and let the caller take the
+        # exact path.
+        return _INT64_MAX + 1
+    xv = np.where(valid, np.asarray(x), 0).astype(np.int64, copy=False)
+    u = xv.view(np.uint64)
+    mag = np.where(xv < 0, (~u) + np.uint64(1), u)
+    hi = int(np.sum(mag >> np.uint64(32), dtype=np.uint64))
+    lo = int(np.sum(mag & np.uint64(0xFFFFFFFF), dtype=np.uint64))
+    return hi * 2 ** 32 + lo
+
+
+def _exact_div(num, den):
+    """Correctly rounded num/den for Python ints.
+
+    If both operands are exactly representable in float64 the IEEE division
+    is correctly rounded by definition; otherwise CPython's int/int true
+    division (correctly rounded) is used. This is the measured 41 ms vs
+    575 ms hybrid that keeps the 0.5/4 ulp bounds.
+    """
+    if -_TWO53 <= num <= _TWO53 and den <= _TWO53:
+        return float(num) / float(den)
+    return num / den
+
+
+def _rolling_counts(valid, w, mp):
+    """(k_i, present_i): valid observations per window and the gate."""
+    n = valid.size
+    pref = np.zeros(n + 1, dtype=np.int64)
+    np.cumsum(valid, out=pref[1:])
+    idx = np.arange(n)
+    lo = np.maximum(0, idx - w + 1)
+    k = pref[idx + 1] - pref[lo]
+    return k, k >= mp
+
+
+def _rolling_int_sum(x, valid, present, k, w, mean):
+    """Rolling integer sum/mean: guarded int64 prefix + exact fallback.
+
+    Guard G1: sum|x| <= INT64_MAX makes every int64 prefix and window
+    difference exact (a window sum is bounded by sum|x|). Outside the guard
+    the Python-int prefix is used with a per-row int64 range check.
+    """
+    n = x.size
+    if _abs_sum_exact(x, valid) <= _INT64_MAX:
+        xv = np.where(valid, np.asarray(x), 0).astype(np.int64, copy=False)
+        pref = np.zeros(n + 1, dtype=np.int64)
+        np.cumsum(xv, out=pref[1:])
+        lo = np.maximum(0, np.arange(n) - w + 1)
+        totals = pref[1:] - pref[lo]
+        out = np.zeros(n, dtype=np.float64 if mean else np.int64)
+        if mean:
+            safe = present & (np.abs(totals) <= _TWO53)
+            out[safe] = (totals[safe].astype(np.float64)
+                         / k[safe].astype(np.float64))
+            for i in np.nonzero(present & ~safe)[0]:
+                out[i] = _exact_div(int(totals[i]), int(k[i]))
+        else:
+            out[present] = totals[present]
+        return out
+    ints = [int(v) for v in np.asarray(x).tolist()]
+    vv = np.asarray(valid, dtype=bool).tolist()
+    pref = [0] * (n + 1)
+    acc = 0
+    for i in range(n):
+        if vv[i]:
+            acc += ints[i]
+        pref[i + 1] = acc
+    out = np.zeros(n, dtype=np.float64 if mean else np.int64)
+    for i in np.nonzero(present)[0]:
+        total = pref[i + 1] - pref[max(0, i - w + 1)]
+        if mean:
+            out[i] = _exact_div(total, int(k[i]))
+        elif not (_INT64_MIN <= total <= _INT64_MAX):
+            raise ValueError(
+                f"rolling_agg sum row {i}, window {w}: exact total {total} "
+                f"is outside int64 [{_INT64_MIN}, {_INT64_MAX}] "
+                "Fix: use a narrower window or scale the values down")
+        else:
+            out[i] = total
+    return out
+
+
+def _rolling_minmax(x, valid, present, w, is_max):
+    """Rolling min/max via monotonic deque (O(n)); NaN-window propagates.
+
+    A valid NaN is an observation but is never pushed into the ordering
+    structure; a per-window NaN counter forces the result to NaN and the
+    propagation is window-local (no sticky state).
+    """
+    from collections import deque
+    a = np.asarray(x)
+    n = a.size
+    out = np.zeros(n, dtype=a.dtype)
+    is_float = a.dtype.kind == "f"
+    nan_pref = None
+    if is_float:
+        nan_pref = np.zeros(n + 1, dtype=np.int64)
+        np.cumsum(valid & np.isnan(a), out=nan_pref[1:])
+    dq = deque()
+    for i in range(n):
+        if bool(valid[i]) and not (is_float and np.isnan(a[i])):
+            v = a[i]
+            if is_max:
+                while dq and a[dq[-1]] <= v:
+                    dq.pop()
+            else:
+                while dq and a[dq[-1]] >= v:
+                    dq.pop()
+            dq.append(i)
+        lo = max(0, i - w + 1)
+        while dq and dq[0] < lo:
+            dq.popleft()
+        if present[i]:
+            if is_float and nan_pref[i + 1] - nan_pref[lo]:
+                out[i] = np.nan
+            else:
+                out[i] = a[dq[0]]
+    return out
 
 
 def _measure_masks(bufs, cols, keep):
@@ -3432,6 +3578,45 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             if np.issubdtype(src.dtype, np.integer) and not np.isnan(out).any():
                 out = np.rint(out).astype(src.dtype)
             bufs[p["out"]] = out
+        elif op == "rolling_agg":
+            src_name = p["inputs"][0]
+            if (src_name + "#dictionary" in bufs
+                    or src_name + "#pattern" in bufs):
+                raise err(
+                    "rolling_agg on a TEXT column: v1 window is numeric only",
+                    fix="aggregate a numeric column", doc="")
+            if src_name + "#scaled" in bufs:
+                raise err(
+                    "rolling_agg on a scaled float64 column is not supported",
+                    fix="pass a plain float64 column", doc="")
+            src = np.asarray(bufs[src_name])
+            vin = bufs.get(src_name + "#validity")
+            n = int(src.shape[0])
+            valid = (np.ones(n, dtype=bool) if vin is None
+                     else np.asarray(vin, dtype=bool).ravel())
+            code = int(params["agg"])
+            w = int(params["window"])
+            mp = int(params["min_periods"])
+            if src.dtype not in (np.int32, np.int64, np.float32, np.float64):
+                raise err(
+                    f"rolling_agg needs an int32/int64/float32/float64 "
+                    f"column, got {src.dtype}",
+                    fix="pass a numeric column", doc="")
+            # Window production path: native Rust kernels ONLY. A missing
+            # rolling symbol is a loud capability error - never a NumPy or
+            # Python fallback (WINDOW_CONTRACT.md).
+            got = _native_rolling(src, valid, _R_NAMES[code], w, mp)
+            if got is None:
+                raise err(
+                    "CPU driver: native rolling capability is missing: "
+                    f"nf_rolling_* symbols not found ({_native_why()})",
+                    fix="rebuild numfast-native (cargo build --release) and "
+                        "point NUMFAST_NATIVE_DLL at the fresh DLL",
+                    doc="")
+            out, ovalid = got
+            bufs[p["out"]] = out
+            if not bool(ovalid.all()):
+                bufs[p["out"] + "#validity"] = np.ascontiguousarray(ovalid)
         elif op == "shift":
             a = bufs[p["inputs"][0]]
             periods = params.get("periods", 0)
@@ -4368,7 +4553,7 @@ def cpu_capability_impl():
     """capability() -> {ops, max_dispatch, max_buffer_bytes, chunkable_hints}."""
     return {
         "ops": ["series", "map", "compare", "filter", "mask", "where", "gather", "sort", "slice", "reduce",
-                "rolling_sum", "shift", "cumsum", "groupby", "groupby_multi", "group_count_distinct", "pack_keys", "encode_pattern",
+                "rolling_sum", "rolling_agg", "shift", "cumsum", "groupby", "groupby_multi", "group_count_distinct", "pack_keys", "encode_pattern",
                 "text_length", "text_contains", "text_startswith", "text_endswith",
                 "text_equals", "text_regex_replace",
                 "rng_fill_i32", "rng_fill_f64", "rng_sample_no_replace", "rng_permutation",

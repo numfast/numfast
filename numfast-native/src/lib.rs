@@ -3042,3 +3042,222 @@ pub unsafe extern "C" fn nf_pair_insert_i64(
     let used = unsafe { borrow_mut(used, cap) };
     crate::pair_insert::pair_insert_i64(keys, vals, n, tkeys, tvals, used, cap)
 }
+
+// --- Window `rolling_agg` (ABI v2, additive): native kernels ---
+//
+// Production Window path (WINDOW_CONTRACT.md): these exports are the ONLY
+// runtime implementation; the CPU driver refuses loudly when a symbol is
+// missing and never falls back to NumPy/Python. Status codes are
+// `series::rolling::{OK, ERR_PARAMS, ERR_SUM_OVERFLOW, ERR_STDDEV}`:
+// -1 = null pointer or invalid window/min_periods, -2 = integer sum does
+// not fit int64 (err_row set), -3 = stddev exact-path failure (err_row set).
+// `err_row` is optional (nullable): when non-null it receives the row.
+
+/// Common contract of the rolling exports (caller-owned buffers, all
+/// contiguous): `src[0..n]` read-only input lanes, `valid[0..n]` validity
+/// bytes (0 = NULL/skip, nonzero = observation), `window`/`min_periods`
+/// the trailing-window shape (`1 <= min_periods <= window`), `out[0..n]`
+/// and `out_valid[0..n]` overwritten (absent rows: data 0, valid 0).
+/// Returns 0 ok, -1 null pointer / bad params. The window is capped at
+/// `n` internally (identical results, bounded deque allocation).
+macro_rules! rolling_ffi {
+    ($name:ident, $sty:ty, $oty:ty, $kernel:path, $doc:expr) => {
+        #[doc = $doc]
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $name(
+            src: *const $sty,
+            valid: *const u8,
+            n: usize,
+            window: usize,
+            min_periods: usize,
+            out: *mut $oty,
+            out_valid: *mut u8,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(src) || !non_null(valid) || !non_null(out) || !non_null(out_valid) {
+                return NULL_OR_ABORT;
+            }
+            if window == 0 || min_periods == 0 || min_periods > window {
+                return crate::series::rolling::ERR_PARAMS;
+            }
+            // SAFETY: upheld by caller contract above.
+            let src = unsafe { borrow(src, n) };
+            let valid = unsafe { borrow(valid, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            let w = window.min(n);
+            if min_periods > w {
+                // Every window has at most n observations, so every row is
+                // absent; this also keeps the deque allocation bounded.
+                for i in 0..n {
+                    out[i] = <$oty>::default();
+                    out_valid[i] = 0;
+                }
+                return OK;
+            }
+            let spec = crate::series::rolling::WindowSpec { window: w, min_periods };
+            $kernel(src, valid, spec, out, out_valid)
+        }
+    };
+}
+
+/// Same contract as [`rolling_ffi`], plus `err_row` (optional, nullable):
+/// the row reported by an overflow / exact-path failure.
+macro_rules! rolling_err_ffi {
+    ($name:ident, $sty:ty, $oty:ty, $kernel:path, $doc:expr) => {
+        #[doc = $doc]
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $name(
+            src: *const $sty,
+            valid: *const u8,
+            n: usize,
+            window: usize,
+            min_periods: usize,
+            out: *mut $oty,
+            out_valid: *mut u8,
+            err_row: *mut usize,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(src) || !non_null(valid) || !non_null(out) || !non_null(out_valid) {
+                return NULL_OR_ABORT;
+            }
+            if window == 0 || min_periods == 0 || min_periods > window {
+                return crate::series::rolling::ERR_PARAMS;
+            }
+            // SAFETY: upheld by caller contract above.
+            let src = unsafe { borrow(src, n) };
+            let valid = unsafe { borrow(valid, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            let w = window.min(n);
+            if min_periods > w {
+                // Every window has at most n observations, so every row is
+                // absent; this also keeps the deque allocation bounded.
+                for i in 0..n {
+                    out[i] = <$oty>::default();
+                    out_valid[i] = 0;
+                }
+                return OK;
+            }
+            let spec = crate::series::rolling::WindowSpec { window: w, min_periods };
+            let mut err = 0usize;
+            let rc = $kernel(src, valid, spec, out, out_valid, &mut err);
+            if (rc == crate::series::rolling::ERR_SUM_OVERFLOW
+                || rc == crate::series::rolling::ERR_STDDEV)
+                && !err_row.is_null()
+            {
+                // SAFETY: caller contract: err_row, when non-null,
+                // is valid for one usize.
+                unsafe { *err_row = err; }
+            }
+            rc
+        }
+    };
+}
+
+rolling_err_ffi!(
+    nf_rolling_sum_i32, i32, i64,
+    crate::series::rolling::rolling_sum::<i32>,
+    "FFI: rolling integer sum over int32 lanes (int64 result lane)."
+);
+rolling_err_ffi!(
+    nf_rolling_sum_i64, i64, i64,
+    crate::series::rolling::rolling_sum::<i64>,
+    "FFI: rolling integer sum over int64 lanes (int64 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_mean_i32, i32, f64,
+    crate::series::rolling::rolling_mean::<i32>,
+    "FFI: rolling integer mean over int32 lanes (float64 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_mean_i64, i64, f64,
+    crate::series::rolling::rolling_mean::<i64>,
+    "FFI: rolling integer mean over int64 lanes (float64 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_min_i32, i32, i32,
+    crate::series::rolling::rolling_min::<i32>,
+    "FFI: rolling minimum over int32 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_min_i64, i64, i64,
+    crate::series::rolling::rolling_min::<i64>,
+    "FFI: rolling minimum over int64 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_min_f32, f32, f32,
+    crate::series::rolling::rolling_min::<f32>,
+    "FFI: rolling minimum over float32 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_min_f64, f64, f64,
+    crate::series::rolling::rolling_min::<f64>,
+    "FFI: rolling minimum over float64 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_max_i32, i32, i32,
+    crate::series::rolling::rolling_max::<i32>,
+    "FFI: rolling maximum over int32 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_max_i64, i64, i64,
+    crate::series::rolling::rolling_max::<i64>,
+    "FFI: rolling maximum over int64 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_max_f32, f32, f32,
+    crate::series::rolling::rolling_max::<f32>,
+    "FFI: rolling maximum over float32 lanes (dtype preserved)."
+);
+rolling_ffi!(
+    nf_rolling_max_f64, f64, f64,
+    crate::series::rolling::rolling_max::<f64>,
+    "FFI: rolling maximum over float64 lanes (dtype preserved)."
+);
+rolling_err_ffi!(
+    nf_rolling_stddev_i32, i32, f64,
+    crate::series::rolling::rolling_stddev::<i32>,
+    "FFI: rolling population stddev over int32 lanes (float64 result)."
+);
+rolling_err_ffi!(
+    nf_rolling_stddev_i64, i64, f64,
+    crate::series::rolling::rolling_stddev::<i64>,
+    "FFI: rolling population stddev over int64 lanes (float64 result)."
+);
+rolling_ffi!(
+    nf_rolling_sum_f32, f32, f32,
+    crate::series::rolling::rolling_sum_float::<f32>,
+    "FFI: rolling float sum over float32 lanes (float32 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_sum_f64, f64, f64,
+    crate::series::rolling::rolling_sum_float::<f64>,
+    "FFI: rolling float sum over float64 lanes (float64 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_mean_f32, f32, f64,
+    crate::series::rolling::rolling_mean_float::<f32>,
+    "FFI: rolling float mean over float32 lanes (float64 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_mean_f64, f64, f64,
+    crate::series::rolling::rolling_mean_float::<f64>,
+    "FFI: rolling float mean over float64 lanes (float64 result lane)."
+);
+rolling_ffi!(
+    nf_rolling_stddev_f32, f32, f64,
+    crate::series::rolling::rolling_stddev_float::<f32>,
+    "FFI: rolling stddev over float32 lanes (float64 result, <= 32 ulp)."
+);
+rolling_ffi!(
+    nf_rolling_stddev_f64, f64, f64,
+    crate::series::rolling::rolling_stddev_float::<f64>,
+    "FFI: rolling stddev over float64 lanes (float64 result, <= 32 ulp)."
+);

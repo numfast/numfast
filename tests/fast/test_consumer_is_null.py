@@ -434,7 +434,7 @@ def test_is_null_mask_is_a_chunkable_series_and_ir_where_stays_absent():
     # the key is the bare op name; `ir_series` is the node constructor
     assert hints["series"] is True
     assert len(hints) == 32, len(hints)
-    assert len(caps["ops"]) == 33, len(caps["ops"])
+    assert len(caps["ops"]) == 34, len(caps["ops"])
     assert "where" not in hints and "ir_where" not in hints
     assert "fill_null" not in NAMES.V0
     assert "ir_where" not in [j["op"] for j in chain.jobs()]

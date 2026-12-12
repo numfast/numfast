@@ -12,6 +12,7 @@ from _lib.nodes import ir_where as ir_where
 from _lib.nodes import ir_pack_keys as ir_pack_keys
 from _lib.nodes import ir_reduce as ir_reduce
 from _lib.nodes import ir_rolling_sum as ir_rolling_sum
+from _lib.nodes import ir_rolling_agg as ir_rolling_agg
 from _lib.nodes import ir_series as ir_series
 from _lib.nodes import ir_slice as ir_slice
 from _lib.nodes import ir_shift as ir_shift
@@ -41,4 +42,4 @@ def setup(kernel):
     kernel.metadata.setdefault("IR", {})["version"] = "0.1.0"
 
 
-PUBLIC = {"ir_series": ir_series, "ir_map": ir_map, "ir_compare": ir_compare, "ir_filter": ir_filter, "ir_mask": ir_mask, "ir_where": ir_where, "ir_gather": ir_gather, "ir_sort": ir_sort, "ir_slice": ir_slice, "ir_reduce": ir_reduce, "ir_rolling_sum": ir_rolling_sum, "ir_shift": ir_shift, "ir_cumsum": ir_cumsum, "ir_groupby": ir_groupby, "ir_groupby_multi": ir_groupby_multi, "ir_pack_keys": ir_pack_keys, "ir_encode_pattern": ir_encode_pattern, "ir_rng_fill_i32": ir_rng_fill_i32, "ir_rng_fill_f64": ir_rng_fill_f64, "ir_rng_sample_no_replace": ir_rng_sample_no_replace, "ir_rng_permutation": ir_rng_permutation, "ir_rng_compat": ir_rng_compat, "ir_map_round": ir_map_round, "ir_unique_inverse": ir_unique_inverse, "ir_unique": ir_unique, "ir_count_distinct": ir_count_distinct, "ir_lookup": ir_lookup, "ir_text_length": ir_text_length, "ir_text_contains": ir_text_contains, "ir_text_startswith": ir_text_startswith, "ir_text_endswith": ir_text_endswith, "ir_text_equals": ir_text_equals, "ir_text_regex_replace": ir_text_regex_replace}
+PUBLIC = {"ir_series": ir_series, "ir_map": ir_map, "ir_compare": ir_compare, "ir_filter": ir_filter, "ir_mask": ir_mask, "ir_where": ir_where, "ir_gather": ir_gather, "ir_sort": ir_sort, "ir_slice": ir_slice, "ir_reduce": ir_reduce, "ir_rolling_sum": ir_rolling_sum, "ir_rolling_agg": ir_rolling_agg, "ir_shift": ir_shift, "ir_cumsum": ir_cumsum, "ir_groupby": ir_groupby, "ir_groupby_multi": ir_groupby_multi, "ir_pack_keys": ir_pack_keys, "ir_encode_pattern": ir_encode_pattern, "ir_rng_fill_i32": ir_rng_fill_i32, "ir_rng_fill_f64": ir_rng_fill_f64, "ir_rng_sample_no_replace": ir_rng_sample_no_replace, "ir_rng_permutation": ir_rng_permutation, "ir_rng_compat": ir_rng_compat, "ir_map_round": ir_map_round, "ir_unique_inverse": ir_unique_inverse, "ir_unique": ir_unique, "ir_count_distinct": ir_count_distinct, "ir_lookup": ir_lookup, "ir_text_length": ir_text_length, "ir_text_contains": ir_text_contains, "ir_text_startswith": ir_text_startswith, "ir_text_endswith": ir_text_endswith, "ir_text_equals": ir_text_equals, "ir_text_regex_replace": ir_text_regex_replace}
