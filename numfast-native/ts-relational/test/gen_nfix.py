@@ -11,12 +11,13 @@ READ the checked-in files; run this script deliberately and review the diff:
 """
 import json
 import math
+import struct
 from pathlib import Path
 
 from nfix import Column, OPS, write_record
 from oracle import (
     astype, compare_values, cumsum_values, filter_rows, gather_cols, group,
-    join, lookup,
+    join, lookup, rolling,
     map_values, mask_not, mask_values, promote, reduce_value, shift_values,
     sort_perm, valid_mask, where_values,
 )
@@ -155,6 +156,18 @@ def run_case(op, params, inputs):
         return join(inputs, params.get("how", "inner"))
     if op == "lookup":
         return lookup(inputs)
+    if op == "rolling":
+        p_ = params
+        src = cols[p_["source"]]
+        vals, ov = rolling(src.dtype, src.values, mask_of(src), p_["agg"],
+                           p_["window"], p_["min_periods"])
+        dtype = ("float64" if p_["agg"] in ("mean", "stddev")
+                 else "int64" if p_["agg"] == "sum" and src.dtype in ("int32", "int64")
+                 else src.dtype)
+        if dtype == "float32":
+            vals = [struct.unpack("<f", struct.pack("<f", v))[0] if v == v else v
+                    for v in vals]
+        return [Column(p_["out"], dtype, vals, ov)]
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -429,6 +442,50 @@ CASES = [
     ("lookup", "lookup_empty_build", {},
      [Column("build", "int32", []),
       Column("probe", "int32", [1, 2])]),
+    # rolling: every aggregate over the lanes, NULLs, NaN and the head
+    ("rolling", "rolling_sum_i32_nulls",
+     {"agg": "sum", "window": 3, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "int32", [1, 2, 3, 4, 5], validity=[1, 0, 1, 1, 1])]),
+    ("rolling", "rolling_sum_i64_exact",
+     {"agg": "sum", "window": 2, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "int64", [2 ** 60, 2 ** 60 + 1, 1])]),
+    ("rolling", "rolling_sum_f32",
+     {"agg": "sum", "window": 2, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "float32", [1.5, 2.5, 3.5])]),
+    ("rolling", "rolling_sum_f64_nan",
+     {"agg": "sum", "window": 2, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "float64", [1.0, float("nan"), 3.0, 4.0])]),
+    ("rolling", "rolling_mean_f64",
+     {"agg": "mean", "window": 2, "min_periods": 2, "source": "v", "out": "o"},
+     [Column("v", "float64", [1.0, 2.0, 3.0, 4.0])]),
+    ("rolling", "rolling_min_i32",
+     {"agg": "min", "window": 2, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "int32", [3, 1, 2])]),
+    ("rolling", "rolling_max_f64_nan",
+     {"agg": "max", "window": 3, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "float64", [1.0, float("nan"), 3.0])]),
+    # rolling: float32 coverage for mean/min/max/stddev too
+    ("rolling", "rolling_mean_f32",
+     {"agg": "mean", "window": 2, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "float32", [1.0, 2.0, 4.0])]),
+    ("rolling", "rolling_min_f32",
+     {"agg": "min", "window": 2, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "float32", [3.0, 1.0, 2.0])]),
+    ("rolling", "rolling_stddev_f32",
+     {"agg": "stddev", "window": 3, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "float32", [1.0, 2.0, 3.0])]),
+    ("rolling", "rolling_stddev_f64",
+     {"agg": "stddev", "window": 4, "min_periods": 2, "source": "v", "out": "o"},
+     [Column("v", "float64", [1.0, 2.0, 3.0, 4.0])]),
+    ("rolling", "rolling_stddev_i32",
+     {"agg": "stddev", "window": 3, "min_periods": 1, "source": "v", "out": "o"},
+     [Column("v", "int32", [1, 2, 3])]),
+    ("rolling", "rolling_min_periods_head",
+     {"agg": "sum", "window": 3, "min_periods": 3, "source": "v", "out": "o"},
+     [Column("v", "int32", [1, 2, 3])]),
+    ("rolling", "rolling_empty",
+     {"agg": "mean", "window": 3, "min_periods": 2, "source": "v", "out": "o"},
+     [Column("v", "float64", [])]),
     # reduce
     ("reduce", "reduce_sum_i64_wrap", {"op": "sum", "source": "l"},
      [Column("l", "int64", [I64_MAX, 1, -2])]),

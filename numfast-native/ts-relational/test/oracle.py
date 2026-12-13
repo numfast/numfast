@@ -557,3 +557,40 @@ def lookup(columns):
     return [type(probe)("positions", "int32", pos),
             type(probe)("hit", "bool", hit),
             type(probe)("k", "int64", [len(uniq)])]
+
+
+# ----------------------------------------------------------------- rolling
+
+def rolling(dtype, values, validity, agg, window, min_periods):
+    """Trailing-window aggregate (WINDOW_CONTRACT): NULL rows are skipped,
+    min_periods counts VALID observations, a valid NaN is an observation and
+    poisons the window locally, stddev is ddof=0."""
+    n = len(values)
+    v = validity if validity is not None else [1] * n
+    out, ov = [], []
+    for i in range(n):
+        obs = [values[j] for j in range(max(0, i - window + 1), i + 1) if v[j]]
+        if len(obs) < min_periods:
+            out.append(0)
+            ov.append(0)
+            continue
+        ov.append(1)
+        if any(x != x for x in obs):
+            out.append(math.nan)
+            continue
+        if agg == "sum":
+            if dtype in ("int32", "int64"):
+                out.append(wrap_i64(sum(obs)))
+            else:
+                out.append(math.fsum(obs))
+        elif agg == "mean":
+            out.append(math.fsum(obs) / len(obs))
+        elif agg in ("min", "max"):
+            out.append(_np_reduce(obs, agg))
+        elif agg == "stddev":
+            mean = math.fsum(obs) / len(obs)
+            out.append(math.sqrt(
+                math.fsum((x - mean) ** 2 for x in obs) / len(obs)))
+        else:
+            raise ValueError(f"oracle: unknown rolling agg {agg!r}")
+    return out, ov

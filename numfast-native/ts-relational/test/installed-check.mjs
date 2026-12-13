@@ -63,6 +63,16 @@ const required = [
   "nf_group_run_count_i32", "nf_group_run_count_i64", "nf_group_run_count_f64",
   // S5 join/lookup probe
   "nf_bsearch_i32", "nf_bsearch_i64",
+  // S6 rolling aggregates
+  "nf_rolling_sum_i32", "nf_rolling_sum_i64", "nf_rolling_sum_f32",
+  "nf_rolling_sum_f64", "nf_rolling_mean_i32", "nf_rolling_mean_i64",
+  "nf_rolling_mean_f32", "nf_rolling_mean_f64", "nf_rolling_min_i32",
+  "nf_rolling_min_i64", "nf_rolling_min_f32", "nf_rolling_min_f64",
+  "nf_rolling_max_i32", "nf_rolling_max_i64", "nf_rolling_max_f32",
+  "nf_rolling_max_f64", "nf_rolling_stddev_i32", "nf_rolling_stddev_i64",
+  "nf_rolling_stddev_f32", "nf_rolling_stddev_f64",
+  // the bridge arena comes from the wasm allocator
+  "nf_arena_reserve",
 ];
 const missing = required.filter((s) => typeof bridge.ex[s] !== "function");
 check(`all ${required.length} S3+S4+S5 kernels are exported`, missing.length === 0,

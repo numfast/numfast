@@ -1,22 +1,22 @@
 {
  "_meta": {
   "generated_from": "numfast-native/src/{lib.rs,router.rs,series/*.rs} - the #[no_mangle] bodies and the 21 macro_rules! templates",
-  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3 update (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts and int64 map. S4 update (2026-12-13): it grew again with the grouping atoms (group ids from a sorted key tuple, dense aggregation, mean and run counts). Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 194/194 match the Rust declarations, 0 mismatches. S3 update (2026-12-13): 88 symbols added since the 2026-10-04 census (rolling window kernels, relational compare/where/gather/reduce, value casts, int64 map). Their wasm_signature values are the FuncType of a fresh wasm32 build of this tree, and the Rust declarations were read from src/lib.rs and the series modules; 174/174 symbols match, 0 mismatches. S5 update (2026-12-13): the join/lookup probe added two more symbols (nf_bsearch_i32/i64); their wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build, and 196/196 match the Rust declarations, 0 mismatches.",
-  "symbol_count_source": 196,
+  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3-S6 updates (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts, int64 map, grouping atoms, join/lookup probe and the bridge arena reservation. Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 197/197 match the Rust declarations, 0 mismatches.",
+  "symbol_count_source": 197,
   "source_breakdown": {
-   "literal_no_mangle_lib_rs": 79,
+   "literal_no_mangle_lib_rs": 80,
    "literal_no_mangle_router_rs": 1,
    "literal_no_mangle_series_modules": 5,
    "macro_generated": 111,
    "macro_shapes": 21
   },
-  "wasm_export_count_shipped_artifact": 196,
-  "wasm_export_count_fresh_build": 196,
-  "wasm_artifact_sha256_shipped": "93a703a875fabef03e611e643c764f7d5088052a810f5d433dd7409b7e04ae5e",
+  "wasm_export_count_shipped_artifact": 197,
+  "wasm_export_count_fresh_build": 197,
+  "wasm_artifact_sha256_shipped": "935778e68cd2b3cf2dd5185cc568ee654424980d0b5ec4ba45e62a5607b8f23b",
   "i64_boundary_symbols_shipped": 23,
   "i64_boundary_symbols_fresh": 23,
   "wrapped_count": 17,
-  "unwrapped_count": 179,
+  "unwrapped_count": 180,
   "wrapped_symbols": [
    "nf_adjacency_gather",
    "nf_adjacency_slice",
@@ -59,7 +59,7 @@
   ],
   "funcType_mismatches": [],
   "ambiguity": {
-   "resolved_with_certainty": 196,
+   "resolved_with_certainty": 197,
    "genuinely_ambiguous": 0,
    "note": "No symbol is ambiguous. Pointer-vs-length is resolved by the borrow()/borrow_mut() length expression inside each body and independently confirmed by the compiler-emitted FuncType; role comes from the body, not the name. Three symbols carry a NON-OBVIOUS-but-resolved contract (marked ambiguity.resolved-from-source): nf_sssp_csr_pred (pred is an OUTPUT), nf_unique_dict_utf8 (valid may be NULL), nf_rowwise_min4_time_argmin_gather (d0..d3 are all-or-nothing)."
   },
@@ -21009,6 +21009,39 @@
      "length_expression": "n",
      "role": "output buffer of Int32Array, n lane(s)",
      "js_lane": "Int32Array"
+    }
+   ]
+  },
+  "nf_arena_reserve": {
+   "symbol": "nf_arena_reserve",
+   "arity": 1,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4152,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_arena_reserve(bytes: usize) -> usize",
+   "wasm_signature": {
+    "params": [
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(bytes number) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "bytes",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
     }
    ]
   }

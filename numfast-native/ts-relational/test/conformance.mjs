@@ -9,7 +9,7 @@
 //
 // Integer results are exact, validity and dtype exact, floats by ULP plus a
 // relative tolerance (the documented sum/mean compensation limit).
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readNFix } from "./nfix-reader.mjs";
@@ -147,6 +147,9 @@ async function runOp(nf, app, rec) {
       return q.derive(p.out, app.c(p.source).shift(p.periods)).toTable();
     case "slice":
       return q.limit(p.limit, p.offset ?? 0).toTable();
+    case "rolling":
+      return q.derive(p.out, app.c(p.source)
+        .rolling(p.agg, p.window, p.min_periods)).toTable();
     case "reduce":
       return q.reduce(p.op, p.source);
     case "group":

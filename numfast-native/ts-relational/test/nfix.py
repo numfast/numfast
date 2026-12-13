@@ -69,6 +69,7 @@ OPS = [
     "group",
     "join",
     "lookup",
+    "rolling",
 ]
 
 

@@ -129,6 +129,27 @@ keys (`nf_bsearch_i32/i64`): the existing thread-based join kernels trap on
 wasm32 and are neither used nor advertised.
 
 
+## S6: rolling aggregates (Node)
+
+`Expr.rolling(agg, window, minPeriods?)` lowers to the `rolling_agg` IR node
+and executes through the SAME Rust rolling kernels the Python CPU uses (no
+second algorithm):
+
+- trailing window: row `i` covers `[i-window+1, i]`;
+- `agg` is `sum`, `mean`, `min`, `max` or `stddev` (stddev is ddof=0);
+- NULL rows are skipped and `minPeriods` counts VALID observations (default
+  `window`, allowed `1..window`); below it the row is invalid;
+- a valid NaN is an observation and poisons the window locally;
+- dtypes: `sum` widens int to int64 and keeps the float lane, `mean`/`stddev`
+  are float64, `min`/`max` keep the source lane; bool and text are refused at
+  bind time;
+- a kernel error (sum overflow, stddev exact path) is a named
+  `RuntimeError`, never a silent value.
+
+Measured on 200k/400k rows, windows 3/50/1000: 2-43 ms per aggregate, scaling
+1.7-2.2x per doubling (linear, deque-based).
+
+
 
 
 ## Packaging

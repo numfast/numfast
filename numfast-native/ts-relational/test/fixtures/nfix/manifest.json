@@ -776,6 +776,146 @@
    ]
   },
   {
+   "file": "rolling_sum_i32_nulls.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_sum_i64_exact.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_sum_f32.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_sum_f64_nan.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_mean_f64.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_min_i32.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_max_f64_nan.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_mean_f32.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_min_f32.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_stddev_f32.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_stddev_f64.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_stddev_i32.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_min_periods_head.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "rolling_empty.nfix",
+   "inputs": [
+    "v"
+   ],
+   "op": "rolling",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
    "file": "reduce_sum_i64_wrap.nfix",
    "inputs": [
     "l"

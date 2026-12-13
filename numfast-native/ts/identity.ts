@@ -41,7 +41,7 @@ export interface BuildInfo {
  * One line stating exactly what this package is and is not.
  *
  * Generated from the two counters the README quotes, so the three numbers that
- * move together (196 / 17 / 179) cannot disagree with each other here. The README
+ * move together (197 / 17 / 180) cannot disagree with each other here. The README
  * reproduces this word for word and `test/readme.test.mjs` fails when it drifts.
  *
  * `index.browser.ts` returns this same object: the scope is a property of the

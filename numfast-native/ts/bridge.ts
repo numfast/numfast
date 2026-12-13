@@ -5,39 +5,35 @@
 // Runs in Node >=22.18 (native type-stripping) and browsers (via tsc build).
 // Decision: raw ABI — wasm-bindgen rejected (zero deps, usize->i32 ABI stable).
 //
-// BUFFER PLACEMENT — a measured defect this file now avoids.
+// BUFFER PLACEMENT - a measured defect this file now avoids.
 //
-// The previous revision started caller buffers at 0x101000, on the reasoning
-// that the wasm shadow stack top is 0x100000 (it is: the module's single
-// mutable i32 global initialises to 0x100000). That reasoning is wrong.
-// Measured on the current artefact, 2026-10-04, by diffing linear memory
-// before and after instantiation:
+// Caller buffers live in the same linear memory as the wasm module, and the
+// module's Rust allocator hands out memory for kernel-internal scratch
+// (rolling deques, cost intern, sssp). An earlier revision placed caller
+// buffers directly above the module's data, i.e. at the allocator's own
+// `__heap_base`. Non-allocating kernels never noticed; an allocating kernel
+// could receive a chunk the bridge had already written, corrupt the
+// allocator's metadata and panic (measured: rolling min/max trapped on the
+// second call once buffers crossed the heap top).
 //
-//   the module's own initialised data occupies [0x100000, 0x103203)
-//   -- 8764 non-zero bytes, and NOTHING below 0x100000.
-//
-// The float constants that `powf` reads live inside that region. A caller
-// buffer that overlaps it silently overwrites them and `powf` returns
-// plausible, wrong numbers with rc=0: at a 0x101000 base, any input longer
-// than 8632 bytes did it, while the same input at a 0x20000 base was correct.
-// Native (ctypes) was correct at every size. That is the whole of the
-// reported "`map pow` diverges at n=100000" defect, and it is a caller-side
-// placement bug, not a kernel bug and not a WASM/native numerical difference.
-//
-// So the base is no longer a constant: it is probed from the instantiated
-// memory and placed above whatever this build put there.
+// So the arena is no longer raw memory: the bridge RESERVES its blocks FROM
+// THE SAME ALLOCATOR (`nf_arena_reserve`), which therefore can never hand the
+// same bytes to a kernel. Blocks are never freed or moved, so every offset
+// the bridge returns stays valid for the lifetime of the instance; a query
+// resets the bump pointer and reuses them.
 
 export const GUARD = 0x1000;
 export const CANARY = 0x9e3779b9;
 const PAGE = 65536;
 const INF = 0xffffffff;
-/** Room between the top of the module's data and the first caller buffer. */
-const DATA_MARGIN = 0x1000;
+/** Smallest arena block reserved from the wasm allocator. */
+const GROWTH = 1 << 20;
 
 const alignUp = (off: number, a: number): number => (off + a - 1) & ~(a - 1);
 
 export type WasmExports = WebAssembly.Exports & {
   memory: WebAssembly.Memory;
+  nf_arena_reserve: (bytes: number) => number;
   nf_sssp_csr: (indptr: number, np: number, indices: number, weights: number, e: number, source: number, dist: number) => number;
   nf_sssp_csr_pred: (indptr: number, np: number, indices: number, weights: number, e: number, source: number, dist: number, pred: number) => number;
   nf_sssp_batch: (indptr: number, np: number, indices: number, weights: number, e: number, sources: number, k: number, out: number, nthreads: number) => number;
@@ -66,27 +62,54 @@ export async function loadBridge(wasmBytes: ArrayBuffer | Uint8Array): Promise<B
 
 export class Bridge {
   readonly ex: WasmExports;
-  /** First byte a caller buffer may occupy. Above the module's own data. */
+  /** First byte a caller buffer may occupy (after the guard in block 0). */
   readonly base: number;
   /** End of the module's own initialised data, measured not assumed. */
   readonly staticDataEnd: number;
-  private cur: number;
+  private _blocks: { start: number; end: number }[];
+  private _block: number;
+  private _cur: number;
 
   constructor(ex: WasmExports) {
     this.ex = ex;
     this.staticDataEnd = probeStaticDataEnd(ex.memory);
-    this.base = alignUp(this.staticDataEnd + DATA_MARGIN, PAGE);
-    this.cur = this.base;
+    this._blocks = [];
+    this._block = 0;
+    // The arena comes FROM THE WASM ALLOCATOR, never from the raw heap region:
+    // an allocating kernel (rolling deques, cost intern, sssp) and the caller
+    // buffers must never be handed the same bytes.
+    const first = this._reserve(GUARD + GROWTH);
+    this.base = first.start + GUARD;
+    this._cur = this.base;
     this.fillGuard();
   }
 
   get mem(): WebAssembly.Memory { return this.ex.memory; }
   get u8(): Uint8Array { return new Uint8Array(this.mem.buffer); }
   /** The guard page immediately below the first caller buffer. */
-  get guardBase(): number { return this.base - GUARD; }
+  get guardBase(): number { return this._blocks[0]!.start; }
+
+  private _reserve(minBytes: number): { start: number; end: number } {
+    const bytes = Math.max(minBytes, GROWTH);
+    const start = this.ex.nf_arena_reserve(bytes);
+    if (!start) {
+      throw new Error(
+        "bridge: the wasm allocator refused an arena block. Fix: this build " +
+        "must export nf_arena_reserve (nf_arena_reserve(bytes) -> offset).");
+    }
+    if (start < this.staticDataEnd) {
+      throw new Error(
+        `bridge: the allocator returned ${start}, below the module data end ` +
+        `${this.staticDataEnd}`);
+    }
+    const block = { start, end: start + bytes };
+    this._blocks.push(block);
+    return block;
+  }
 
   private fillGuard(): void {
-    this.ensure(this.cur);
+    // The guard lives INSIDE our own reserved block, below the first buffer:
+    // it must never touch allocator metadata.
     new Uint32Array(this.mem.buffer, this.guardBase, GUARD / 4).fill(CANARY);
   }
 
@@ -104,21 +127,36 @@ export class Bridge {
   }
 
   alloc(bytes: number, align = 8): number {
-    const off = alignUp(this.cur, align);
-    if (off < this.staticDataEnd) {
-      // Unreachable by construction; stated rather than assumed.
-      throw new Error(`bridge: allocation at ${off} would overlap module data ending at ${this.staticDataEnd}`);
+    let off = alignUp(this._cur, align);
+    if (off + bytes > this._blocks[this._block]!.end) {
+      // An existing later block may still fit (reset reuses blocks), else
+      // reserve a fresh one from the allocator. Offsets already handed out
+      // stay valid: blocks are never freed or moved.
+      let next = -1;
+      for (let i = this._block + 1; i < this._blocks.length; i++) {
+        const start = alignUp(this._blocks[i]!.start, align);
+        if (start + bytes <= this._blocks[i]!.end) {
+          next = i;
+          break;
+        }
+      }
+      if (next < 0) {
+        this._reserve(bytes + align);
+        next = this._blocks.length - 1;
+      }
+      this._block = next;
+      off = alignUp(this._blocks[next]!.start, align);
     }
-    this.cur = off + bytes;
+    this._cur = off + bytes;
     // Grow NOW, so the caller can never write past the end of memory: an
     // output buffer is allocated and then written by a kernel, with no
     // intermediate put() to ensure capacity. Growing here detaches existing
     // views, which is why every caller re-views after its last alloc.
-    this.ensure(this.cur);
+    this.ensure(this._cur);
     return off;
   }
 
-  reset(): void { this.cur = this.base; }
+  reset(): void { this._block = 0; this._cur = this.base; }
 
   // Zero-copy views (subarray) — invalidated by grow; re-fetch via u8 after ensure.
   u32(off: number, n: number): Uint32Array { return new Uint32Array(this.mem.buffer, off, n); }

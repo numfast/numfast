@@ -132,6 +132,15 @@ export class WasmExecutor implements Executor {
 
   // ------------------------------------------------------- memory helpers
 
+  /** Contract dtype of a rolling aggregate (WINDOW_CONTRACT section 4). */
+  private _rollingOutDtype(src: LogicalDType, agg: string): LogicalDType {
+    if (agg === "mean" || agg === "stddev") return "float64";
+    if (agg === "sum") {
+      return src === "int32" || src === "int64" ? "int64" : src;
+    }
+    return src; // min / max keep the source lane
+  }
+
   private _fn(name: string): (...args: unknown[]) => unknown {
     const fn = (this._bridge.ex as unknown as Record<string, unknown>)[name];
     if (typeof fn !== "function") {
@@ -306,6 +315,62 @@ export class WasmExecutor implements Executor {
             validity: a.validity === null ? null : a.validity.slice(off, end),
             dtype: a.dtype,
             dictionary: a.dictionary,
+          });
+          break;
+        }
+        case "rolling_agg": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          if (!_NUMERIC.has(a.dtype)) {
+            throw new RuntimeError(
+              `WASM executor: rolling_agg needs a numeric lane, got ${a.dtype}`);
+          }
+          const n = a.data.length;
+          const w = nd.params.window as number;
+          const mp = nd.params.min_periods as number;
+          if (!Number.isInteger(w) || w < 1 || !Number.isInteger(mp)
+              || mp < 1 || mp > w) {
+            throw new RuntimeError(
+              `WASM executor: rolling needs 1 <= min_periods <= window, ` +
+              `got window=${w} min_periods=${mp}`);
+          }
+          const aggName = ["sum", "mean", "min", "max", "stddev"][
+            nd.params.agg as number];
+          if (aggName === undefined) {
+            throw new RuntimeError(
+              `WASM executor: unknown rolling agg code ${nd.params.agg}`);
+          }
+          const lane = _lane(a.dtype);
+          const outDtype = this._rollingOutDtype(a.dtype, aggName);
+          const sp = this._putData(a);
+          const vp = this._putValidity(a);
+          const o = this._bridge.alloc(Math.max(n, 1) * _width(outDtype), 8);
+          const ov = this._bridge.alloc(Math.max(n, 1), 8);
+          let rc: number;
+          // The exactness lanes (int sum, int stddev) are the `rolling_err_ffi`
+          // ABI: one extra err_row pointer. The others take seven arguments.
+          const errLane = (aggName === "stddev" || aggName === "sum")
+            && (lane === "i32" || lane === "i64");
+          if (errLane) {
+            const errRow = this._bridge.alloc(8, 8);
+            rc = this._num(`nf_rolling_${aggName}_${lane}`,
+              sp, vp, n, w, mp, o, ov, errRow);
+            if (rc !== 0) {
+              const row = this._bridge.u32(errRow, 1)[0];
+              throw new RuntimeError(
+                `WASM executor: rolling ${aggName} failed (rc=${rc}, row=${row})`);
+            }
+          } else {
+            rc = this._num(`nf_rolling_${aggName}_${lane}`,
+              sp, vp, n, w, mp, o, ov);
+            if (rc !== 0) {
+              throw new RuntimeError(
+                `WASM executor: rolling ${aggName} failed (rc=${rc})`);
+            }
+          }
+          bufs.set(nd.out, {
+            data: this._take(outDtype, o, n),
+            validity: this._validityOrNull(ov, n),
+            dtype: outDtype, dictionary: null,
           });
           break;
         }

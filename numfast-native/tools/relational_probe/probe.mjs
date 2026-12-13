@@ -602,5 +602,12 @@ for (const [lane, L] of Object.entries(LANES)) {
   check("nf_bsearch_i64", getI32(out64, 3), [2, 1, -1]);
 }
 
+
+// the bridge arena comes from the same allocator the kernels use
+{
+  const block = ex.nf_arena_reserve(4096);
+  check("nf_arena_reserve returns a heap offset", block > 0, true);
+}
+
 console.log(fail ? `FAILED: ${fail}` : "all relational kernels executed in wasm32");
 process.exit(fail ? 1 : 0);

@@ -46,11 +46,11 @@ export type WrappedSymbol = (typeof WRAPPED)[number];
  *  test/abi.test.mjs, which compares it against the derived export set in
  *  `abi-surface.mjs`. Keep the two together: `loadKernels()` refuses an
  *  artefact that disagrees with this number. */
-export const TOTAL_EXPORTS = 196;
+export const TOTAL_EXPORTS = 197;
 
 /** Call one kernel by name, unvalidated: no length checking, no BigInt
  *  coercion, only the shared return-code table and trap conversion. Present
- *  so the 179 unwrapped kernels are REACHABLE -- with the symbol named at the
+ *  so the 180 unwrapped kernels are REACHABLE -- with the symbol named at the
  *  call site -- instead of hidden, and so widening coverage is one line. */
 export function callRaw(
   bridge: Bridge,
@@ -177,7 +177,7 @@ export function costTravelBatch(
  *
  *  `ng` is a COUNT, not a status code -- but it crosses an i64 parameter, so
  *  it arrives as a `bigint`. This is the only wrapped kernel on the BigInt
- *  side; 23 of the 196 exports do, and 22 of them are unwrapped here. */
+ *  side; 23 of the 197 exports do, and 22 of them are unwrapped here. */
 export function costIntern(
   bridge: Bridge, vecs: Uint32Array, n: number, width: number,
 ): { ng: number; ids: Uint32Array; uniq: Uint32Array } {

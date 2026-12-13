@@ -3,7 +3,7 @@
 //
 // @numfast/kernels -- NumFast's compute kernels as WebAssembly.
 //
-// WHAT THIS IS: 17 typed wrappers over a 196-function, 1-memory, 0-import
+// WHAT THIS IS: 17 typed wrappers over a 197-function, 1-memory, 0-import
 // WebAssembly module, plus the error contract and the memory layout rules
 // needed to call it without getting silently wrong answers.
 //
@@ -15,11 +15,11 @@
 //
 // The scope lives in exported constants, not only in prose:
 //
-//   WRAPPED.length            17 of 196
-//   TOTAL_EXPORTS             196
+//   WRAPPED.length            17 of 197
+//   TOTAL_EXPORTS             197
 //   BUILD.sha256 / .bytes     which .wasm these bytes came from
 //
-// `callRaw` reaches the other 179 kernels by name. They are unwrapped on
+// `callRaw` reaches the other 180 kernels by name. They are unwrapped on
 // purpose: their pointer-vs-length argument order is not recorded anywhere in
 // the repository, so a wrapper written from the signature alone would be a
 // guess. They are named, not hidden.

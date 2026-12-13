@@ -4133,3 +4133,30 @@ macro_rules! bsearch_ffi {
 }
 bsearch_ffi!(nf_bsearch_i32, bsearch_i32, i32);
 bsearch_ffi!(nf_bsearch_i64, bsearch_i64, i64);
+
+// --- bridge arena (JS caller buffers live in the Rust heap) ----------------
+//
+// The JS bridge used to place caller buffers right above the module's static
+// data, i.e. at `__heap_base` - the same region the Rust allocator hands out.
+// Non-allocating kernels never noticed; an allocating kernel (the rolling
+// deques, cost intern, sssp) could receive a chunk the bridge had already
+// written, corrupt the allocator's metadata and panic. The bridge now
+// RESERVES its arena from this allocator, so the two can never overlap.
+
+/// Reserve `bytes` (16-aligned) from the Rust allocator and return the offset.
+///
+/// The block is intentionally never freed: it is the JS bridge's arena for
+/// the lifetime of the module instance. Returns 0 on allocation failure or
+/// when `bytes == 0`.
+#[no_mangle]
+pub unsafe extern "C" fn nf_arena_reserve(bytes: usize) -> usize {
+    if bytes == 0 {
+        return 0;
+    }
+    let Ok(layout) = std::alloc::Layout::from_size_align(bytes, 16) else {
+        return 0;
+    };
+    // SAFETY: a valid non-zero layout; the pointer is leaked on purpose (the
+    // caller owns the arena until the instance dies).
+    unsafe { std::alloc::alloc(layout) as usize }
+}

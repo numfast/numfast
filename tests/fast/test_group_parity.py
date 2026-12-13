@@ -136,3 +136,24 @@ def test_python_join_and_lookup_match_the_shared_nfix_goldens():
                 assert out["k"] == expected.values[0], case["file"]
                 continue
             _check_column(expected, out[expected.name], 1e-12)
+
+
+@pytest.mark.fast
+def test_python_rolling_matches_the_shared_nfix_goldens():
+    """The NFIX rolling records through Python's public Expr.rolling."""
+    import numfast as nf
+    kernel = nf.get_kernel()
+    app = nf.app()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] == "rolling"]
+    assert cases, "no rolling fixtures in the manifest"
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        p = rec["params"]
+        table = _table(kernel, rec["inputs"])
+        result = app.query(table).derive(
+            p["out"], app.c(p["source"]).rolling(
+                p["agg"], p["window"], p["min_periods"])).compile()
+        for expected in rec["outputs"]:
+            tol = 1e-6 if expected.dtype == "float32" else 1e-12
+            _check_column(expected, result.column(expected.name), tol)
