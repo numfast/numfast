@@ -1,0 +1,286 @@
+// Copyright (c) 2026 NumFast
+// SPDX-License-Identifier: AGPL-3.0-only
+// Shared NFIX conformance runner: replays the Python-generated fixtures
+// through the PUBLIC relational API and compares against the stored oracle
+// outputs. Used from the workspace test and, verbatim, from the packed npm
+// install, so nothing here may import a workspace path.
+//
+//   node conformance.mjs <fixtures-dir>      (standalone, imports @numfast/core)
+//
+// Integer results are exact, validity and dtype exact, floats by ULP plus a
+// relative tolerance (the documented sum/mean compensation limit).
+import { readNFix } from "./nfix-reader.mjs";
+
+const _F64 = new DataView(new ArrayBuffer(8));
+const _F32 = new DataView(new ArrayBuffer(4));
+
+function ordered64(v) {
+  _F64.setFloat64(0, v);
+  const b = _F64.getBigUint64(0);
+  return (b >> 63n) ? (~b & 0xffffffffffffffffn) : b | 0x8000000000000000n;
+}
+function ordered32(v) {
+  _F32.setFloat32(0, v);
+  const b = _F32.getUint32(0);
+  return (b >> 31) ? (~b >>> 0) : (b | 0x80000000) >>> 0;
+}
+function ulpDistance(a, b, dtype) {
+  if (dtype === "float32") {
+    const x = ordered32(a), y = ordered32(b);
+    return x > y ? x - y : y - x;
+  }
+  const x = ordered64(a), y = ordered64(b);
+  return x > y ? x - y : y - x;
+}
+
+function floatEq(a, b, dtype, tolUlp) {
+  if (Number.isNaN(a) && Number.isNaN(b)) return true;
+  if (a === b) {
+    // signed zero is a real value distinction (mod/sort carry it)
+    return a !== 0 || Object.is(a, b);
+  }
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  const scale = Math.max(Math.abs(a), Math.abs(b));
+  if (ulpDistance(a, b, dtype) <= BigInt(tolUlp)) return true;
+  return Math.abs(a - b) <= 1e-12 * scale;
+}
+
+const TYPED = {
+  int32: (v) => Int32Array.from(v),
+  int64: (v) => BigInt64Array.from(v),
+  float32: (v) => Float32Array.from(v),
+  float64: (v) => Float64Array.from(v),
+  bool: (v) => Uint8Array.from(v),
+  text: (v) => Int32Array.from(v),
+};
+
+function toSeries(nf, col) {
+  return new nf.Series(col.name, col.dtype, TYPED[col.dtype](col.values), {
+    validity: col.validity === null ? null : Uint8Array.from(col.validity),
+    dictionary: col.dictionary,
+  });
+}
+
+function toTable(nf, cols) {
+  const out = {};
+  for (const c of cols) out[c.name] = toSeries(nf, c);
+  return new nf.Table(out);
+}
+
+function validityOf(series) {
+  const n = series.length;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = series.validity === null ? 1 : series.validity[i];
+  return out;
+}
+
+/** JSON params -> runtime scalar: {"i64": "..."} is an exact bigint. */
+function param(v) {
+  if (v !== null && typeof v === "object" && "i64" in v) return BigInt(v.i64);
+  return v;
+}
+
+function cmpExpr(app, op, left, right) {
+  const e = app.c(left);
+  switch (op) {
+    case "==": return e.eq(right);
+    case "!=": return e.ne(right);
+    case "<": return e.lt(right);
+    case "<=": return e.le(right);
+    case ">": return e.gt(right);
+    default: return e.ge(right);
+  }
+}
+
+function mapExpr(app, fn, left, right) {
+  const e = app.c(left);
+  switch (fn) {
+    case "add": return e.add(right);
+    case "sub": return e.sub(right);
+    case "mul": return e.mul(right);
+    case "div": return e.truediv(right);
+    case "pow": return e.pow(right);
+    default: return e.mod(right);
+  }
+}
+
+async function runOp(nf, app, rec) {
+  const p = rec.params;
+  if (rec.op === "join" || rec.op === "lookup") {
+    const cols = rec.inputs.map((c) => toSeries(nf, c));
+    return rec.op === "join"
+      ? nf.join(cols[0], cols[1], cols[2], cols[3], { how: p.how ?? "inner" })
+      : nf.lookup(cols[0], cols[1]);
+  }
+  const q = app.query(toTable(nf, rec.inputs));
+  switch (rec.op) {
+    case "identity":
+      return q.toTable();
+    case "map_scalar":
+      return q.derive(p.out, mapExpr(app, p.fn, p.source, param(p.value))).toTable();
+    case "map_array":
+      return q.derive(p.out, mapExpr(app, p.fn, p.left, app.c(p.right))).toTable();
+    case "compare_scalar":
+      return q.derive(p.out, cmpExpr(app, p.op, p.source, param(p.value))).toTable();
+    case "compare_array":
+      return q.derive(p.out, cmpExpr(app, p.op, p.left, app.c(p.right))).toTable();
+    case "mask": {
+      const a = app.c(p.left);
+      const e = p.op === "not" ? a.not_()
+        : p.op === "and" ? a.and_(app.c(p.right)) : a.or_(app.c(p.right));
+      return q.derive(p.out, e).toTable();
+    }
+    case "where":
+      return q.derive(p.out,
+        app.c(p.then).where(app.c(p.mask), app.c(p.else))).toTable();
+    case "filter":
+      return q.filter(cmpExpr(app, p.predicate.op, p.predicate.source,
+        param(p.predicate.value))).toTable();
+    case "sort":
+      return q.sort(p.key, { desc: p.desc ?? false }).toTable();
+    case "cumsum":
+      return q.derive(p.out, app.c(p.source).cumsum()).toTable();
+    case "shift":
+      return q.derive(p.out, app.c(p.source).shift(p.periods)).toTable();
+    case "slice":
+      return q.limit(p.limit, p.offset ?? 0).toTable();
+    case "rolling":
+      return q.derive(p.out, app.c(p.source)
+        .rolling(p.agg, p.window, p.min_periods)).toTable();
+    case "reduce":
+      return q.reduce(p.op, p.source);
+    case "group":
+      return (await q.group(p.keys, p.aggs)).toTable();
+
+    default:
+      throw new Error(`conformance: unsupported op '${rec.op}'`);
+  }
+}
+
+const EXACT_OPS = new Set(["identity", "compare_scalar", "compare_array",
+  "mask", "where", "filter", "sort", "cumsum", "shift", "slice", "gather"]);
+
+function tolFor(op, params, dtype, column = "") {
+  if (dtype !== "float32" && dtype !== "float64") return 0;
+  if (op === "group") {
+    return /\.(sum|mean)$/.test(column) ? 16 : 0;
+  }
+  if (op.startsWith("map")) return 2;
+  if (op === "reduce") {
+    return params.op === "sum" || params.op === "mean"
+      || params.op === "var" || params.op === "std" ? 16 : 0;
+  }
+  return EXACT_OPS.has(op) ? 0 : 2;
+}
+
+function checkColumn(expected, actual, op, params, problems) {
+  const tol = tolFor(op, params, expected.dtype, expected.name);
+  if (actual.dtype !== expected.dtype) {
+    problems.push(`${expected.name}: dtype ${actual.dtype} != ${expected.dtype}`);
+  }
+  if (actual.length !== expected.values.length) {
+    problems.push(`${expected.name}: rows ${actual.length} != ${expected.values.length}`);
+    return;
+  }
+  const av = validityOf(actual);
+  const ev = expected.validity ?? new Array(expected.values.length).fill(1);
+  for (let i = 0; i < ev.length; i++) {
+    if (av[i] !== ev[i]) {
+      problems.push(`${expected.name}: validity[${i}] ${av[i]} != ${ev[i]}`);
+      break;
+    }
+  }
+  for (let i = 0; i < expected.values.length; i++) {
+    if (ev[i] === 0) continue;
+    const want = expected.values[i];
+    const got = actual.data[i];
+    let ok;
+    switch (expected.dtype) {
+      case "float32": case "float64":
+        ok = floatEq(got, want, expected.dtype, tol);
+        break;
+      case "int64":
+        ok = typeof got === "bigint" && got === want;
+        break;
+      case "bool":
+        ok = Boolean(got) === Boolean(want);
+        break;
+      default:
+        ok = got === want;
+    }
+    if (!ok) {
+      problems.push(`${expected.name}[${i}]: ${String(got)} != ${String(want)}`);
+      break;
+    }
+  }
+  if (expected.dtype === "text") {
+    const a = actual.dictionary ?? [];
+    const e = expected.dictionary ?? [];
+    if (a.length !== e.length || a.some((v, i) => v !== e[i])) {
+      problems.push(`${expected.name}: dictionary differs`);
+    }
+  }
+}
+
+function checkReduce(expected, actual, params, problems) {
+  const got = actual;
+  const want = expected.values[0];
+  const tol = tolFor("reduce", params, expected.dtype);
+  let ok;
+  switch (expected.dtype) {
+    case "float32": case "float64":
+      ok = typeof got === "number" && floatEq(got, want, expected.dtype, tol);
+      break;
+    case "int64":
+      ok = typeof got === "bigint" && got === want;
+      break;
+    case "bool":
+      ok = typeof got === "boolean" && got === Boolean(want);
+      break;
+    default:
+      ok = got === want;
+  }
+  if (!ok) problems.push(`reduce: ${String(got)} != ${String(want)}`);
+}
+
+/**
+ * Run fixture cases through the public API of module `nf`.
+ *
+ * `cases` is the manifest's case list and `loadFixture(file)` returns the
+ * parsed NFIX record - so the same runner serves Node (files) and the browser
+ * (fetch), never a second definition of the comparison.
+ */
+export async function runCases(nf, cases, loadFixture) {
+  const app = await nf.app();
+  const results = [];
+  for (const entry of cases) {
+    const rec = await loadFixture(entry.file); // sync in Node, fetch in a browser
+    const problems = [];
+    try {
+      const out = await runOp(nf, app, rec);
+      if (rec.op === "reduce") {
+        checkReduce(rec.outputs[0], out, rec.params, problems);
+      } else if (rec.op === "join" || rec.op === "lookup") {
+        for (const expected of rec.outputs) {
+          if (rec.op === "lookup" && expected.name === "k") {
+            if (out.k !== Number(expected.values[0])) {
+              problems.push(`lookup k: ${out.k} != ${expected.values[0]}`);
+            }
+            continue;
+          }
+          checkColumn(expected, out[expected.name], rec.op, rec.params, problems);
+        }
+      } else {
+        for (const expected of rec.outputs) {
+          checkColumn(expected, out.column(expected.name), rec.op,
+            rec.params, problems);
+        }
+      }
+    } catch (e) {
+      problems.push(`${e.name ?? "Error"}: ${e.message}`);
+    }
+    results.push({ file: entry.file, op: rec.op,
+      ok: problems.length === 0, problems });
+  }
+  return results;
+}

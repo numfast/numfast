@@ -11,7 +11,7 @@ supported. The table is the honest summary:
 |---|---|---|---|
 | [Python / PyPI](#1-python--pypi) | `pip install numfast` | Windows x86-64 and manylinux x86-64 | **supported** |
 | [JavaScript / npm](#2-javascript--npm) | `npm install @numfast/kernels` | WebAssembly, Node host | **supported (Node only)** |
-| [Browser / WASM](#3-browser--wasm) | — | — | **not supported** |
+| [Browser / WASM](#3-browser--wasm) | npm `@numfast/kernels` + `@numfast/core` | browser export conditions, Worker-backed | **not published yet** |
 | [Linux native](#4-linux-native) | no artefact | buildable by hand, not shipped | **not supported** |
 | [Windows native](#5-windows-native) | arrives with the Windows wheel | yes | **supported** |
 
@@ -173,28 +173,24 @@ The engine's Python side, and everything else:
 
 ## 3. Browser / WASM
 
-### **Not supported.**
+### **No artefact is published yet. The browser entries exist in the tree.**
 
-There is no browser entry point in the published npm package, and this release
-does not add one. Stated precisely, so it is not mistaken for a gap in the
-documentation:
+Nothing is on npm yet, so there is nothing to install. What the tree contains:
 
-- The `.wasm` itself has **zero imports** and does instantiate in a browser.
-- **`import "@numfast/kernels"` does not work in a browser.** The package's only
-  `"."` export, `dist/index.js`, statically imports `node:module`, `node:fs` and
-  `node:crypto`. Bundling the packed tarball with `esbuild --platform=browser`
-  fails on all three.
-- The browser-capable module, `dist/bridge.js`, bundles cleanly for the browser
-  but is **not importable**: the package's `exports` map offers only `.`,
-  `./wasm` and `./package.json`, so a subpath import fails with
-  `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+- The `.wasm` has **zero imports** and instantiates in a browser.
+- `@numfast/kernels` has a `browser` export condition (`index.browser.ts`):
+  `loadKernels(bytes)` takes the bytes the host fetched, and `wasmPath()`
+  gives their URL. The Node entry keeps using `node:fs`.
+- `@numfast/core` has a `browser` export condition too (S7): `app()` starts a
+  Web Worker, loads the WASM there and runs every CPU operation in it - there
+  is no main-thread compute and no fallback. `worker.js` is exported as
+  `@numfast/core/worker`.
 - The repository ships `numfast-native/ts/demo.html`, which demonstrates the
-  pattern against the build tree. It is not in the npm tarball and it is not
-  an install path.
+  raw pattern against the build tree. It is not in the npm tarball.
 
-Reaching the kernels from a browser today means vendoring `dist/bridge.js` and
-the `.wasm` yourself and calling `loadBridge(bytes)`. That is unsupported and
-unversioned as a public API.
+Until the packages are published, using them from a browser means vendoring the
+built `dist/` and the `.wasm` yourself - unsupported and unversioned as a
+public API.
 
 ---
 

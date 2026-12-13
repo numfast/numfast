@@ -40,6 +40,9 @@ export interface Executor {
    * silently fall back.
    */
   group?(table: Table, spec: GroupSpec): Promise<Table>;
+
+  /** Release backend resources (the Browser Worker); no-op in Node. */
+  close?(): void;
 }
 
 export interface ExecContext {
@@ -648,6 +651,9 @@ export class App {
   c(name: string): Expr { return c(name); }
 
   query(table: Table): Chain { return Chain.fromTable(table, this.executor); }
+
+  /** Release the executor's resources (terminates the Browser Worker). */
+  close(): void { this.executor?.close?.(); }
 }
 
 export { irSeries, IRValidationError, ROLLING_AGG_CODE };

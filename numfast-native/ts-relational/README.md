@@ -3,7 +3,8 @@
 NumFast relational runtime for Node.js and the Browser: `Table`/`Series`/
 `Expr`/`Chain` over the shared Rust/WASM kernels of `@numfast/kernels`.
 
-S3 is the CPU/WASM relational driver, S4 adds grouping and S5 adds join/lookup. Every executing kernel is
+S3 is the CPU/WASM relational driver, S4 adds grouping, S5 adds join/lookup,
+S6 adds rolling and S7 brings the Browser runtime (Worker-backed). Every executing kernel is
 Rust; TypeScript does orchestration, metadata, binding and planning only.
 
 ## Contract
@@ -128,7 +129,6 @@ The executable path is a serial binary-search probe over radix-sorted build
 keys (`nf_bsearch_i32/i64`): the existing thread-based join kernels trap on
 wasm32 and are neither used nor advertised.
 
-
 ## S6: rolling aggregates (Node)
 
 `Expr.rolling(agg, window, minPeriods?)` lowers to the `rolling_agg` IR node
@@ -152,9 +152,42 @@ Measured on 200k/400k rows, windows 3/50/1000: 2-43 ms per aggregate, scaling
 
 
 
+
 ## Packaging
 
 `dist/` is build output (`npm run build`; `prepack` rebuilds it) and is not
 committed, exactly like `@numfast/kernels`. `npm pack` produces the
 installable archive; the dependency is the released `@numfast/kernels`
 version.
+
+
+## S7: Browser runtime (Worker-backed CPU)
+
+The Browser entry (`index.browser.ts`, selected by the `browser` export
+condition) runs the SAME runtime with every CPU execution of the wired
+`app()`/`join()`/`lookup()` paths inside a Web Worker - no main-thread compute
+and no silent fallback. `WasmExecutor` stays exported for custom wiring, but the
+Browser `App` is always constructed with the Worker-backed executor:
+
+```js
+import { app } from "@numfast/core"; // browser condition
+const nf = await app({ wasmUrl: "/numfast_native.wasm" });
+const out = await nf.query(table).derive("r", nf.c("v").rolling("mean", 3, 1)).toTable();
+```
+
+- `app(opts)` starts one Worker per App, hands it the WASM bytes, waits for
+  the capability handshake and returns the expression factory.
+- `opts`: `wasm` bytes or `wasmUrl` (default: `@numfast/kernels` `wasmPath()`),
+  `worker` or `workerUrl` (default: `./worker.js` next to the entry).
+- Requests are FIFO; inputs are posted WITHOUT transfer (structured clone
+  copies them, so the caller's Table keeps its snapshot semantics) and fresh
+  outputs are transferred back.
+- Errors cross as the same named error with its message (and `code`/`fix`
+  when the contract has them).
+- `join`/`lookup` are exported too and use one lazily started shared Worker
+  (`closeShared()` ends it).
+
+The real-browser acceptance runs the full NFIX set plus two Workers, repeated
+rolling calls, error crossing and join/lookup in Chrome (playwright), not in
+Node: `test/browser-real.test.mjs` (skipped loudly only when the machine has
+no Chrome/esbuild/playwright).

@@ -1,0 +1,181 @@
+// Copyright (c) 2026 NumFast
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Main-thread Executor backed by the CPU Worker.
+ *
+ * Inputs are posted WITHOUT a transfer list (structured clone copies them), so
+ * the caller's Table keeps its snapshot/alias semantics. Outputs are fresh
+ * buffers and the Worker transfers them back. Requests are FIFO (one message
+ * queue), responses are matched by id.
+ */
+import type { ExecContext, Executor, GroupSpec } from "./chain.js";
+import { RuntimeError } from "./chain.js";
+import { Series, ValueError } from "./series.js";
+import { Table } from "./table.js";
+import type { JoinOptions, JoinResult, LookupResult } from "./executor.js";
+import { seriesToWire, tableToWire, wireToSeries, wireToTable } from "./worker-core.js";
+import type {
+  Capabilities, RequestBody, SeriesWire, TableWire, WorkerRequest,
+  WorkerResponse, WireError,
+} from "./worker-protocol.js";
+
+interface Pending {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+}
+
+export class BrowserExecutor implements Executor {
+  private readonly _worker: Worker;
+  private _nextId = 1;
+  private readonly _pending = new Map<number, Pending>();
+  private _capabilities: Capabilities | null = null;
+  private _closed = false;
+
+  private constructor(worker: Worker) {
+    this._worker = worker;
+    worker.onmessage = (e: MessageEvent<WorkerResponse>) => this._onMessage(e.data);
+    worker.onerror = (e: ErrorEvent) => {
+      // The Worker is dead: no request can ever be answered, so the
+      // executor is CLOSED (new requests reject instead of hanging) and
+      // everything pending rejects now.
+      this._closed = true;
+      this._worker.terminate();
+      this._rejectAll(new RuntimeError(
+        `browser worker error: ${e.message || "unknown"}`));
+    };
+  }
+
+  /** Create the executor and complete the capability handshake. */
+  static async start(
+    worker: Worker, wasm: ArrayBuffer | Uint8Array,
+  ): Promise<BrowserExecutor> {
+    const ex = new BrowserExecutor(worker);
+    const bytes = wasm instanceof Uint8Array
+      ? wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) as ArrayBuffer
+      : wasm;
+    try {
+      ex._capabilities = await ex._send({ kind: "init", wasm: bytes }) as Capabilities;
+    } catch (e) {
+      // A Worker whose handshake failed is unusable: stop it and reject
+      // anything queued behind the init instead of leaking a live Worker.
+      ex._closed = true;
+      worker.terminate();
+      ex._rejectAll(e as Error);
+      throw e;
+    }
+    return ex;
+  }
+
+  get capabilities(): Capabilities | null { return this._capabilities; }
+
+  private _send(req: RequestBody): Promise<unknown> {
+    const id = this._nextId++;
+    const message = { ...req, id } as WorkerRequest;
+    if (this._closed) {
+      return Promise.reject(new RuntimeError("browser executor closed"));
+    }
+    return new Promise<unknown>((resolve, reject) => {
+      this._pending.set(id, { resolve, reject });
+      try {
+        this._worker.postMessage(message); // no transfer list: inputs are copied
+      } catch (e) {
+        this._pending.delete(id);
+        reject(e as Error);
+      }
+    });
+  }
+
+  private _onMessage(res: WorkerResponse): void {
+    const p = this._pending.get(res.id);
+    if (p === undefined) return;
+    this._pending.delete(res.id);
+    if (res.ok) p.resolve(res.result);
+    else p.reject(errorOf(res.error));
+  }
+
+  private _rejectAll(e: Error): void {
+    for (const p of this._pending.values()) p.reject(e);
+    this._pending.clear();
+  }
+
+  async execute(
+    nodes: import("./ir.js").IRNode[],
+    outputs: Record<string, { node: string; dtype: import("./dtypes.js").LogicalDType | null }>,
+    context: ExecContext = {},
+  ): Promise<Record<string, Series>> {
+    const dictionaries = [...(context.dictionaries
+      ?? new Map<string, readonly string[]>())]
+      .map(([k, v]) => [k, [...v]] as [string, string[]]);
+    const wire = await this._send({
+      kind: "execute", nodes, outputs, dictionaries,
+    }) as Record<string, SeriesWire>;
+    const out: Record<string, Series> = {};
+    for (const [name, w] of Object.entries(wire)) out[name] = wireToSeries(w);
+    return out;
+  }
+
+  async group(table: Table, spec: GroupSpec): Promise<Table> {
+    const wire = await this._send({
+      kind: "group", table: tableToWire(table), spec,
+    }) as TableWire;
+    return wireToTable(wire);
+  }
+
+  async join(
+    leftKeys: Series, leftValues: Series,
+    rightKeys: Series, rightValues: Series,
+    opts: JoinOptions = {},
+  ): Promise<JoinResult> {
+    const wire = await this._send({
+      kind: "join",
+      args: {
+        leftKeys: seriesToWire(leftKeys), leftValues: seriesToWire(leftValues),
+        rightKeys: seriesToWire(rightKeys), rightValues: seriesToWire(rightValues),
+        how: opts.how ?? "inner", name: opts.name,
+      },
+    }) as Record<string, unknown>;
+    const result: JoinResult = {
+      keys: wireToSeries(wire.keys as SeriesWire),
+      left: wireToSeries(wire.left as SeriesWire),
+      right: wireToSeries(wire.right as SeriesWire),
+      backend: wire.backend as string,
+      ms: wire.ms as number,
+    };
+    if (wire.valid !== undefined) result.valid = wireToSeries(wire.valid as SeriesWire);
+    return result;
+  }
+
+  async lookup(build: Series, probe: Series, name?: string): Promise<LookupResult> {
+    const wire = await this._send({
+      kind: "lookup",
+      args: { build: seriesToWire(build), probe: seriesToWire(probe), name },
+    }) as { positions: SeriesWire; hit: SeriesWire; k: number };
+    return {
+      positions: wireToSeries(wire.positions),
+      hit: wireToSeries(wire.hit),
+      k: wire.k,
+    };
+  }
+
+  /** Terminate the Worker; pending requests reject. */
+  close(): void {
+    this._closed = true;
+    this._worker.terminate();
+    this._rejectAll(new RuntimeError("browser executor closed"));
+  }
+}
+
+function errorOf(w: WireError): Error {
+  let e: Error;
+  if (w.name === "ValueError") e = new ValueError(w.message);
+  else if (w.name === "RuntimeError") e = new RuntimeError(w.message);
+  else if (w.name === "RangeError") e = new RangeError(w.message);
+  else e = new Error(w.message);
+  e.name = w.name;
+  const extra = e as Error & { code?: string; op?: string; fix?: string };
+  if (w.code !== undefined) extra.code = w.code;
+  if (w.op !== undefined) extra.op = w.op;
+  if (w.fix !== undefined) extra.fix = w.fix;
+  if (w.cause !== undefined) e.cause = w.cause;
+  return e;
+}

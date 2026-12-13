@@ -6,6 +6,7 @@
 // the cross-language canonical IR.
 //
 //   node installed-check.mjs [path/to/canonical_ir.json]
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -136,6 +137,38 @@ const stable = (v) => JSON.stringify(v, (_, val) =>
     : val);
 check("canonical IR equals the Python golden",
   stable(canon) === stable(golden.map_scalar));
+
+// 7) the browser export conditions resolve from the INSTALLED archive, as a
+//    real consumer would: "@numfast/core" must select index.browser.js and
+//    "@numfast/core/worker" must be importable. Node with --conditions=browser
+//    exercises the SAME exports map a bundler uses; the Worker itself only
+//    runs in the Chrome test.
+function child(args) {
+  return execFileSync(process.execPath, args,
+    { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+let browserOk = false;
+try {
+  const out = child(["--conditions=browser", "--input-type=module", "-e",
+    "const m = await import('@numfast/core'); " +
+    "if (typeof m.BrowserExecutor !== 'function') throw new Error('not the browser entry'); " +
+    "if (typeof m.join !== 'function') throw new Error('browser join missing'); " +
+    "console.log('browser-entry-ok');"]);
+  browserOk = out.includes("browser-entry-ok");
+} catch (e) {
+  browserOk = false;
+}
+check("browser condition selects index.browser.js", browserOk);
+let workerOk = false;
+try {
+  const out = child(["--conditions=browser", "--input-type=module", "-e",
+    "globalThis.self = globalThis; await import('@numfast/core/worker'); " +
+    "console.log('worker-entry-ok');"]);
+  workerOk = out.includes("worker-entry-ok");
+} catch (e) {
+  workerOk = false;
+}
+check("@numfast/core/worker is importable", workerOk);
 
 console.log(fail ? `${fail} installed check(s) FAILED` : "all installed checks passed");
 process.exit(fail ? 1 : 0);

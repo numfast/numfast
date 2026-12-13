@@ -39,7 +39,8 @@ async function _executor(): Promise<WasmExecutor> {
  * Equi-join on one key column (Python `nf.join(left_keys, left_values,
  * right_keys, right_values, how=)`). Async because it executes; a Chain-shaped
  * builder was rejected since the result carries metadata (backend/ms) and the
- * Python contract returns a dict of Series. Browser wiring is S7.
+ * Python contract returns a dict of Series. The Browser entry routes it
+ * through the shared Worker (S7).
  */
 export async function join(
   leftKeys: Series, leftValues: Series,
