@@ -1,0 +1,185 @@
+{
+ "map_array_where": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "int32",
+    "values": {
+     "b64": "AQAAAAIAAAADAAAA",
+     "dtype": "int32",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n1",
+   "params": {
+    "dtype": "int32",
+    "values": {
+     "b64": "CgAAABQAAAAeAAAA",
+     "dtype": "int32",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0",
+    "n1"
+   ],
+   "op": "map",
+   "out": "n2",
+   "params": {
+    "fn": "mul"
+   }
+  },
+  {
+   "inputs": [
+    "n2"
+   ],
+   "op": "compare",
+   "out": "n3",
+   "params": {
+    "op": ">=",
+    "value": "i:25"
+   }
+  },
+  {
+   "inputs": [
+    "n3",
+    "n2",
+    "n0"
+   ],
+   "op": "where",
+   "out": "n4",
+   "params": {}
+  }
+ ],
+ "map_scalar": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "int32",
+    "values": {
+     "b64": "AQAAAAIAAAADAAAA",
+     "dtype": "int32",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "map",
+   "out": "n1",
+   "params": {
+    "fn": "add",
+    "value": "i:10"
+   }
+  }
+ ],
+ "rolling_chain": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "float64",
+    "values": {
+     "b64": "AAAAAAAA+D8AAAAAAAAEwAAAAAAAAAAA",
+     "dtype": "float64",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "compare",
+   "out": "n1",
+   "params": {
+    "op": ">",
+    "value": "i:0"
+   }
+  },
+  {
+   "inputs": [
+    "n0",
+    "n1"
+   ],
+   "op": "filter",
+   "out": "n2",
+   "params": {}
+  },
+  {
+   "inputs": [
+    "n2"
+   ],
+   "op": "rolling_agg",
+   "out": "n3",
+   "params": {
+    "agg": "i:0",
+    "min_periods": "i:1",
+    "window": "i:2"
+   }
+  }
+ ],
+ "scan_chain": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "int32",
+    "validity": {
+     "b64": "AQABAQ==",
+     "dtype": "uint8",
+     "shape": [
+      4
+     ]
+    },
+    "values": {
+     "b64": "AwAAAP////8HAAAAAgAAAA==",
+     "dtype": "int32",
+     "shape": [
+      4
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "cumsum",
+   "out": "n1",
+   "params": {}
+  },
+  {
+   "inputs": [
+    "n1"
+   ],
+   "op": "shift",
+   "out": "n2",
+   "params": {
+    "periods": "i:1"
+   }
+  }
+ ]
+}

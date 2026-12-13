@@ -116,3 +116,72 @@ pub fn sort_perm_i64(
         }
     }
 }
+
+/// Stable ascending/descending permutation of f64 keys (8 passes over the
+/// order-preserving u64 word). NaNs map to the top word so they sort LAST
+/// ascending and FIRST descending, exactly `np.argsort(kind="stable")`.
+#[inline]
+pub fn sort_perm_f64(
+    keys: &[f64],
+    descending: bool,
+    perm_out: &mut [i32],
+    tmp0: &mut [u64],
+    tmp1: &mut [u64],
+    tmpp: &mut [i32],
+) {
+    let n = keys.len();
+    debug_assert!(perm_out.len() >= n);
+    debug_assert!(tmp0.len() >= n);
+    debug_assert!(tmp1.len() >= n);
+    debug_assert!(tmpp.len() >= n);
+    for i in 0..n {
+        // NumPy's argsort treats -0.0 and 0.0 as EQUAL (stable input order),
+        // so both map to the +0.0 word; NaNs map to the top word (last
+        // ascending, first descending).
+        let b = if keys[i] == 0.0 { 0.0f64.to_bits() } else { keys[i].to_bits() };
+        let mut w = if keys[i].is_nan() {
+            u64::MAX
+        } else {
+            b ^ ((((b as i64) >> 63) as u64) | 0x8000_0000_0000_0000)
+        };
+        if descending {
+            w = !w;
+        }
+        tmp0[i] = w;
+        perm_out[i] = i as i32;
+    }
+    for pass in 0..8 {
+        let shift = (pass * 8) as u32;
+        if pass % 2 == 0 {
+            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift);
+        } else {
+            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift);
+        }
+    }
+}
+
+/// Reorder a permutation so that rows with `valid == 0` go LAST, in input
+/// order, keeping the (already sorted) order of the valid rows. This is the
+/// CPU driver's `_sort_perm` rule for NULL keys; `tmp` is caller scratch.
+#[inline]
+pub fn valid_last(perm: &mut [i32], tmp: &mut [i32], valid: &[u8]) {
+    let n = perm.len();
+    debug_assert!(tmp.len() >= n);
+    debug_assert!(valid.len() >= n);
+    let mut back = n;
+    for i in (0..n).rev() {
+        if valid[i] == 0 {
+            back -= 1;
+            tmp[back] = i as i32;
+        }
+    }
+    let mut front = 0;
+    for i in 0..n {
+        let p = perm[i] as usize;
+        if valid[p] != 0 {
+            tmp[front] = perm[i];
+            front += 1;
+        }
+    }
+    perm.copy_from_slice(&tmp[..n]);
+}

@@ -204,8 +204,8 @@ assert.deepEqual(m.quickstart, [0, 10, 30],
 assert.equal(m.console, "10 30");
 ok("documented quick-start result", `[${m.quickstart.join(", ")}], console ${m.console}`);
 
-assert.equal(m.exports, 86, `86 function exports, got ${m.exports}`);
-assert.equal(m.total, 86);
+assert.equal(m.exports, m.total,
+  `the packed artefact must export TOTAL_EXPORTS functions, got ${m.exports} vs ${m.total}`);
 assert.equal(m.wrapped, 17);
 ok("documented counts, from the packed bytes",
   `${m.exports} exports, ${m.wrapped} wrapped, ${m.wasmBytes} B wasm`);
@@ -213,7 +213,7 @@ ok("documented counts, from the packed bytes",
 assert.equal(m.sha, m.buildSha, "the packed .wasm is not the one BUILD.json names");
 ok("the packed .wasm is the built .wasm", m.sha.slice(0, 16));
 
-assert.equal(m.rs, 47, `47 .rs files must travel, got ${m.rs}`);
+assert.equal(m.rs, 55, `55 .rs files must travel, got ${m.rs}`);
 assert.deepEqual(m.badSums, [], `SHA256SUMS entries that do not verify: ${m.badSums}`);
 assert.ok(m.hasMd, "CORRESPONDING-SOURCE.md is not in the tarball");
 ok("AGPL section 6", `${m.rs} .rs, ${m.sums}/${m.sums} SHA256SUMS verify`);

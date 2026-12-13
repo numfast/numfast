@@ -3,7 +3,7 @@
 //
 // THE ERROR CONTRACT, TESTED.
 //
-// Acceptance criterion W3 was "FAILS today": 63 of the 85 kernels trap on a
+// Acceptance criterion W3 was "FAILS today": 63 of the then-85 kernels trap on a
 // negative length, and an unhandled trap terminates the host process. The claim
 // this file supports is narrower and checkable:
 //

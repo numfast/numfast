@@ -305,3 +305,93 @@ pub fn lane_scalar_f64(op: u32, a: f64, s: f64) -> Option<f64> {
         _ => None,
     }
 }
+
+// ---------------------------------------------------------------- i64 lanes
+//
+// The CPU driver's int64 lanes are the same NumPy expressions as int32 with a
+// 64-bit accumulator: add/sub/mul wrap mod 2^64, div/pow ride the f64
+// round-trip and rint back with the x86 `cvttsd2si` out-of-range rule, and
+// floor_div/mod are Python-floor in 64 bits. Mirrored here so the relational
+// executor covers int64 without a silent downcast.
+
+/// NumPy `astype(int64)` from float64 (x86 `cvttsd2si` rule): NaN, +-Inf and
+/// anything outside `[i64::MIN, 2^63)` -> INT64_MIN, in-range truncates.
+#[inline]
+pub fn npy_i64_from_f64(v: f64) -> i64 {
+    if v.is_nan() || v >= 9_223_372_036_854_775_808.0 || v < -9_223_372_036_854_775_808.0 {
+        i64::MIN
+    } else {
+        v as i64
+    }
+}
+
+/// Python-floor `(q, r)` for i64 lanes (`//0`/`%0` -> 0, MIN/-1 short-circuits).
+#[inline]
+pub fn floor_divmod_i64(a: i64, b: i64) -> (i64, i64) {
+    if b == 0 {
+        return (0, 0);
+    }
+    if a == i64::MIN && b == -1 {
+        return (i64::MIN, 0);
+    }
+    let q = a / b;
+    let r = a.wrapping_sub(q.wrapping_mul(b));
+    if r != 0 && ((r < 0) != (b < 0)) {
+        (q.wrapping_sub(1), r.wrapping_add(b))
+    } else {
+        (q, r)
+    }
+}
+
+/// One array-array lane for i64 outputs (all seven fns).
+#[inline]
+pub fn lane_i64(op: u32, a: i64, b: i64) -> Option<i64> {
+    match op {
+        ADD => Some(a.wrapping_add(b)),
+        SUB => Some(a.wrapping_sub(b)),
+        MUL => Some(a.wrapping_mul(b)),
+        DIV => Some(npy_i64_from_f64(
+            ((a as f64) / (b as f64)).round_ties_even(),
+        )),
+        POW => Some(npy_i64_from_f64(
+            (a as f64).powf(b as f64).round_ties_even(),
+        )),
+        FLOOR_DIV => Some(floor_divmod_i64(a, b).0),
+        MOD => Some(floor_divmod_i64(a, b).1),
+        _ => None,
+    }
+}
+
+/// One int-scalar lane for i64 outputs.
+#[inline]
+pub fn lane_iscalar_i64(op: u32, a: i64, s: i64) -> Option<i64> {
+    match op {
+        ADD => Some(a.wrapping_add(s)),
+        SUB => Some(a.wrapping_sub(s)),
+        MUL => Some(a.wrapping_mul(s)),
+        DIV => Some(npy_i64_from_f64(
+            ((a as f64) / (s as f64)).round_ties_even(),
+        )),
+        POW => Some(npy_i64_from_f64(
+            (a as f64).powf(s as f64).round_ties_even(),
+        )),
+        FLOOR_DIV => Some(floor_divmod_i64(a, s).0),
+        MOD => Some(floor_divmod_i64(a, s).1),
+        _ => None,
+    }
+}
+
+/// One float-scalar lane for i64 outputs (the scalar is never pre-truncated).
+#[inline]
+pub fn lane_scalar_i64(op: u32, a: i64, s: f64) -> Option<i64> {
+    match op {
+        ADD => Some(npy_i64_from_f64(a as f64 + s)),
+        SUB => Some(npy_i64_from_f64(a as f64 - s)),
+        MUL => Some(npy_i64_from_f64(a as f64 * s)),
+        DIV => Some(npy_i64_from_f64(((a as f64) / s).round_ties_even())),
+        POW => Some(npy_i64_from_f64((a as f64).powf(s).round_ties_even())),
+        // Float-scalar floor/mod widen to float64, like the i32 lane.
+        FLOOR_DIV | MOD => None,
+        _ => None,
+    }
+}

@@ -17,7 +17,7 @@
 //   * the repository's CORRESPONDING-SOURCE.md alongside the source.
 //
 // WHY prepack AND NOT RELOCATION. The alternative is committing a second copy of
-// the 47 `.rs` files under `ts/`. Then the `.wasm` is built from
+// the 55 `.rs` files under `ts/`. Then the `.wasm` is built from
 // `numfast-native/src/` while the tarball ships `ts/corresp_src/.../src/`, and
 // SHA256SUMS -- regenerated at pack time -- would happily hash the STALE copy and
 // pass. The obligation would then be satisfied in appearance only, which is the

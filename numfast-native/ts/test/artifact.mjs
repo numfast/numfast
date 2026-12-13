@@ -5,7 +5,7 @@
 //
 // Why this file exists, in one paragraph: four parity scripts in
 // `numfast-native/tools/` used to run a TRACKED 56-function .wasm that sits in
-// git beside the current 85-function build, 29 symbols behind, and reported
+// git beside the then-current 85-function build, 29 symbols behind, and reported
 // green. A test that cannot name the bytes it validated is not a test, it is a
 // print statement. So every test here refuses to run against anything but the
 // build `dist/BUILD.json` describes, and says which bytes that is.

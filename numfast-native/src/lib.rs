@@ -3261,3 +3261,672 @@ rolling_ffi!(
     crate::series::rolling::rolling_stddev_float::<f64>,
     "FFI: rolling stddev over float64 lanes (float64 result, <= 32 ulp)."
 );
+
+// --- IR `compare` / `where` / `gather` / `reduce` (relational S3 slice) ---
+//
+// Semantics mirror the CPU driver (see series/relational.rs): compare answers
+// a bool mask whose VALIDITY is the AND of operand validities (NULL -> UNKNOWN),
+// where takes the false branch on an invalid mask and carries the chosen
+// branch's validity, gather refuses out-of-range indices, reduce accumulates
+// with NumPy's documented int64 wrapping for sums.
+// Status: 0 ok, -2 bad range / bad op / out-of-range index.
+
+macro_rules! compare_ffi {
+    ($arr:ident, $sca:ident, $ty:ty, $sty:ty) => {
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $arr(
+            a: *const $ty, b: *const $ty, va: *const u8, vb: *const u8,
+            n: usize, op: u32, out: *mut u8, out_valid: *mut u8,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(a) || !non_null(b) || !non_null(va) || !non_null(vb)
+                || !non_null(out) || !non_null(out_valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let a = unsafe { borrow(a, n) };
+            let b = unsafe { borrow(b, n) };
+            let va = unsafe { borrow(va, n) };
+            let vb = unsafe { borrow(vb, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            crate::series::relational::compare_array(a, b, va, vb, op, out, out_valid)
+        }
+
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $sca(
+            a: *const $ty, va: *const u8, n: usize, s: $sty, op: u32,
+            out: *mut u8, out_valid: *mut u8,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(a) || !non_null(va) || !non_null(out) || !non_null(out_valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let a = unsafe { borrow(a, n) };
+            let va = unsafe { borrow(va, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            crate::series::relational::compare_scalar(a, va, s as $ty, op, out, out_valid)
+        }
+    };
+}
+
+compare_ffi!(nf_compare_i32, nf_compare_scalar_i32, i32, i32);
+compare_ffi!(nf_compare_i64, nf_compare_scalar_i64, i64, i64);
+compare_ffi!(nf_compare_f32, nf_compare_scalar_f32, f32, f64);
+compare_ffi!(nf_compare_f64, nf_compare_scalar_f64, f64, f64);
+
+macro_rules! where_ffi {
+    ($name:ident, $ty:ty) => {
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $name(
+            mask: *const u8, mv: *const u8, t: *const $ty, tv: *const u8,
+            f: *const $ty, fv: *const u8, n: usize,
+            out: *mut $ty, out_valid: *mut u8,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(mask) || !non_null(mv) || !non_null(t) || !non_null(tv)
+                || !non_null(f) || !non_null(fv) || !non_null(out)
+                || !non_null(out_valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let mask = unsafe { borrow(mask, n) };
+            let mv = unsafe { borrow(mv, n) };
+            let t = unsafe { borrow(t, n) };
+            let tv = unsafe { borrow(tv, n) };
+            let f = unsafe { borrow(f, n) };
+            let fv = unsafe { borrow(fv, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            crate::series::relational::where_select(
+                mask, mv, t, tv, f, fv, out, out_valid)
+        }
+    };
+}
+
+where_ffi!(nf_where_i32, i32);
+where_ffi!(nf_where_i64, i64);
+where_ffi!(nf_where_f32, f32);
+where_ffi!(nf_where_f64, f64);
+
+// gather takes TWO lengths: nv values, n indices. The value slice is sized
+// by nv, the outputs by n, so it cannot share the single-length macro above.
+macro_rules! gather_ffi {
+    ($name:ident, $ty:ty) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, vv: *const u8, nv: usize,
+            idx: *const i32, n: usize, out: *mut $ty, out_valid: *mut u8,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(values) || !non_null(vv) || !non_null(idx)
+                || !non_null(out) || !non_null(out_valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, nv) };
+            let vv = unsafe { borrow(vv, nv) };
+            let idx = unsafe { borrow(idx, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            crate::series::relational::gather_i32(values, vv, idx, out, out_valid)
+        }
+    };
+}
+
+gather_ffi!(nf_gather_i32, i32);
+gather_ffi!(nf_gather_i64, i64);
+gather_ffi!(nf_gather_f32, f32);
+gather_ffi!(nf_gather_f64, f64);
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_reduce_sum_i32(
+    values: *const i32, valid: *const u8, n: usize, out: *mut i64,
+) -> i32 {
+    if !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    if n == 0 {
+        // SAFETY: out checked above.
+        unsafe { *out = 0; }
+        return OK;
+    }
+    if !non_null(values) || !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let valid = unsafe { borrow(valid, n) };
+    // SAFETY: out checked above.
+    unsafe { *out = crate::series::relational::reduce_sum_i32(values, valid); }
+    OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_reduce_sum_i64(
+    values: *const i64, valid: *const u8, n: usize, out: *mut i64,
+) -> i32 {
+    if !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    if n == 0 {
+        // SAFETY: out checked above.
+        unsafe { *out = 0; }
+        return OK;
+    }
+    if !non_null(values) || !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let valid = unsafe { borrow(valid, n) };
+    // SAFETY: out checked above.
+    unsafe { *out = crate::series::relational::reduce_sum_i64(values, valid); }
+    OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_reduce_count(
+    valid: *const u8, n: usize, out: *mut i64,
+) -> i32 {
+    if !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    if n == 0 {
+        // SAFETY: out checked above.
+        unsafe { *out = 0; }
+        return OK;
+    }
+    if !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let valid = unsafe { borrow(valid, n) };
+    // SAFETY: out checked above.
+    unsafe { *out = crate::series::relational::reduce_count(valid); }
+    OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_reduce_mean_f64(
+    values: *const f64, valid: *const u8, n: usize, out: *mut f64,
+) -> i32 {
+    if !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    if n == 0 {
+        // SAFETY: out checked above.
+        unsafe { *out = f64::NAN; }
+        return OK;
+    }
+    if !non_null(values) || !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let valid = unsafe { borrow(valid, n) };
+    // SAFETY: out checked above.
+    unsafe { *out = crate::series::relational::reduce_mean(values, valid); }
+    OK
+}
+
+macro_rules! reduce_minmax_int_ffi {
+    ($name:ident, $ty:ty) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, op: u32,
+            out: *mut $ty, found: *mut u8,
+        ) -> i32 {
+            if !non_null(out) || !non_null(found) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: pointers checked above.
+            unsafe { *found = 0; }
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            if let Some(best) = crate::series::relational::reduce_min_max(
+                values, valid, op)
+            {
+                // SAFETY: pointers checked above.
+                unsafe { *out = best; *found = 1; }
+            }
+            OK
+        }
+    };
+}
+
+reduce_minmax_int_ffi!(nf_reduce_minmax_i32, i32);
+reduce_minmax_int_ffi!(nf_reduce_minmax_i64, i64);
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_reduce_minmax_f64(
+    values: *const f64, valid: *const u8, n: usize, op: u32,
+    out: *mut f64, found: *mut u8,
+) -> i32 {
+    if !non_null(out) || !non_null(found) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: pointers checked above.
+    unsafe { *found = 0; }
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(values) || !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let valid = unsafe { borrow(valid, n) };
+    let best = crate::series::relational::reduce_min_max_f64(values, valid, op);
+    // SAFETY: pointers checked above.
+    unsafe {
+        *out = best;
+        *found = if best.is_nan() { 0 } else { 1 };
+    }
+    OK
+}
+
+// --- relational S3: remaining public lanes ---------------------------------
+//
+// Additive exports for the dtype matrix the Python relational surface
+// supports: bool (u8) values for compare/where/gather, int64 map, value casts
+// used for NumPy promotion, and the float/mean/minmax/var reduce lanes.
+
+compare_ffi!(nf_compare_u8, nf_compare_scalar_u8, u8, u8);
+where_ffi!(nf_where_u8, u8);
+gather_ffi!(nf_gather_u8, u8);
+
+map_ffi!(
+    nf_map_i64,
+    lane_i64,
+    i64,
+    i64,
+    i64,
+    "FFI: elementwise IR `map` over int64 lanes (array-array, all 7 fns)."
+);
+map_scalar_ffi!(
+    nf_map_scalar_i64,
+    lane_iscalar_i64,
+    i64,
+    i64,
+    i64,
+    "FFI: elementwise IR `map` over int64 lanes (int scalar, all 7 fns)."
+);
+map_scalar_ffi!(
+    nf_map_fscalar_i64,
+    lane_scalar_i64,
+    i64,
+    f64,
+    i64,
+    "FFI: elementwise IR `map` over int64 lanes (float scalar, all 7 fns)."
+);
+
+// Value casts (NumPy `astype` semantics, see series/cast.rs). They exist so
+// mixed-lane operands are promoted in Rust before the op and cast back after,
+// exactly like the CPU driver - never by a TypeScript elementwise loop.
+macro_rules! cast_ffi {
+    ($name:ident, $from:ty, $to:ty, $conv:path) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            a: *const $from, n: usize, out: *mut $to,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(a) || !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let a = unsafe { borrow(a, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            for i in 0..n {
+                out[i] = $conv(a[i]);
+            }
+            OK
+        }
+    };
+}
+
+cast_ffi!(nf_cast_u8_i32, u8, i32, crate::series::cast::u8_to_i32);
+cast_ffi!(nf_cast_u8_i64, u8, i64, crate::series::cast::u8_to_i64);
+cast_ffi!(nf_cast_u8_f32, u8, f32, crate::series::cast::u8_to_f32);
+cast_ffi!(nf_cast_u8_f64, u8, f64, crate::series::cast::u8_to_f64);
+cast_ffi!(nf_cast_i32_u8, i32, u8, crate::series::cast::i32_to_u8);
+cast_ffi!(nf_cast_i32_i64, i32, i64, crate::series::cast::i32_to_i64);
+cast_ffi!(nf_cast_i32_f32, i32, f32, crate::series::cast::i32_to_f32);
+cast_ffi!(nf_cast_i32_f64, i32, f64, crate::series::cast::i32_to_f64);
+cast_ffi!(nf_cast_i64_u8, i64, u8, crate::series::cast::i64_to_u8);
+cast_ffi!(nf_cast_i64_i32, i64, i32, crate::series::cast::i64_to_i32);
+cast_ffi!(nf_cast_i64_f32, i64, f32, crate::series::cast::i64_to_f32);
+cast_ffi!(nf_cast_i64_f64, i64, f64, crate::series::cast::i64_to_f64);
+cast_ffi!(nf_cast_f32_u8, f32, u8, crate::series::cast::f32_to_u8);
+cast_ffi!(nf_cast_f32_i32, f32, i32, crate::series::cast::f32_to_i32);
+cast_ffi!(nf_cast_f32_i64, f32, i64, crate::series::cast::f32_to_i64);
+cast_ffi!(nf_cast_f32_f64, f32, f64, crate::series::cast::f32_to_f64);
+cast_ffi!(nf_cast_f64_u8, f64, u8, crate::series::cast::f64_to_u8);
+cast_ffi!(nf_cast_f64_i32, f64, i32, crate::series::cast::f64_to_i32);
+cast_ffi!(nf_cast_f64_i64, f64, i64, crate::series::cast::f64_to_i64);
+cast_ffi!(nf_cast_f64_f32, f64, f32, crate::series::cast::f64_to_f32);
+
+// Mean lanes: the aggregate is always f64 (CPU `np.nanmean`).
+macro_rules! reduce_mean_ffi {
+    ($name:ident, $ty:ty) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, out: *mut f64,
+        ) -> i32 {
+            if !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            if n == 0 {
+                // SAFETY: out checked above.
+                unsafe { *out = f64::NAN; }
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            // SAFETY: out checked above.
+            unsafe { *out = crate::series::relational::reduce_mean(values, valid); }
+            OK
+        }
+    };
+}
+reduce_mean_ffi!(nf_reduce_mean_i32, i32);
+reduce_mean_ffi!(nf_reduce_mean_i64, i64);
+reduce_mean_ffi!(nf_reduce_mean_f32, f32);
+
+// Float sum lanes (f64 accumulator, CPU `np.nansum(dtype=float64)`).
+macro_rules! reduce_sum_float_ffi {
+    ($name:ident, $ty:ty, $f:path) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, out: *mut f64,
+        ) -> i32 {
+            if !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            if n == 0 {
+                // SAFETY: out checked above.
+                unsafe { *out = 0.0; }
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            // SAFETY: out checked above.
+            unsafe { *out = $f(values, valid); }
+            OK
+        }
+    };
+}
+reduce_sum_float_ffi!(nf_reduce_sum_f32, f32,
+                      crate::series::relational::reduce_sum_f32);
+reduce_sum_float_ffi!(nf_reduce_sum_f64, f64,
+                      crate::series::relational::reduce_sum_f64);
+
+// Float count lanes (valid AND not-NaN).
+macro_rules! reduce_count_float_ffi {
+    ($name:ident, $ty:ty, $f:path) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, out: *mut i64,
+        ) -> i32 {
+            if !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            if n == 0 {
+                // SAFETY: out checked above.
+                unsafe { *out = 0; }
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            // SAFETY: out checked above.
+            unsafe { *out = $f(values, valid); }
+            OK
+        }
+    };
+}
+reduce_count_float_ffi!(nf_reduce_count_f32, f32,
+                        crate::series::relational::reduce_count_f32);
+reduce_count_float_ffi!(nf_reduce_count_f64, f64,
+                        crate::series::relational::reduce_count_f64);
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_reduce_minmax_f32(
+    values: *const f32, valid: *const u8, n: usize, op: u32,
+    out: *mut f32, found: *mut u8,
+) -> i32 {
+    if !non_null(out) || !non_null(found) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: pointers checked above.
+    unsafe { *found = 0; }
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(values) || !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let valid = unsafe { borrow(valid, n) };
+    let best = crate::series::relational::reduce_min_max_f32(values, valid, op);
+    // SAFETY: pointers checked above.
+    unsafe {
+        *out = best;
+        *found = if best.is_nan() { 0 } else { 1 };
+    }
+    OK
+}
+
+// Variance / standard deviation lanes (`mode` 0 = var, 1 = std).
+macro_rules! reduce_var_ffi {
+    ($name:ident, $ty:ty) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, ddof: u32,
+            mode: u32, out: *mut f64,
+        ) -> i32 {
+            if !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            if n == 0 {
+                // SAFETY: out checked above.
+                unsafe { *out = f64::NAN; }
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            // SAFETY: out checked above.
+            unsafe {
+                *out = crate::series::relational::reduce_var(
+                    values, valid, ddof, mode != 0);
+            }
+            OK
+        }
+    };
+}
+reduce_var_ffi!(nf_reduce_var_i32, i32);
+reduce_var_ffi!(nf_reduce_var_i64, i64);
+reduce_var_ffi!(nf_reduce_var_f32, f32);
+reduce_var_ffi!(nf_reduce_var_f64, f64);
+
+// --- relational S3: executor glue ------------------------------------------
+//
+// Per-row work the executor must not do in TypeScript: zero-fill before a
+// scan, Kleene validity of mask combine, NULL-last sort ordering, and the
+// validity carry of shift.
+
+shift_ffi!(
+    nf_shift_u8,
+    u8,
+    "FFI: positional right-shift over u8 lanes (validity carry for shift)."
+);
+
+macro_rules! zero_invalid_ffi {
+    ($name:ident, $ty:ty) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, out: *mut $ty,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) || !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            crate::series::relational::zero_invalid(values, valid, out);
+            OK
+        }
+    };
+}
+zero_invalid_ffi!(nf_zero_invalid_i32, i32);
+zero_invalid_ffi!(nf_zero_invalid_f32, f32);
+zero_invalid_ffi!(nf_zero_invalid_f64, f64);
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_kleene_valid(
+    a: *const u8, va: *const u8, b: *const u8, vb: *const u8, n: usize,
+    and: u32, out: *mut u8,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(a) || !non_null(va) || !non_null(b) || !non_null(vb)
+        || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let a = unsafe { borrow(a, n) };
+    let va = unsafe { borrow(va, n) };
+    let b = unsafe { borrow(b, n) };
+    let vb = unsafe { borrow(vb, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    crate::series::relational::kleene_valid(a, va, b, vb, and != 0, out);
+    OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_sort_perm_f64(
+    keys: *const f64,
+    n: usize,
+    descending: u8,
+    perm_out: *mut i32,
+    tmp0: *mut u64,
+    tmp1: *mut u64,
+    tmp_p: *mut i32,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if n > i32::MAX as usize {
+        return BAD_RANGE;
+    }
+    if !non_null(keys) || !non_null(perm_out) || !non_null(tmp0)
+        || !non_null(tmp1) || !non_null(tmp_p) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let keys = unsafe { borrow(keys, n) };
+    let perm_out = unsafe { borrow_mut(perm_out, n) };
+    let tmp0 = unsafe { borrow_mut(tmp0, n) };
+    let tmp1 = unsafe { borrow_mut(tmp1, n) };
+    let tmp_p = unsafe { borrow_mut(tmp_p, n) };
+    crate::sort::sort_perm_f64(
+        keys, descending != 0, perm_out, tmp0, tmp1, tmp_p);
+    OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_valid_last(
+    perm: *mut i32, tmp: *mut i32, valid: *const u8, n: usize,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(perm) || !non_null(tmp) || !non_null(valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let perm = unsafe { borrow_mut(perm, n) };
+    let tmp = unsafe { borrow_mut(tmp, n) };
+    let valid = unsafe { borrow(valid, n) };
+    crate::sort::valid_last(perm, tmp, valid);
+    OK
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_round_f64(
+    values: *const f64, n: usize, out: *mut f64,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(values) || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    crate::series::relational::round_f64(values, out);
+    OK
+}
+
+shift_ffi!(
+    nf_shift_i64,
+    i64,
+    "FFI: positional right-shift over int64 lanes (IR `shift`)."
+);
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_all_valid(valid: *const u8, n: usize) -> i32 {
+    if n == 0 {
+        return 1;
+    }
+    if !non_null(valid) {
+        return -1;
+    }
+    // SAFETY: upheld by caller contract above.
+    let valid = unsafe { borrow(valid, n) };
+    crate::series::relational::all_valid(valid) as i32
+}

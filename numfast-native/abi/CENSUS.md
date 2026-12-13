@@ -1,5 +1,13 @@
 # numfast-native ABI census
 
+> **S3 update (2026-12-13).** The machine-readable [`census.json`](census.json)
+> now carries 184 symbols: the 86 audited on 2026-10-04 plus the rolling window
+> exports, the relational `compare`/`where`/`gather`/`reduce` atoms, the value
+> casts and the int64 map lane added since. Every added `wasm_signature` is the
+> compiler-emitted FuncType of a fresh wasm32 build, and 184/184 match the
+> source. The prose below describes the original 86-symbol audit and its
+> findings; the counts in it are historical.
+
 **All 86 exported symbols. Derived from the Rust source, verified against the compiler's own
 output, and reconciled against the 17 wrappers the `@numfast/kernels` package already ships.**
 

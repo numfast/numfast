@@ -110,6 +110,11 @@ export class Bridge {
       throw new Error(`bridge: allocation at ${off} would overlap module data ending at ${this.staticDataEnd}`);
     }
     this.cur = off + bytes;
+    // Grow NOW, so the caller can never write past the end of memory: an
+    // output buffer is allocated and then written by a kernel, with no
+    // intermediate put() to ensure capacity. Growing here detaches existing
+    // views, which is why every caller re-views after its last alloc.
+    this.ensure(this.cur);
     return off;
   }
 
@@ -122,10 +127,21 @@ export class Bridge {
   f32(off: number, n: number): Float32Array { return new Float32Array(this.mem.buffer, off, n); }
   f64(off: number, n: number): Float64Array { return new Float64Array(this.mem.buffer, off, n); }
   u8v(off: number, n: number): Uint8Array { return new Uint8Array(this.mem.buffer, off, n); }
+  /** int64 lane: exact bits, never through a JS number. 8-byte aligned. */
+  i64(off: number, n: number): BigInt64Array { return new BigInt64Array(this.mem.buffer, off, n); }
 
-  put<T extends Uint32Array | Int32Array | Uint16Array | Float32Array | Float64Array | Uint8Array>(v: T): number {
+  /**
+   * Copy a typed array into wasm memory and return its offset.
+   *
+   * Any ArrayBufferView is accepted, including BigInt64Array: the copy goes
+   * through the raw bytes, so int64 values cross exactly and never as a JS
+   * number. The view is re-fetched AFTER `ensure`, because growing memory
+   * detaches every existing TypedArray view.
+   */
+  put<T extends Uint32Array | Int32Array | Uint16Array | Float32Array
+    | Float64Array | Uint8Array | BigInt64Array | BigUint64Array>(v: T): number {
     const off = this.alloc(v.byteLength, 8);
-    this.ensure(this.cur);
+    this.ensure(off + v.byteLength);
     this.u8.set(new Uint8Array(v.buffer as ArrayBuffer, v.byteOffset, v.byteLength), off);
     return off;
   }

@@ -10,11 +10,13 @@
 //! zero-cost code at every use site.
 
 pub mod beamform;
+pub mod cast;
 pub mod cumsum;
 pub mod fir;
 pub mod map;
 pub mod notch;
 pub mod reduce;
+pub mod relational;
 pub mod rolling;
 pub mod scan;
 pub mod select;

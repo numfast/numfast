@@ -14,7 +14,7 @@ assumed.
 |---|---|
 | [`01_table.ipynb`](01_table.ipynb) | `Table` / `Series`, arithmetic between columns, derived columns, an across-tables lookup, group/reduce, and the layout the architecture actually exposes |
 | [`02_gpu.ipynb`](02_gpu.ipynb) | adapter detection, the real GPU operation set, one task on CPU and on GPU, and the crossover taken from the repository's own recorded measurements |
-| [`03_wasm.ipynb`](03_wasm.ipynb) | the `@numfast/kernels` WASM path: one loaded module, repeated calls, 86 exports / 1 memory / 0 imports / 17 wrappers |
+| [`03_wasm.ipynb`](03_wasm.ipynb) | the `@numfast/kernels` WASM path: one loaded module, repeated calls, 184 exports / 1 memory / 0 imports / 17 wrappers |
 | [`04_benchmark.ipynb`](04_benchmark.ipynb) | the comparative matrix, **including where NumFast loses by 250x** |
 | [`05_real_task.ipynb`](05_real_task.ipynb) | a 200,000-row revenue roll-up, cross-checked against pandas, on the CPU path with no GPU present |
 
@@ -138,27 +138,14 @@ deliberately does not have.
 `01_table.ipynb` §"A deliberate note on dtypes" and `05_real_task.ipynb` §5 pin
 the defect instead of hiding it.
 
-### 2. The WASM function-export count is 86, but three comments in-tree still say 85
+### 2. WASM export counts: RESOLVED by the S3 rebuild
 
-**What.** `numfast-native/ts/wasm-info.mjs` says "85 kernels" and "20-of-85",
-and `test/artifact.mjs` says "the current 85-function build". The shipped bytes
-export **86** functions, and `dist/BUILD.json`, `package.json`,
-`numfast-native/ts/README.md`, `docs/INSTALL.md` and the root `README.md` all say
-86. `artifact.mjs`'s own comment explains the 85 → 86 move, so the two are
-contradictions *within the same file*.
-
-**Verified:** `node numfast-native/ts/wasm-info.mjs dist/numfast_native.wasm`
-reports `funcCount: 86`, `exportCount: 87` (= 86 func + 1 memory),
-`importCount: 0`, `i64Count: 21`.
-
-**Blocks a release?** **No.** The *documented* count is correct everywhere a
-reader meets it; only two stale comments disagree, and one of them is in the file
-that would have caught the drift. Nothing user-facing is wrong.
-
-**Cost to fix.** Two comment edits. Deliberately not made here: this is a
-documentation/test commit set and the correct number is already what every
-published surface says. Recorded so the discrepancy is not rediscovered as a
-worry.
+**What was.** The in-tree comments said 85 while the shipped bytes exported 86.
+The S3 rebuild regenerated the artifact from the current crate and reconciled
+every count: the module now exports **184 functions + 1 memory, 0 imports**,
+with **17 typed wrappers** (`numfast-native/ts/README.md`,
+`numfast-native/abi/census.json`, `dist/BUILD.json`). `wasm-info.mjs` and the
+test comments no longer carry the old numbers.
 
 ### 3. `truediv` is refused on a derived operand regardless of dtype
 
@@ -220,7 +207,7 @@ confusing `BackendUnavailable` without it.
 | no residency claim in prose, notebooks or notebook outputs | `test_no_public_document_claims_gpu_residency`, `test_no_public_notebook_claims_gpu_residency` |
 | the notebook guard itself fires | `test_the_notebook_guard_catches_a_claim_on_every_channel` |
 | 15 of 34 ops on GPU, 19 CPU-only | `test_gpu_disclosure.py`, measured at run time |
-| 86 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
+| 184 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
 | the `.wasm` is the build `BUILD.json` records | `numfast-native/ts/test/artifact.mjs` sha256 check, reproduced in `03` |
 | the documented CPU/GPU figures | `calibration_dataset.json`, `source: "measured:seed42"` |
 

@@ -6,6 +6,12 @@ vectors/
 results/sums.f64
 results/counts.i64
 
+# ts-relational/ (@numfast/core): dist is the tsc output of `npm run build`
+# and is rebuilt by `prepack`; node_modules is installed. Nothing there is a
+# source file, exactly like ts/dist below.
+ts-relational/node_modules/
+ts-relational/dist/
+
 # --- ts/ (@numfast/kernels) -------------------------------------------------
 # node_modules and dist are BUILD OUTPUTS of `cd numfast-native/ts && npm run
 # build`, which also writes dist/BUILD.json recording the sha256, export count

@@ -1,0 +1,76 @@
+{
+  "ir_version": 2,
+  "note": "Checked-in contract for the IR subset the TS runtime emits. Hand-maintained (nodes.py has no type annotations, varargs and allowed-value tables, so a generator would become a second IR). Pinned in both directions: Python and TS each canonicalize fixture programs and must equal the checked-in golden. Ops are added only together with their implementation and fixture.",
+  "ops": {
+    "series": {
+      "inputs": "none",
+      "params": {
+        "values": {"type": "buffer", "required": true},
+        "dtype": {"type": "enum", "values": ["int32", "int64", "float32", "float64", "bool"], "default": "int32"},
+        "validity": {"type": "buffer", "required": false, "default": null},
+        "scale": {"type": "number", "default": 1},
+        "offset": {"type": "number", "default": 0}
+      }
+    },
+    "map": {
+      "inputs": "1-2",
+      "params": {
+        "fn": {"type": "enum", "values": ["add", "sub", "mul", "div", "pow", "floor_div", "mod"]},
+        "value": {"type": "scalar", "required": false}
+      }
+    },
+    "compare": {
+      "inputs": "1-2",
+      "params": {
+        "op": {"type": "enum", "values": ["==", "!=", "<", "<=", ">", ">="]},
+        "value": {"type": "scalar", "required": false}
+      }
+    },
+    "mask": {
+      "inputs": "1-2",
+      "params": {"op": {"type": "enum", "values": ["and", "or", "not"]}}
+    },
+    "where": {"inputs": 3, "params": {}},
+    "filter": {"inputs": 2, "params": {}},
+    "gather": {"inputs": 2, "params": {}},
+    "sort": {
+      "inputs": "1+",
+      "params": {"descending": {"type": "bool[]"}}
+    },
+    "slice": {
+      "inputs": 1,
+      "params": {
+        "limit": {"type": "int", "required": false, "default": null},
+        "offset": {"type": "int", "default": 0}
+      }
+    },
+    "reduce": {
+      "inputs": 1,
+      "params": {
+        "op": {"type": "enum", "values": ["sum", "count", "mean", "min", "max", "var", "std"]},
+        "skipna": {"type": "bool", "default": false},
+        "ddof": {"type": "int", "default": 0}
+      }
+    },
+    "cumsum": {"inputs": 1, "params": {}},
+    "shift": {
+      "inputs": 1,
+      "params": {"periods": {"type": "int"}}
+    },
+    "rolling_sum": {
+      "inputs": 1,
+      "params": {
+        "window": {"type": "int"},
+        "min_periods": {"type": "int"}
+      }
+    },
+    "rolling_agg": {
+      "inputs": 1,
+      "params": {
+        "agg": {"type": "enum", "values": [0, 1, 2, 3, 4]},
+        "window": {"type": "int"},
+        "min_periods": {"type": "int"}
+      }
+    }
+  }
+}

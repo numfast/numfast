@@ -4,7 +4,7 @@
 // WHY THIS FILE EXISTS
 //
 // `WebAssembly.Module.exports()` reports names and kinds but NOT signatures,
-// so a host cannot tell which of the 85 kernels cross the JavaScript BigInt
+// so a host cannot tell which of the kernels cross the JavaScript BigInt
 // boundary without either parsing the binary or probing all 553 call sites.
 // This reads the four sections that answer it -- type, import, function,
 // export -- plus global/memory/data, with no dependency.
@@ -13,7 +13,7 @@
 // after each one, so a wrong guess INSIDE a section cannot desynchronise the
 // next: a parse failure is contained, never silently corrupting later reads.
 //
-// The 20-of-85 i64 figure quoted in the README and asserted by
+// The i64 figure quoted in the README and asserted by
 // test/abi.test.mjs is computed here, from the bytes, on every build.
 import { readFileSync } from "node:fs";
 

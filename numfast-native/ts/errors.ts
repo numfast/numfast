@@ -13,7 +13,7 @@
 //      every symbol to every code, so a raw number is never surfaced here --
 //      see `RC_MEANING` in abi.ts for the per-symbol table this package ships.
 //
-//   2. TRAP. `WebAssembly.RuntimeError`. Measured 2026-10-04: 63 of the 85
+//   2. TRAP. `WebAssembly.RuntimeError`. Measured 2026-10-04 on the then 85-export build: 63 of the 85
 //      kernels trap when a length argument is negative, because the kernels
 //      do `slice::from_raw_parts(ptr, n)` with `n: usize` and a negative
 //      `i32` becomes a ~4e9 element slice. The trap IS catchable, but an
@@ -90,7 +90,7 @@ export const MAX_LEN = 0x7fffffff;
 
 /**
  * Validate every length-shaped argument of a call. This is the prevention
- * half of the trap contract: it is what turns "63 of 85 kernels trap" into
+ * half of the trap contract: it is what turns "most kernels trap on a bad length" into
  * "0 trap for a length the caller got wrong".
  *
  * @param symbol    kernel name, for the error message

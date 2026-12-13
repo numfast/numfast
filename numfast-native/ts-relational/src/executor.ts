@@ -1,0 +1,957 @@
+// Copyright (c) 2026 NumFast
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * The executable CPU/WASM slice of the relational driver.
+ *
+ * It orchestrates the Rust kernels through the `@numfast/kernels` bridge - it
+ * implements no per-row compute of its own. Mixed-lane operands are promoted
+ * in Rust (cast kernels) and cast back exactly like the CPU driver's NumPy
+ * expressions; NULL/validity travel as sidecars, never as NaN.
+ *
+ * Ops with no wasm-executable kernel refuse loudly by name: a missing
+ * capability is never a silent fallback, and a symbol being exported is not
+ * accepted as proof.
+ */
+import type { Bridge, MapOpName } from "@numfast/kernels";
+
+import type { ExecContext, Executor } from "./chain.js";
+import { RuntimeError, resultType } from "./chain.js";
+import type { LogicalDType } from "./dtypes.js";
+import type { IRNode } from "./ir.js";
+import { Series, type TypedData } from "./series.js";
+
+/** The subset of the kernels package this executor drives directly. */
+export interface KernelApi {
+  mapI32(bridge: Bridge, a: Int32Array, b: Int32Array, op: MapOpName): Int32Array;
+  mapScalarI32(bridge: Bridge, a: Int32Array, s: number, op: MapOpName): Int32Array;
+}
+
+export type OutputSpec =
+  Record<string, { node: string; dtype: LogicalDType | null }>;
+
+const _MAP_OP: Record<string, MapOpName> = {
+  add: "add", sub: "sub", mul: "mul", div: "div", pow: "pow",
+  floor_div: "floorDiv", mod: "mod",
+};
+
+//: IR map fn codes (series/map.rs): the same codes on every lane.
+const _MAP_CODE: Record<string, number> = {
+  add: 0, sub: 1, mul: 2, div: 3, pow: 4, floor_div: 5, mod: 6,
+};
+
+//: Comparison op codes, the IR order `==, !=, <, <=, >, >=`.
+const _CMP_OP: Record<string, number> = {
+  "==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5,
+};
+
+//: Reduce op codes for min/max (`series/relational.rs` R_MIN/R_MAX).
+const _MM_OP: Record<string, number> = { min: 1, max: 2 };
+
+interface Buf {
+  data: TypedData;
+  validity: Uint8Array | null;
+  dtype: LogicalDType;
+  dictionary: readonly string[] | null;
+}
+
+const _NUMERIC = new Set<LogicalDType>(
+  ["int32", "int64", "float32", "float64"]);
+
+/** wasm ABI lane tag of a logical dtype (text values are dictionary codes). */
+function _lane(d: LogicalDType): "i32" | "i64" | "f32" | "f64" | "u8" {
+  switch (d) {
+    case "int32": return "i32";
+    case "int64": return "i64";
+    case "float32": return "f32";
+    case "float64": return "f64";
+    case "bool": return "u8";
+    case "text": return "i32"; // dictionary codes
+  }
+}
+
+/** Value width in bytes of a logical dtype (text: int32 codes). */
+function _width(d: LogicalDType): number {
+  switch (d) {
+    case "int32":
+    case "float32":
+    case "text": return 4;
+    case "int64":
+    case "float64": return 8;
+    case "bool": return 1;
+  }
+}
+
+const _SCAN_OK = new Set<LogicalDType>(["int32", "float32", "float64"]);
+
+export class WasmExecutor implements Executor {
+  private readonly _bridge: Bridge;
+  private readonly _kernels: KernelApi;
+
+  constructor(bridge: Bridge, kernels: KernelApi) {
+    this._bridge = bridge;
+    this._kernels = kernels;
+  }
+
+  // ------------------------------------------------------- memory helpers
+
+  private _fn(name: string): (...args: unknown[]) => unknown {
+    const fn = (this._bridge.ex as unknown as Record<string, unknown>)[name];
+    if (typeof fn !== "function") {
+      throw new RuntimeError(
+        `WASM executor: kernel '${name}' is not exported by this WASM build. ` +
+        "Fix: rebuild @numfast/kernels from the current Rust crate.");
+    }
+    return fn as (...args: unknown[]) => unknown;
+  }
+
+  private _num(name: string, ...args: unknown[]): number {
+    return Number((this._fn(name)(...args) as number | bigint));
+  }
+
+  private _putData(b: Buf): number {
+    return this._bridge.put(b.data as Int32Array);
+  }
+
+  private _validityOf(b: Buf): Uint8Array {
+    return b.validity ?? new Uint8Array(b.data.length).fill(1);
+  }
+
+  private _putValidity(b: Buf): number {
+    return this._bridge.put(this._validityOf(b));
+  }
+
+  private _view(d: LogicalDType, off: number, n: number): TypedData {
+    switch (_lane(d)) {
+      case "i32": return this._bridge.i32(off, n);
+      case "i64": return this._bridge.i64(off, n);
+      case "f32": return this._bridge.f32(off, n);
+      case "f64": return this._bridge.f64(off, n);
+      case "u8": return this._bridge.u8v(off, n);
+    }
+  }
+
+  private _take(d: LogicalDType, off: number, n: number): TypedData {
+    return this._view(d, off, n).slice() as TypedData;
+  }
+
+  /**
+   * A validity sidecar as a value: null when every row is valid, exactly like
+   * the CPU driver, which leaves no sidecar in that case. The scan is a Rust
+   * kernel, never a JS loop.
+   */
+  private _validityOrNull(off: number, n: number): Uint8Array | null {
+    if (n === 0) return null;
+    if (this._num("nf_all_valid", off, n) !== 0) return null;
+    return this._bridge.u8v(off, n).slice();
+  }
+
+  /** AND of two validity sidecars (CPU `_valid_mask`), null when both absent. */
+  private _andValidity(a: Buf, b: Buf): Uint8Array | null {
+    if (a.validity === null && b.validity === null) return null;
+    if (a.validity === null) return b.validity!.slice();
+    if (b.validity === null) return a.validity.slice();
+    const n = a.data.length;
+    const ap = this._bridge.put(a.validity);
+    const bp = this._bridge.put(b.validity);
+    const o = this._bridge.alloc(n, 8);
+    if (this._num("nf_mask_and", ap, bp, n, o) !== 0) {
+      throw new RuntimeError("WASM executor: validity combine failed");
+    }
+    return this._bridge.u8v(o, n).slice();
+  }
+
+  /** NumPy `astype` between value lanes, in Rust (never a TS row loop). */
+  private _cast(b: Buf, to: LogicalDType): Buf {
+    if (b.dtype === to) return b;
+    if (b.dtype === "text" || to === "text") {
+      throw new RuntimeError(
+        "WASM executor: cannot cast text (dictionary codes are ranks, not values)");
+    }
+    const n = b.data.length;
+    const p = this._putData(b);
+    const o = this._bridge.alloc(n * _width(to), 8);
+    const rc = this._num(`nf_cast_${_lane(b.dtype)}_${_lane(to)}`, p, n, o);
+    if (rc !== 0) {
+      throw new RuntimeError(`WASM executor: cast ${b.dtype}->${to} rc=${rc}`);
+    }
+    return {
+      data: this._take(to, o, n),
+      validity: b.validity?.slice() ?? null,
+      dtype: to,
+      dictionary: null,
+    };
+  }
+
+  /** A 1-row buffer of `d` read from wasm memory. */
+  private _scalarBuf(d: LogicalDType, off: number, validity: Uint8Array | null = null): Buf {
+    return { data: this._take(d, off, 1), validity, dtype: d, dictionary: null };
+  }
+
+  // ------------------------------------------------------------- execution
+
+  async execute(nodes: IRNode[],
+                outputs: OutputSpec,
+                context: ExecContext = {}): Promise<Record<string, Series>> {
+    const bufs = new Map<string, Buf>();
+    this._bridge.reset();
+    for (const nd of nodes) {
+      switch (nd.op) {
+        case "series": {
+          const validity = (nd.params.validity as Uint8Array | undefined) ?? null;
+          bufs.set(nd.out, {
+            data: nd.params.values as TypedData,
+            validity,
+            dtype: nd.params.dtype as LogicalDType,
+            dictionary: context.dictionaries?.get(nd.out) ?? null,
+          });
+          break;
+        }
+        case "map": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const b = nd.inputs.length === 2 ? this._get(bufs, nd, nd.inputs[1]) : null;
+          const fn = nd.params.fn as string;
+          const out = b !== null
+            ? this._mapArray(a, b, fn)
+            : this._mapScalar(a, nd.params.value, fn);
+          bufs.set(nd.out, out);
+          break;
+        }
+        case "compare": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const right = nd.inputs.length === 2
+            ? this._get(bufs, nd, nd.inputs[1]) : null;
+          const op = _CMP_OP[nd.params.op as string];
+          const out = right !== null
+            ? this._compareArray(a, right, op)
+            : this._compareScalar(a, nd.params.value, op, nd.params.op as string);
+          bufs.set(nd.out, out);
+          break;
+        }
+        case "mask": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const b = nd.inputs.length === 2 ? this._get(bufs, nd, nd.inputs[1]) : null;
+          bufs.set(nd.out, this._mask(a, b, nd.params.op as string));
+          break;
+        }
+        case "where": {
+          const m = this._get(bufs, nd, nd.inputs[0]);
+          const t = this._get(bufs, nd, nd.inputs[1]);
+          const f = this._get(bufs, nd, nd.inputs[2]);
+          bufs.set(nd.out, this._where(m, t, f));
+          break;
+        }
+        case "gather": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const idx = this._get(bufs, nd, nd.inputs[1]);
+          bufs.set(nd.out, this._gather(a, idx));
+          break;
+        }
+        case "filter": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const m = this._get(bufs, nd, nd.inputs[1]);
+          bufs.set(nd.out, this._filter(a, m));
+          break;
+        }
+        case "sort": {
+          bufs.set(nd.out, this._sort(nd, bufs));
+          break;
+        }
+        case "slice": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const n = a.data.length;
+          const off = Math.min(nd.params.offset as number, n);
+          const end = nd.params.limit === null ? n
+            : Math.min(n, off + (nd.params.limit as number));
+          // metadata glue (design G, L5): a copy, no compute loop
+          bufs.set(nd.out, {
+            data: a.data.slice(off, end) as TypedData,
+            validity: a.validity === null ? null : a.validity.slice(off, end),
+            dtype: a.dtype,
+            dictionary: a.dictionary,
+          });
+          break;
+        }
+        case "cumsum":
+        case "shift": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          bufs.set(nd.out, nd.op === "cumsum"
+            ? this._cumsum(a)
+            : this._shift(a, nd.params.periods as number));
+          break;
+        }
+        case "reduce": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          bufs.set(nd.out, this._reduce(
+            a, nd.params.op as string, nd.params.skipna === true,
+            (nd.params.ddof as number) ?? 0));
+          break;
+        }
+        default:
+          throw new RuntimeError(
+            `WASM executor: op '${nd.op}' has no wasm-executable kernel in ` +
+            "this slice. Fix: it stays out of the capability matrix until " +
+            "its Rust kernel is added and executed in wasm32.");
+      }
+    }
+    const out: Record<string, Series> = {};
+    for (const [col, spec] of Object.entries(outputs)) {
+      const b = bufs.get(spec.node);
+      if (b === undefined) {
+        throw new RuntimeError(`WASM executor: no buffer for column '${col}'`);
+      }
+      const dtype = spec.dtype ?? b.dtype;
+      out[col] = new Series(col, dtype, b.data, {
+        validity: b.validity,
+        dictionary: dtype === "text" ? b.dictionary : null,
+      });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------- map
+
+  private _mapArray(a: Buf, b: Buf, fn: string): Buf {
+    if (a.dtype === "text" || b.dtype === "text") {
+      throw new RuntimeError(
+        "WASM executor: map over TEXT is refused (a text column is a " +
+        "dictionary code vector; measure it first, e.g. with a numeric column)");
+    }
+    if (fn === "pow") {
+      throw new RuntimeError(
+        "WASM executor: map pow with an array exponent is not supported " +
+        "(spec 01: '**' is scalar-exp only)");
+    }
+    const n = a.data.length;
+    const op = _MAP_CODE[fn];
+    const validity = this._andValidity(a, b);
+    let p = resultType(a.dtype, b.dtype);
+    if (p === "bool") p = "int32"; // both bool: compute 0/1, cast back below
+
+    const compute = (lane: LogicalDType): Buf => {
+      const aa = this._cast(a, lane);
+      const bb = this._cast(b, lane);
+      const ap = this._putData(aa);
+      const bp = this._putData(bb);
+      const o = this._bridge.alloc(n * _width(lane), 8);
+      let outDtype: LogicalDType = lane;
+      let rc: number;
+      if (lane === "float32" && (fn === "div" || fn === "pow")) {
+        rc = this._num("nf_map_f32_divpow", ap, bp, n, op, o);
+        outDtype = "float64";
+      } else {
+        rc = this._num(`nf_map_${_lane(lane)}`, ap, bp, n, op, o);
+      }
+      if (rc !== 0) throw new RuntimeError(`WASM executor: map returned rc=${rc}`);
+      return {
+        data: this._take(outDtype, o, n), validity: validity?.slice() ?? null,
+        dtype: outDtype, dictionary: null,
+      };
+    };
+
+    let r: Buf;
+    if (fn === "div" || fn === "pow") {
+      if (a.dtype === "float32" || a.dtype === "float64" || a.dtype === "bool") {
+        return compute("float64");
+      }
+      // Integer source: the CPU driver rounds the quotient back to the
+      // source lane (`np.rint(...).astype(a.dtype)`).
+      if (p === "int32" || p === "int64") {
+        return this._cast(compute(p), a.dtype);
+      }
+      return this._rintCast(compute("float64"), a.dtype);
+    }
+    r = compute(p);
+    if (fn === "add" || fn === "sub" || fn === "mul") {
+      return this._cast(r, a.dtype);
+    }
+    return r;
+  }
+
+  /** `np.rint` then `astype`: the CPU driver's float-map-to-int-lane step. */
+  private _rintCast(q: Buf, to: LogicalDType): Buf {
+    const n = q.data.length;
+    const qp = this._putData(q);
+    const o = this._bridge.alloc(n * 8, 8);
+    const rc = this._num("nf_round_f64", qp, n, o);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: rint returned rc=${rc}`);
+    return this._cast({
+      data: this._take("float64", o, n),
+      validity: q.validity,
+      dtype: "float64",
+      dictionary: null,
+    }, to);
+  }
+
+  private _mapScalar(a: Buf, value: unknown, fn: string): Buf {
+    if (a.dtype === "text") {
+      throw new RuntimeError(
+        "WASM executor: map over TEXT is refused (dictionary codes are ranks)");
+    }
+    const n = a.data.length;
+    const op = _MAP_CODE[fn];
+    const validity = a.validity?.slice() ?? null;
+    const isBig = typeof value === "bigint";
+    const num = typeof value === "number" ? value
+      : isBig ? Number(value) : (value ? 1 : 0);
+    const intScalar = isBig || typeof value === "boolean"
+      || (typeof value === "number" && Number.isInteger(value));
+
+    if (a.dtype === "bool") {
+      if (fn === "div" || fn === "pow") {
+        // CPU: bool is not an integer subtype, so div/pow keep the f64 result.
+        return this._mapScalarAt(this._cast(a, "float64"), num, op, "float64", false);
+      }
+      // add/sub/mul are cast back to bool; floor_div/mod keep the promoted
+      // lane (the CPU driver only casts for add/sub/mul).
+      const back = fn !== "floor_div" && fn !== "mod";
+      if (intScalar) {
+        const r = this._mapScalarAt(
+          this._cast(a, "int32"), Math.trunc(num), op, "int32", true);
+        return back ? this._cast(r, "bool") : r;
+      }
+      const r = this._mapScalarAt(
+        this._cast(a, "float64"), num, op, "float64", false);
+      return back ? this._cast(r, "bool") : r;
+    }
+    if (a.dtype === "int32" || a.dtype === "int64") {
+      if (isBig) {
+        const r = this._mapScalarAt(
+          this._cast(a, "int64"), value as bigint, op, "int64", true);
+        return fn === "floor_div" || fn === "mod" ? r : this._cast(r, a.dtype);
+      }
+      if (intScalar && a.dtype === "int32"
+          && (num < -2147483648 || num > 2147483647)) {
+        // NumPy promotes such a scalar to int64; the CPU driver casts the
+        // result back to int32 for add/sub/mul/div/pow (not floor/mod).
+        const r = this._mapScalarAt(
+          this._cast(a, "int64"), BigInt(Math.trunc(num)), op, "int64", true);
+        return fn === "floor_div" || fn === "mod" ? r : this._cast(r, a.dtype);
+      }
+      if (intScalar && a.dtype === "int64" && !Number.isSafeInteger(num)) {
+        throw new RuntimeError(
+          `WASM executor: int64 map scalar ${num} is not a safe integer. ` +
+          "Fix: pass a bigint.");
+      }
+      if (!intScalar && (fn === "floor_div" || fn === "mod")) {
+        return this._mapScalarAt(this._cast(a, "float64"), num, op, "float64", false);
+      }
+      return this._mapScalarAt(a, intScalar ? Math.trunc(num) : num, op,
+                               a.dtype, intScalar);
+    }
+    if (a.dtype === "float32") {
+      if (fn === "div" || fn === "pow") {
+        return this._mapScalarAt(a, num, op, "float64", false);
+      }
+      return this._mapScalarAt(a, num, op, "float32", false);
+    }
+    // float64
+    return this._mapScalarAt(a, num, op, "float64", false);
+  }
+
+  /**
+   * One scalar-map kernel at `lane`. `s` is a number for every lane except
+   * int64, which takes a bigint. `intScalar` selects the integer-scalar kernel
+   * (NumPy value-based casting keeps an int scalar in the array lane).
+   */
+  private _mapScalarAt(a: Buf, s: number | bigint, op: number,
+                       lane: LogicalDType, intScalar: boolean): Buf {
+    const n = a.data.length;
+    const validity = a.validity?.slice() ?? null;
+    if (lane === "int32" && intScalar) {
+      const data = this._kernels.mapScalarI32(
+        this._bridge, a.data as Int32Array, s as number, _MAP_OP[this._opName(op)]);
+      return { data, validity, dtype: "int32", dictionary: null };
+    }
+    const ap = this._putData(a);
+    const o = this._bridge.alloc(n * _width(lane), 8);
+    let rc: number;
+    switch (_lane(lane)) {
+      case "i32":
+        rc = this._num("nf_map_fscalar_i32", ap, n, s as number, op, o);
+        break;
+      case "i64":
+        rc = intScalar
+          ? this._num("nf_map_scalar_i64", ap, n,
+                      typeof s === "bigint" ? s : BigInt(s as number), op, o)
+          : this._num("nf_map_fscalar_i64", ap, n, s as number, op, o);
+        break;
+      case "f32":
+        rc = op === 3 || op === 4
+          ? this._num("nf_map_scalar_f32_divpow", ap, n, s as number, op, o)
+          : this._num("nf_map_scalar_f32", ap, n, s as number, op, o);
+        break;
+      default:
+        rc = this._num("nf_map_scalar_f64", ap, n, s as number, op, o);
+    }
+    if (rc !== 0) throw new RuntimeError(`WASM executor: map scalar rc=${rc}`);
+    return { data: this._take(lane, o, n), validity, dtype: lane, dictionary: null };
+  }
+
+  private _opName(op: number): MapOpName {
+    return (Object.keys(_MAP_CODE) as string[]).find((k) => _MAP_CODE[k] === op) as MapOpName;
+  }
+
+  // --------------------------------------------------------------- compare
+
+  private _compareArray(a: Buf, b: Buf, op: number): Buf {
+    if (a.dtype === "text" || b.dtype === "text") {
+      throw new RuntimeError(
+        "WASM executor: text-to-text comparison is refused (no collation; " +
+        "the CPU driver has no text-to-text compare node either)");
+    }
+    const p = resultType(a.dtype, b.dtype);
+    const aa = this._cast(a, p);
+    const bb = this._cast(b, p);
+    const n = a.data.length;
+    const ap = this._putData(aa), bp = this._putData(bb);
+    const vap = this._putValidity(aa), vbp = this._putValidity(bb);
+    const o = this._bridge.alloc(n, 8), ov = this._bridge.alloc(n, 8);
+    const rc = this._num(`nf_compare_${_lane(p)}`,
+                         ap, bp, vap, vbp, n, op, o, ov);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: compare rc=${rc}`);
+    return {
+      data: this._bridge.u8v(o, n).slice(),
+      validity: this._validityOrNull(ov, n),
+      dtype: "bool", dictionary: null,
+    };
+  }
+
+  private _compareScalar(a: Buf, value: unknown, op: number, opName: string): Buf {
+    if (a.dtype === "text") {
+      if (typeof value !== "string") {
+        throw new RuntimeError(
+          `WASM executor: text comparison needs a string scalar, got ${typeof value}`);
+      }
+      if (opName !== "==" && opName !== "!=") {
+        throw new RuntimeError(
+          `WASM executor: '${opName}' on TEXT has no lowering: ordering on ` +
+          "text needs a collation the engine does not define (dictionary " +
+          "codes are ranks, not values)");
+      }
+      const dict = a.dictionary;
+      if (dict === null) {
+        throw new RuntimeError(
+          "WASM executor: text comparison needs the column dictionary, " +
+          "which was not passed to the executor");
+      }
+      const n = a.data.length;
+      const code = dict.indexOf(value);
+      if (code < 0) {
+        // No row can hold the value: == is all-false, != all-true; NULL rows
+        // stay UNKNOWN through the validity sidecar.
+        return {
+          data: new Uint8Array(n).fill(opName === "!=" ? 1 : 0),
+          validity: a.validity?.slice() ?? null,
+          dtype: "bool", dictionary: null,
+        };
+      }
+      // text values ARE int32 dictionary codes; compare them as such
+      const asI32: Buf = {
+        data: a.data, validity: a.validity, dtype: "int32",
+        dictionary: a.dictionary,
+      };
+      return this._compareScalarLane(asI32, code, op, "int32");
+    }
+    if (a.dtype === "bool" && typeof value === "boolean") {
+      return this._compareScalarLane(a, value ? 1 : 0, op, "bool");
+    }
+    let p: LogicalDType;
+    let s: number | bigint;
+    if (typeof value === "bigint") {
+      p = resultType(a.dtype, "int64");
+      s = value;
+    } else if (typeof value === "boolean") {
+      p = a.dtype; // bool is a weak scalar against a numeric column
+      s = value ? 1 : 0;
+    } else if (typeof value === "number") {
+      if (Number.isInteger(value)) {
+        if ((a.dtype === "int32" || a.dtype === "bool")
+            && (value < -2147483648 || value > 2147483647)) {
+          // NumPy promotes an out-of-range scalar to int64; wasm i32 would
+          // silently wrap it instead.
+          if (!Number.isSafeInteger(value)) {
+            throw new RuntimeError(
+              `WASM executor: compare scalar ${value} is not a safe integer. ` +
+              "Fix: pass a bigint.");
+          }
+          p = "int64";
+        } else {
+          p = a.dtype === "bool" ? "int32"
+            : _NUMERIC.has(a.dtype) ? a.dtype : "int32";
+        }
+        s = value;
+      } else {
+        p = "float64";
+        s = value;
+      }
+    } else {
+      throw new RuntimeError(
+        `WASM executor: unsupported compare scalar ${String(value)}`);
+    }
+    if (p === "int64" && typeof s === "number") {
+      if (!Number.isSafeInteger(s)) {
+        throw new RuntimeError(
+          `WASM executor: int64 compare scalar ${s} is not a safe integer. ` +
+          "Fix: pass a bigint.");
+      }
+    }
+    return this._compareScalarLane(a, s, op, p);
+  }
+
+  private _compareScalarLane(a: Buf, s: number | bigint, op: number,
+                             lane: LogicalDType): Buf {
+    const aa = this._cast(a, lane);
+    const n = aa.data.length;
+    const ap = this._putData(aa);
+    const vap = this._putValidity(aa);
+    const o = this._bridge.alloc(n, 8), ov = this._bridge.alloc(n, 8);
+    // The scalar must arrive as the kernel's wasm type: i64 takes a bigint,
+    // every other lane a number (wasm would reject/coerce a bigint).
+    let sv: number | bigint = s;
+    switch (_lane(lane)) {
+      case "i64":
+        sv = typeof sv === "bigint" ? sv : BigInt(sv);
+        break;
+      case "f32":
+      case "f64":
+        sv = typeof sv === "bigint" ? Number(sv) : sv;
+        break;
+      default:
+        sv = Number(sv);
+    }
+    const rc = this._num(`nf_compare_scalar_${_lane(lane)}`,
+                         ap, vap, n, sv, op, o, ov);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: compare scalar rc=${rc}`);
+    return {
+      data: this._bridge.u8v(o, n).slice(),
+      validity: this._validityOrNull(ov, n),
+      dtype: "bool", dictionary: null,
+    };
+  }
+
+  // ------------------------------------------------------------------ mask
+
+  private _mask(a: Buf, b: Buf | null, op: string): Buf {
+    if (a.dtype !== "bool" || (b !== null && b.dtype !== "bool")) {
+      throw new RuntimeError(
+        `WASM executor: mask ${op} needs boolean masks, got ` +
+        `${a.dtype}/${b?.dtype ?? "-"}`);
+    }
+    const n = a.data.length;
+    const ap = this._putData(a);
+    const vap = this._putValidity(a);
+    const o = this._bridge.alloc(n, 8);
+    if (op === "not") {
+      const rc = this._num("nf_mask_not", ap, n, o);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: mask not rc=${rc}`);
+      // NOT preserves the input's validity; an all-ones sidecar is dropped
+      // like the CPU driver's "no NA" representation.
+      const ovOff = this._bridge.alloc(n, 8);
+      this._bridge.u8v(ovOff, n).set(this._bridge.u8v(vap, n));
+      return {
+        data: this._bridge.u8v(o, n).slice(),
+        validity: this._validityOrNull(ovOff, n),
+        dtype: "bool", dictionary: null,
+      };
+    }
+    const bp = this._putData(b!);
+    const vbp = this._putValidity(b!);
+    const rc = this._num(op === "and" ? "nf_mask_and" : "nf_mask_or",
+                         ap, bp, n, o);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: mask ${op} rc=${rc}`);
+    const ov = this._bridge.alloc(n, 8);
+    const rc2 = this._num("nf_kleene_valid",
+                          ap, vap, bp, vbp, n, op === "and" ? 1 : 0, ov);
+    if (rc2 !== 0) throw new RuntimeError(`WASM executor: Kleene validity rc=${rc2}`);
+    return {
+      data: this._bridge.u8v(o, n).slice(),
+      validity: this._validityOrNull(ov, n),
+      dtype: "bool", dictionary: null,
+    };
+  }
+
+  // ----------------------------------------------------------------- where
+
+  private _where(m: Buf, t: Buf, f: Buf): Buf {
+    if (m.dtype !== "bool") {
+      throw new RuntimeError(
+        `WASM executor: where needs a boolean mask, got ${m.dtype}`);
+    }
+    for (const [side, b] of [["then", t], ["else", f]] as const) {
+      if (b.dtype === "text") {
+        throw new RuntimeError(
+          `WASM executor: where ${side}-branch is TEXT; v1 CASE is ` +
+          "numeric/bool only (same as the CPU driver)");
+      }
+    }
+    const p = resultType(t.dtype, f.dtype);
+    const tt = this._cast(t, p);
+    const ff = this._cast(f, p);
+    const n = m.data.length;
+    const mp = this._putData(m), mvp = this._putValidity(m);
+    const tp = this._putData(tt), tvp = this._putValidity(tt);
+    const fp = this._putData(ff), fvp = this._putValidity(ff);
+    const o = this._bridge.alloc(n * _width(p), 8);
+    const ov = this._bridge.alloc(n, 8);
+    const rc = this._num(`nf_where_${_lane(p)}`,
+                         mp, mvp, tp, tvp, fp, fvp, n, o, ov);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: where rc=${rc}`);
+    return {
+      data: this._take(p, o, n),
+      validity: this._validityOrNull(ov, n),
+      dtype: p, dictionary: null,
+    };
+  }
+
+  // ---------------------------------------------------------------- gather
+
+  private _gather(a: Buf, idx: Buf): Buf {
+    if (idx.dtype !== "int32") {
+      throw new RuntimeError(
+        `WASM executor: gather needs int32 indices, got ${idx.dtype}`);
+    }
+    const n = (idx.data as Int32Array).length;
+    const vp = this._putData(a);
+    const vvp = this._putValidity(a);
+    const ip = this._putData(idx);
+    const o = this._bridge.alloc(n * _width(a.dtype), 8);
+    const ov = this._bridge.alloc(n, 8);
+    const rc = this._num(`nf_gather_${_lane(a.dtype)}`,
+                         vp, vvp, a.data.length, ip, n, o, ov);
+    if (rc !== 0) {
+      throw new RuntimeError(
+        `WASM executor: gather rc=${rc} (out-of-range index?)`);
+    }
+    return {
+      data: this._take(a.dtype, o, n),
+      validity: this._validityOrNull(ov, n),
+      dtype: a.dtype, dictionary: a.dictionary,
+    };
+  }
+
+  // ---------------------------------------------------------------- filter
+
+  private _filter(a: Buf, m: Buf): Buf {
+    if (m.dtype !== "bool") {
+      throw new RuntimeError(
+        `WASM executor: filter needs a boolean mask, got ${m.dtype}`);
+    }
+    const n = a.data.length;
+    const mp = this._putData(m);
+    const mvp = this._putValidity(m);
+    // effective mask = mask data AND mask validity (SQL: only TRUE keeps)
+    const eff = this._bridge.alloc(n, 8);
+    if (this._num("nf_mask_and", mp, mvp, n, eff) !== 0) {
+      throw new RuntimeError("WASM executor: filter mask combine failed");
+    }
+    const cnt = this._num("nf_select_count", eff, n);
+    const ap = this._putData(a);
+    const avp = this._putValidity(a);
+    const o = this._bridge.alloc(cnt * _width(a.dtype), 8);
+    const ov = this._bridge.alloc(cnt, 8);
+    const lane = _lane(a.dtype);
+    const rc = this._num(`nf_select_scatter_${lane}`, ap, eff, n, o);
+    const rc2 = this._num("nf_select_scatter_u8", avp, eff, n, ov);
+    if (rc !== cnt || rc2 !== cnt) {
+      throw new RuntimeError(
+        `WASM executor: filter scatter returned ${rc}/${rc2}, expected ${cnt}`);
+    }
+    return {
+      data: this._take(a.dtype, o, cnt),
+      validity: this._validityOrNull(ov, cnt),
+      dtype: a.dtype, dictionary: a.dictionary,
+    };
+  }
+
+  // ------------------------------------------------------------------ sort
+
+  private _sort(nd: IRNode, bufs: Map<string, Buf>): Buf {
+    if (nd.inputs.length !== 1) {
+      throw new RuntimeError(
+        "WASM executor: multi-key sort is not in this slice (the public " +
+        "Chain.sort takes one key)");
+    }
+    const key = this._get(bufs, nd, nd.inputs[0]);
+    let k = key;
+    if (key.dtype === "bool") k = this._cast(key, "int32");
+    else if (key.dtype === "float32") k = this._cast(key, "float64");
+    // TEXT sorts by dictionary RANK (its int32 codes), which is what the
+    // Python driver does with code vectors: lexicographic order only if the
+    // dictionary itself is sorted. No collation is implied.
+    const n = k.data.length;
+    const lane = k.dtype === "int64" ? "i64"
+      : k.dtype === "float64" ? "f64" : "i32";
+    const tmpWidth = lane === "i32" ? 4 : 8;
+    const kp = this._putData(k);
+    const perm = this._bridge.alloc(n * 4, 8);
+    const t0 = this._bridge.alloc(n * tmpWidth, 8);
+    const t1 = this._bridge.alloc(n * tmpWidth, 8);
+    const tp = this._bridge.alloc(n * 4, 8);
+    const desc = (nd.params.descending as boolean[])[0] ? 1 : 0;
+    const rc = this._num(`nf_sort_perm_${lane}`, kp, n, desc, perm, t0, t1, tp);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: sort rc=${rc}`);
+    if (k.validity !== null) {
+      // NULL keys go last, in input order, like the CPU driver's _sort_perm.
+      const vp = this._putValidity(k);
+      if (this._num("nf_valid_last", perm, tp, vp, n) !== 0) {
+        throw new RuntimeError("WASM executor: sort NULL ordering failed");
+      }
+    }
+    return {
+      data: this._bridge.i32(perm, n).slice(),
+      validity: null, dtype: "int32", dictionary: null,
+    };
+  }
+
+  // ----------------------------------------------------------- cumsum/shift
+
+  private _cumsum(a: Buf): Buf {
+    if (!_SCAN_OK.has(a.dtype)) {
+      throw new RuntimeError(
+        `WASM executor: cumsum needs int32/float32/float64, got ${a.dtype}. ` +
+        "Fix: cumsum v1 covers int32/float32/float64 only " +
+        "(bool/text/int64 have no cumsum semantics in the CPU driver).");
+    }
+    const n = a.data.length;
+    const lane = _lane(a.dtype);
+    let src: TypedData = a.data;
+    if (a.validity !== null) {
+      // CPU: invalid rows contribute 0 to the running sum.
+      const filled = this._bridge.alloc(n * _width(a.dtype), 8);
+      const rc = this._num(`nf_zero_invalid_${lane}`,
+                           this._putData(a), this._putValidity(a), n, filled);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: cumsum fill rc=${rc}`);
+      src = this._take(a.dtype, filled, n);
+    }
+    const sp = this._bridge.put(src as Int32Array);
+    const o = this._bridge.alloc(n * _width(a.dtype), 8);
+    const rc = this._num(`nf_cumsum_${lane}`, sp, n, o);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: cumsum rc=${rc}`);
+    return {
+      data: this._take(a.dtype, o, n),
+      validity: a.validity?.slice() ?? null,
+      dtype: a.dtype, dictionary: null,
+    };
+  }
+
+  private _shift(a: Buf, periods: number): Buf {
+    if (!Number.isInteger(periods) || periods < 0) {
+      throw new RuntimeError(
+        `WASM executor: shift needs periods >= 0, got ${periods}`);
+    }
+    if (!_NUMERIC.has(a.dtype)) {
+      throw new RuntimeError(
+        `WASM executor: shift needs a numeric lane, got ${a.dtype}`);
+    }
+    const n = a.data.length;
+    const lane = _lane(a.dtype);
+    const sp = this._putData(a);
+    const o = this._bridge.alloc(n * _width(a.dtype), 8);
+    const rc = this._num(`nf_shift_${lane}`, sp, n, periods, o);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: shift rc=${rc}`);
+    let ov: Uint8Array | null;
+    if (periods === 0) {
+      ov = a.validity?.slice() ?? null;
+    } else {
+      // CPU: head `periods` rows are invalid, the rest carry the input mask.
+      const vp = this._putValidity(a);
+      const vo = this._bridge.alloc(n, 8);
+      const rc2 = this._num("nf_shift_u8", vp, n, periods, vo);
+      if (rc2 !== 0) throw new RuntimeError(`WASM executor: shift validity rc=${rc2}`);
+      ov = this._bridge.u8v(vo, n).slice();
+    }
+    return {
+      data: this._take(a.dtype, o, n),
+      validity: ov, dtype: a.dtype, dictionary: null,
+    };
+  }
+
+  // ---------------------------------------------------------------- reduce
+
+  private _reduce(a: Buf, op: string, skipna: boolean, ddof: number): Buf {
+    if (a.dtype === "text") {
+      throw new RuntimeError(
+        "WASM executor: reduce over TEXT has no meaning. Fix: measure the " +
+        "text first (e.g. a numeric column), then reduce.");
+    }
+    if (!skipna) {
+      throw new RuntimeError(
+        "WASM executor: reduce with skipna=false is not in this slice " +
+        "(the public Chain.reduce is skipna=true, the v0 aggregate rule)");
+    }
+    const n = a.data.length;
+    const valid = this._putValidity(a);
+    if (op === "count") {
+      const o = this._bridge.alloc(8, 8);
+      const rc = _NUMERIC.has(a.dtype) && (a.dtype === "float32" || a.dtype === "float64")
+        ? this._num(`nf_reduce_count_${_lane(a.dtype)}`, this._putData(a), valid, n, o)
+        : this._num("nf_reduce_count", valid, n, o);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: reduce count rc=${rc}`);
+      return this._scalarBuf("int64", o);
+    }
+    if (op === "sum") {
+      if (a.dtype === "float32" || a.dtype === "float64") {
+        const o = this._bridge.alloc(8, 8);
+        const rc = this._num(`nf_reduce_sum_${_lane(a.dtype)}`,
+                             this._putData(a), valid, n, o);
+        if (rc !== 0) throw new RuntimeError(`WASM executor: reduce sum rc=${rc}`);
+        return this._scalarBuf("float64", o);
+      }
+      const src = a.dtype === "bool" ? this._cast(a, "int32") : a;
+      const o = this._bridge.alloc(8, 8);
+      const rc = this._num(`nf_reduce_sum_${_lane(src.dtype)}`,
+                           this._putData(src), valid, n, o);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: reduce sum rc=${rc}`);
+      return this._scalarBuf("int64", o);
+    }
+    if (op === "mean") {
+      const src = a.dtype === "bool" ? this._cast(a, "float64") : a;
+      const o = this._bridge.alloc(8, 8);
+      const rc = this._num(`nf_reduce_mean_${_lane(src.dtype)}`,
+                           this._putData(src), valid, n, o);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: reduce mean rc=${rc}`);
+      return this._scalarBuf("float64", o);
+    }
+    if (op === "min" || op === "max") {
+      const src = a.dtype === "bool" ? this._cast(a, "int32") : a;
+      const o = this._bridge.alloc(_width(src.dtype), 8);
+      const found = this._bridge.alloc(1, 8);
+      const rc = this._num(`nf_reduce_minmax_${_lane(src.dtype)}`,
+                           this._putData(src), valid, n, _MM_OP[op], o, found);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: reduce ${op} rc=${rc}`);
+      if (this._bridge.u8v(found, 1)[0] === 0) {
+        if (n === 0) {
+          throw new RuntimeError(
+            `WASM executor: reduce '${op}' over an empty column has no identity`);
+        }
+        // all-NULL / all-NaN: the CPU driver answers NaN, whatever the lane
+        return { data: new Float64Array([NaN]), validity: null,
+                 dtype: "float64", dictionary: null };
+      }
+      if (a.dtype === "bool") {
+        const v = this._bridge.i32(o, 1)[0] !== 0;
+        return { data: new Uint8Array([v ? 1 : 0]), validity: null,
+                 dtype: "bool", dictionary: null };
+      }
+      return this._scalarBuf(a.dtype, o);
+    }
+    if (op === "var" || op === "std") {
+      const src = a.dtype === "bool" ? this._cast(a, "float64") : a;
+      const o = this._bridge.alloc(8, 8);
+      const rc = this._num(`nf_reduce_var_${_lane(src.dtype)}`,
+                           this._putData(src), valid, n, ddof,
+                           op === "std" ? 1 : 0, o);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: reduce ${op} rc=${rc}`);
+      return this._scalarBuf("float64", o);
+    }
+    throw new RuntimeError(`WASM executor: unknown reduce op '${op}'`);
+  }
+
+  private _get(bufs: Map<string, Buf>, nd: IRNode, name: string): Buf {
+    const b = bufs.get(name);
+    if (b === undefined) {
+      throw new RuntimeError(`WASM executor: ${nd.op} input '${name}' not bound`);
+    }
+    return b;
+  }
+}

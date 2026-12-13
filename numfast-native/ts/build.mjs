@@ -172,7 +172,12 @@ if (checkOnly) {
 
 function gitSha() {
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: NATIVE, encoding: "utf8" }).trim();
+    const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: NATIVE, encoding: "utf8" }).trim();
+    // A dirty tree's artifact is NOT reproducible from that commit: say so in
+    // the provenance instead of recording a commit that cannot produce it.
+    const dirty = execFileSync("git", ["status", "--porcelain"],
+      { cwd: NATIVE, encoding: "utf8" }).trim().length > 0;
+    return dirty ? `${sha}-dirty` : sha;
   } catch {
     return null;
   }

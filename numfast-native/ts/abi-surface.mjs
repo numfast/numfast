@@ -16,7 +16,7 @@
 // `#[no_mangle]` bodies and the six `macro_rules!` templates in
 // `numfast-native/src/{lib.rs,router.rs}`. That provenance is the whole point:
 // a manifest derived from a .wasm would check the artefact against itself,
-// which is the circular check this replaces. Each of its 86 entries carries the
+// which is the circular check this replaces. Each of its 184 entries carries the
 // FuncType the compiler emitted for the source, so the surface can be compared
 // by NAME and by SIGNATURE -- a missing export is named, not counted -- and the
 // i64 boundary set falls out of the same table instead of being a second
