@@ -164,3 +164,54 @@ def test_composite_empty_input():
               .group(["id1", "id2"], {"v1": ("sum", "count")}).compile())
     got = _grouped_arrays(result, ["id1", "id2", "v1.sum", "v1.count"])
     assert all(len(v) == 0 for v in got.values())
+
+
+def test_composite_negative_secondary_key_signed_order():
+    # owner contract: every integer component is signed lexicographic.
+    # The packed int32 lane used to order the SECOND component unsigned.
+    df = pd.DataFrame({
+        "a": np.array([-2, -1, 0, 1, -2, 1], dtype=np.int32),
+        "b": np.array([10, -5, 3, -8, -10, 8], dtype=np.int32),
+        "v": np.array([1, 2, 3, 4, 5, 6], dtype=np.int32),
+    })
+    result = (nf.from_pandas(df).query()
+              .group(["a", "b"], {"v": ("sum",)}).compile())
+    exp = df.groupby(["a", "b"], sort=True)["v"].agg(["sum"]).reset_index()
+    got = _grouped_arrays(result, ["a", "b", "v.sum"])
+    assert list(got["a"]) == list(exp["a"].to_numpy())
+    assert list(got["b"]) == list(exp["b"].to_numpy())
+    assert np.array_equal(got["v.sum"], exp["sum"].to_numpy())
+
+
+def test_composite_three_int32_keys_signed_order():
+    # 3 keys hit the packed pair + third column lexsort; the packed word must
+    # stay the PRIMARY key (np.lexsort: last key is primary).
+    rng = np.random.default_rng(42)
+    n = 5_000
+    df = pd.DataFrame({
+        "a": rng.integers(-10, 10, n).astype(np.int32),
+        "b": rng.integers(-10, 10, n).astype(np.int32),
+        "c": rng.integers(-10, 10, n).astype(np.int32),
+        "v": rng.integers(0, 100, n).astype(np.int32),
+    })
+    result = (nf.from_pandas(df).query()
+              .group(["a", "b", "c"], {"v": ("sum",)}).compile())
+    exp = df.groupby(["a", "b", "c"], sort=True)["v"].agg(["sum"]).reset_index()
+    got = _grouped_arrays(result, ["a", "b", "c", "v.sum"])
+    assert list(got["a"]) == list(exp["a"].to_numpy())
+    assert list(got["b"]) == list(exp["b"].to_numpy())
+    assert list(got["c"]) == list(exp["c"].to_numpy())
+    assert np.array_equal(got["v.sum"], exp["sum"].to_numpy())
+
+
+def test_int64_group_sum_is_exact():
+    # the float64 accumulator used to round above 2**53
+    A, B = 2 ** 60, 2 ** 60 + 1
+    df = pd.DataFrame({
+        "k": np.array([1, 1, 2], dtype=np.int32),
+        "v": np.array([A, B, 2 ** 63 - 1], dtype=np.int64),
+    })
+    result = (nf.from_pandas(df).query()
+              .group("k", {"v": ("sum",)}).compile())
+    got = _grouped_arrays(result, ["v.sum"])
+    assert list(got["v.sum"]) == [A + B, 2 ** 63 - 1]

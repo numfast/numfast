@@ -150,7 +150,7 @@ function documentedResults(text, file) {
         values: lanes.map((t) => laneValue(t, file, at)) });
       return;
     }
-    // `console.log(TOTAL_EXPORTS, d[1], d[2]);   // 184 10 30` -- arguments are
+    // `console.log(TOTAL_EXPORTS, d[1], d[2]);   // 194 10 30` -- arguments are
     // paired with the documented values POSITIONALLY, because the example
     // prints a constant next to two lanes and matching them by eye is how a
     // mismatch hides. A bare name is a non-lane claim (TOTAL_EXPORTS); an
@@ -266,7 +266,7 @@ test("the README no longer shows an unreachable lane in the quick-start", () => 
 //
 //   SCOPE.statement is built from TOTAL_EXPORTS and WRAPPED.length at module
 //   load. The README quotes it word for word and says so. Nothing checked that.
-//   Three numbers move together (184 / 17 / 167) and the README states each of
+//   Three numbers move together (194 / 17 / 177) and the README states each of
 //   them in three more places; a kernel added without a wrapper breaks the
 //   quote and nothing notices.
 //
@@ -300,7 +300,7 @@ test("the counters the statement is built from are the ones the ABI table assert
   assert.equal(TOTAL_EXPORTS, EXPECTED_FUNC_COUNT,
     "TOTAL_EXPORTS is the number SCOPE.statement and the README both quote");
   const unwrapped = TOTAL_EXPORTS - WRAPPED.length;
-  assert.equal(unwrapped, 167,
+  assert.equal(unwrapped, 177,
     `the README says ${unwrapped} kernels are reachable by name through ` +
     "callRaw; if that is now wrong, the count above changed with the README");
   // The derived sentence states the same arithmetic, so it cannot disagree

@@ -75,7 +75,7 @@ gi = G["_generic_group_index"]     # __module__ == "_lib.groupindex"
 The same loader behaviour is why an `import` inside a function body cannot work
 here: it raises `ModuleNotFoundError` at call time, and a call-site
 `except Exception: pass` swallows it — which is how a shipped native kernel can
-be present in the DLL, 184 exported symbols and all, and never be called. Bind
+be present in the DLL, 194 exported symbols and all, and never be called. Bind
 at module scope, where the extension directory *is* on `sys.path`.
 
 ---
@@ -290,16 +290,16 @@ kernels, and `numfast-native/ts/` packages it as `@numfast/kernels`.
 
 | Property | Value | Where it comes from |
 |---|---|---|
-| function exports | **184** | derived from the `#[no_mangle]` bodies in `src/{lib.rs,router.rs,series/*.rs}` and recorded in `numfast-native/abi/census.json`, each with the `FuncType` the compiler emitted |
+| function exports | **194** | derived from the `#[no_mangle]` bodies in `src/{lib.rs,router.rs,series/*.rs}` and recorded in `numfast-native/abi/census.json`, each with the `FuncType` the compiler emitted |
 | memory | **1** | the module's memory section |
 | imports | **0** | the module imports nothing |
 | typed wrappers | **17** | `WRAPPED` in `ts/kernels.ts`, each validating lengths before the call and resolving the per-symbol return code |
-| reachable by name | **167 more** | `callRaw(bridge, symbol, ...)`, deliberately unwrapped |
+| reachable by name | **177 more** | `callRaw(bridge, symbol, ...)`, deliberately unwrapped |
 
 **This is a portable kernel library, not a compute core.** There is no executor,
 no graph runtime, no IR dispatch and no buffer allocator inside the `.wasm` —
 orchestration, buffer ownership and the type layer stay in the host. 23 of the
-184 exports touch `i64`, and the wrappers refuse a JavaScript `Number` for those
+194 exports touch `i64`, and the wrappers refuse a JavaScript `Number` for those
 rather than truncating it.
 
 Eleven of the exports trap on every non-empty call on wasm32: the join and

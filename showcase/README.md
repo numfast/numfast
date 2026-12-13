@@ -14,7 +14,7 @@ assumed.
 |---|---|
 | [`01_table.ipynb`](01_table.ipynb) | `Table` / `Series`, arithmetic between columns, derived columns, an across-tables lookup, group/reduce, and the layout the architecture actually exposes |
 | [`02_gpu.ipynb`](02_gpu.ipynb) | adapter detection, the real GPU operation set, one task on CPU and on GPU, and the crossover taken from the repository's own recorded measurements |
-| [`03_wasm.ipynb`](03_wasm.ipynb) | the `@numfast/kernels` WASM path: one loaded module, repeated calls, 184 exports / 1 memory / 0 imports / 17 wrappers |
+| [`03_wasm.ipynb`](03_wasm.ipynb) | the `@numfast/kernels` WASM path: one loaded module, repeated calls, 194 exports / 1 memory / 0 imports / 17 wrappers |
 | [`04_benchmark.ipynb`](04_benchmark.ipynb) | the comparative matrix, **including where NumFast loses by 250x** |
 | [`05_real_task.ipynb`](05_real_task.ipynb) | a 200,000-row revenue roll-up, cross-checked against pandas, on the CPU path with no GPU present |
 
@@ -142,7 +142,7 @@ the defect instead of hiding it.
 
 **What was.** The in-tree comments said 85 while the shipped bytes exported 86.
 The S3 rebuild regenerated the artifact from the current crate and reconciled
-every count: the module now exports **184 functions + 1 memory, 0 imports**,
+every count: the module now exports **194 functions + 1 memory, 0 imports**,
 with **17 typed wrappers** (`numfast-native/ts/README.md`,
 `numfast-native/abi/census.json`, `dist/BUILD.json`). `wasm-info.mjs` and the
 test comments no longer carry the old numbers.
@@ -207,7 +207,7 @@ confusing `BackendUnavailable` without it.
 | no residency claim in prose, notebooks or notebook outputs | `test_no_public_document_claims_gpu_residency`, `test_no_public_notebook_claims_gpu_residency` |
 | the notebook guard itself fires | `test_the_notebook_guard_catches_a_claim_on_every_channel` |
 | 15 of 34 ops on GPU, 19 CPU-only | `test_gpu_disclosure.py`, measured at run time |
-| 184 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
+| 194 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
 | the `.wasm` is the build `BUILD.json` records | `numfast-native/ts/test/artifact.mjs` sha256 check, reproduced in `03` |
 | the documented CPU/GPU figures | `calibration_dataset.json`, `source: "measured:seed42"` |
 

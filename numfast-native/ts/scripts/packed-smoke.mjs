@@ -213,7 +213,7 @@ ok("documented counts, from the packed bytes",
 assert.equal(m.sha, m.buildSha, "the packed .wasm is not the one BUILD.json names");
 ok("the packed .wasm is the built .wasm", m.sha.slice(0, 16));
 
-assert.equal(m.rs, 55, `55 .rs files must travel, got ${m.rs}`);
+assert.equal(m.rs, 56, `56 .rs files must travel, got ${m.rs}`);
 assert.deepEqual(m.badSums, [], `SHA256SUMS entries that do not verify: ${m.badSums}`);
 assert.ok(m.hasMd, "CORRESPONDING-SOURCE.md is not in the tarball");
 ok("AGPL section 6", `${m.rs} .rs, ${m.sums}/${m.sums} SHA256SUMS verify`);

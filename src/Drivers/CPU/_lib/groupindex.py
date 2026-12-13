@@ -600,25 +600,35 @@ def composite_tuple_index(cols):
         return [], np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
     nc = len(cols)
     # --- lexsort with int32-pair packing when possible ---
-    # Packing 2 int32 → 1 int64 halves lexsort key width (fewer comparison
+    # Packing 2 int32 -> 1 int64 halves lexsort key width (fewer comparison
     # passes), giving ~35-40% lexsort speedup on 4-col int32 data.
     # lexsort((B, A)) = sort by A primary, B secondary.
-    # For pack0, primary column goes into HIGH bits so int64 comparison
-    # yields correct lexicographic order.
+    # The packed word must preserve SIGNED lexicographic order of both
+    # columns: the primary column occupies the HIGH 32 bits (an int64
+    # comparison then orders it signed), and the secondary column's sign bit
+    # is FLIPPED before it enters the LOW 32 bits, because int64 compares
+    # those bits unsigned. Masking the secondary column without the flip
+    # (the old bug) ordered it as unsigned: -1 sorted AFTER 0.
     _pack0 = None
     _pack1 = None
+
+    def _pack(hi, lo):
+        return ((hi.astype(np.int64) << 32)
+                | ((lo.astype(np.int64) ^ np.int64(0x80000000))
+                   & np.int64(0xFFFFFFFF)))
+
     if nc == 1:
         order = np.lexsort((cols[0],))
     elif nc >= 2 and cols[0].dtype == np.int32 and cols[1].dtype == np.int32:
-        _pack0 = (cols[0].astype(np.int64) << 32) | (
-            cols[1].astype(np.int64) & np.int64(0xFFFFFFFF))
+        _pack0 = _pack(cols[0], cols[1])
         if nc == 2:
             order = np.lexsort((_pack0,))
         elif nc == 3 and cols[2].dtype == np.int32:
-            order = np.lexsort((_pack0, cols[2]))
+            # np.lexsort: the LAST key is primary, so the packed
+            # (col0, col1) word must come last to stay the leading key.
+            order = np.lexsort((cols[2], _pack0))
         elif nc == 4 and cols[2].dtype == np.int32 and cols[3].dtype == np.int32:
-            _pack1 = (cols[2].astype(np.int64) << 32) | (
-                cols[3].astype(np.int64) & np.int64(0xFFFFFFFF))
+            _pack1 = _pack(cols[2], cols[3])
             order = np.lexsort((_pack1, _pack0))
         else:
             order = np.lexsort(tuple(cols[::-1]))
@@ -659,26 +669,31 @@ def composite_tuple_index(cols):
     # For 4-col int32: unpack from sp0/sp1 (already computed, cache-hot),
     # avoiding 4 separate fancy-index ops on raw columns.
     # For other paths: original zip approach.
+    def _unpack_lo(word):
+        # inverse of the sign-flip in _pack: low 32 bits back to signed
+        return ((np.asarray(word) & np.int64(0xFFFFFFFF))
+                ^ np.int64(0x80000000)).astype(np.int32).tolist()
+
     if ng:
         if sp0 is not None and sp1 is not None and nc == 4:
             # 4-col int32 packed: unpack from sorted packed keys
             sp0_s = sp0[starts]
             sp1_s = sp1[starts]
             c0 = (sp0_s >> np.int64(32)).astype(np.int32).tolist()
-            c1 = (sp0_s & np.int64(0xFFFFFFFF)).astype(np.int32).tolist()
+            c1 = _unpack_lo(sp0_s)
             c2 = (sp1_s >> np.int64(32)).astype(np.int32).tolist()
-            c3 = (sp1_s & np.int64(0xFFFFFFFF)).astype(np.int32).tolist()
+            c3 = _unpack_lo(sp1_s)
             ukeys = list(zip(c0, c1, c2, c3))
         elif sp0 is not None and nc == 2:
             sp0_s = sp0[starts]
             c0 = (sp0_s >> np.int64(32)).astype(np.int32).tolist()
-            c1 = (sp0_s & np.int64(0xFFFFFFFF)).astype(np.int32).tolist()
+            c1 = _unpack_lo(sp0_s)
             ukeys = list(zip(c0, c1))
         elif sp0 is not None and nc == 3 and sc2 is not None:
             sp0_s = sp0[starts]
             sc2_s = sc2[starts]
             c0 = (sp0_s >> np.int64(32)).astype(np.int32).tolist()
-            c1 = (sp0_s & np.int64(0xFFFFFFFF)).astype(np.int32).tolist()
+            c1 = _unpack_lo(sp0_s)
             c2 = sc2_s.tolist()
             ukeys = list(zip(c0, c1, c2))
         else:

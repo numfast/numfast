@@ -3930,3 +3930,175 @@ pub unsafe extern "C" fn nf_all_valid(valid: *const u8, n: usize) -> i32 {
     let valid = unsafe { borrow(valid, n) };
     crate::series::relational::all_valid(valid) as i32
 }
+
+// --- IR `groupby` / `groupby_multi` (relational S4 slice) ------------------
+//
+// Dense group ids from a sorted key tuple, dense aggregation per value lane,
+// derived mean and the run counts behind `nunique`. See series/group.rs.
+
+/// FFI: dense group ids from a lexicographically sorted key tuple.
+///
+/// Contract (caller-owned buffers, all contiguous):
+/// - `keys[0..nkeys*n]`: SoA i64 key columns (column c at c*n..(c+1)*n),
+///   already sorted lexicographically by (c0, c1, ...)
+/// - `gid[0..n]`, `ukeys[0..nkeys*n]`, `ng[0..1]`: outputs
+/// - returns 0 ok, -1 null, -2 bad geometry
+#[no_mangle]
+pub unsafe extern "C" fn nf_group_id_sorted_i64(
+    keys: *const i64, n: usize, nkeys: usize,
+    gid: *mut i32, ukeys: *mut i64, ng: *mut i64,
+) -> i32 {
+    if !non_null(ng) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: pointer checked above.
+    unsafe { *ng = 0; }
+    if n == 0 {
+        return OK;
+    }
+    if nkeys == 0 || !non_null(keys) || !non_null(gid) || !non_null(ukeys) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let keys = unsafe { borrow(keys, nkeys * n) };
+    let gid = unsafe { borrow_mut(gid, n) };
+    let ukeys = unsafe { borrow_mut(ukeys, nkeys * n) };
+    crate::series::group::group_id_sorted(
+        keys, n, nkeys, gid, ukeys, unsafe { &mut *ng })
+}
+
+macro_rules! group_accum_ffi {
+    ($name:ident, $ty:ty, $kernel:path) => {
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $name(
+            gid: *const i32, values: *const $ty, valid: *const u8,
+            n: usize, g: usize,
+            sums: *mut $ty, counts: *mut i64, mins: *mut $ty, maxs: *mut $ty,
+            found: *mut u8, empty: *mut i64,
+        ) -> i32 {
+            if !non_null(empty) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: pointer checked above.
+            unsafe { *empty = 0; }
+            if n == 0 || g == 0 {
+                return OK;
+            }
+            if !non_null(gid) || !non_null(values) || !non_null(valid)
+                || !non_null(sums) || !non_null(counts) || !non_null(mins)
+                || !non_null(maxs) || !non_null(found) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let gid = unsafe { borrow(gid, n) };
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            let sums = unsafe { borrow_mut(sums, g) };
+            let counts = unsafe { borrow_mut(counts, g) };
+            let mins = unsafe { borrow_mut(mins, g) };
+            let maxs = unsafe { borrow_mut(maxs, g) };
+            let found = unsafe { borrow_mut(found, g) };
+            $kernel(gid, values, valid, n, g, sums, counts, mins, maxs, found,
+                    unsafe { &mut *empty })
+        }
+    };
+}
+group_accum_ffi!(nf_group_accum_i64, i64,
+                 crate::series::group::group_accum_i64);
+group_accum_ffi!(nf_group_accum_f64, f64,
+                 crate::series::group::group_accum_f64);
+group_accum_ffi!(nf_group_accum_f32, f32,
+                 crate::series::group::group_accum_f32);
+
+/// FFI: per-group mean `sums/counts`, NaN where the count is 0.
+#[no_mangle]
+pub unsafe extern "C" fn nf_group_mean_f64(
+    sums: *const f64, counts: *const i64, g: usize, out: *mut f64,
+) -> i32 {
+    if g == 0 {
+        return OK;
+    }
+    if !non_null(sums) || !non_null(counts) || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let sums = unsafe { borrow(sums, g) };
+    let counts = unsafe { borrow(counts, g) };
+    let out = unsafe { borrow_mut(out, g) };
+    crate::series::group::group_mean(sums, counts, g, out);
+    OK
+}
+
+/// FFI: int64 min/max as f64 with NaN for empty groups (CPU `_empty_as_nan`).
+#[no_mangle]
+pub unsafe extern "C" fn nf_group_minmax_to_f64(
+    mins: *const i64, maxs: *const i64, found: *const u8, g: usize,
+    min_out: *mut f64, max_out: *mut f64,
+) -> i32 {
+    if g == 0 {
+        return OK;
+    }
+    if !non_null(mins) || !non_null(maxs) || !non_null(found)
+        || !non_null(min_out) || !non_null(max_out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let mins = unsafe { borrow(mins, g) };
+    let maxs = unsafe { borrow(maxs, g) };
+    let found = unsafe { borrow(found, g) };
+    let min_out = unsafe { borrow_mut(min_out, g) };
+    let max_out = unsafe { borrow_mut(max_out, g) };
+    crate::series::group::minmax_to_f64(mins, maxs, found, g, min_out, max_out);
+    OK
+}
+
+macro_rules! group_run_count_ffi {
+    ($name:ident, $ty:ty, $kernel:path) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            gid: *const i32, values: *const $ty, n: usize, g: usize,
+            out: *mut i64,
+        ) -> i32 {
+            if n == 0 || g == 0 {
+                return OK;
+            }
+            if !non_null(gid) || !non_null(values) || !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let gid = unsafe { borrow(gid, n) };
+            let values = unsafe { borrow(values, n) };
+            let out = unsafe { borrow_mut(out, g) };
+            $kernel(gid, values, n, g, out)
+        }
+    };
+}
+group_run_count_ffi!(nf_group_run_count_i32, i32,
+                     crate::series::group::group_run_count_i32);
+group_run_count_ffi!(nf_group_run_count_i64, i64,
+                     crate::series::group::group_run_count_i64);
+group_run_count_ffi!(nf_group_run_count_f64, f64,
+                     crate::series::group::group_run_count_f64);
+
+#[no_mangle]
+pub unsafe extern "C" fn nf_group_minmax_f32_to_f64(
+    mins: *const f32, maxs: *const f32, found: *const u8, g: usize,
+    min_out: *mut f64, max_out: *mut f64,
+) -> i32 {
+    if g == 0 {
+        return OK;
+    }
+    if !non_null(mins) || !non_null(maxs) || !non_null(found)
+        || !non_null(min_out) || !non_null(max_out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let mins = unsafe { borrow(mins, g) };
+    let maxs = unsafe { borrow(maxs, g) };
+    let found = unsafe { borrow(found, g) };
+    let min_out = unsafe { borrow_mut(min_out, g) };
+    let max_out = unsafe { borrow_mut(max_out, g) };
+    crate::series::group::minmax_f32_to_f64(mins, maxs, found, g, min_out, max_out);
+    OK
+}

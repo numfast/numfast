@@ -519,6 +519,36 @@ class Chain:
         col.validity = None
         return out
 
+    def _text_key_lex(self, kcol):
+        """TEXT key with codes remapped to the rank in the SORTED dictionary.
+
+        Group order for text keys is the lexicographic order of the text
+        VALUES (owner decision 2026-12-13), not of whatever code numbers a
+        caller-supplied dictionary happens to use. The engine's own
+        dictionaries are already sorted, so this returns the same column
+        untouched there; only a hand-built Series with an unsorted sidecar
+        changes, and its grouped output carries the sorted dictionary.
+        """
+        if kcol.dtype != "text" or not kcol.sidecar:
+            return kcol
+        values = list(kcol.sidecar)
+        order = sorted(range(len(values)), key=lambda i: values[i])
+        if all(i == order[i] for i in range(len(values))):
+            return kcol
+        rank = np.empty(len(values), dtype=np.int32)
+        rank[order] = np.arange(len(values), dtype=np.int32)
+        node = self._need(kcol)
+        codes, validity = self._buffer(node)
+        new_codes = np.ascontiguousarray(
+            rank[np.asarray(codes, dtype=np.int64)])
+        out = self._next(f"tk_{kcol.name}")
+        if validity is None:
+            out = self._emit("series", out, new_codes, "int32")
+        else:
+            out = self._emit("series", out, new_codes, "int32", validity)
+        return Col(kcol.name, "text", out,
+                   sidecar=[values[i] for i in order])
+
     def _need(self, col):
         """DAG node of a column (sources are materialized on demand)."""
         if col.dtype == "text":
@@ -1421,7 +1451,7 @@ class Chain:
                     "group(['id1', 'id2'], {'v1': ('sum', 'count')})")
             return self._group_composite(list(keys), aggs)
         key = _single_key(keys)
-        kcol = self._col(key, "group")
+        kcol = self._text_key_lex(self._col(key, "group"))
         if not isinstance(aggs, dict) or not aggs:
             raise plan.fail(
                 "group",
@@ -1604,7 +1634,7 @@ class Chain:
                 "group",
                 f"duplicate key columns in {key_names!r}.",
                 "name each key column once")
-        kcols = [self._col(column_name(k, "group"), "group")
+        kcols = [self._text_key_lex(self._col(column_name(k, "group"), "group"))
                  for k in key_names]
         for kcol in kcols:
             if kcol.dtype not in ("int32", "int64", "text"):

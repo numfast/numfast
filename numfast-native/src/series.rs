@@ -13,6 +13,7 @@ pub mod beamform;
 pub mod cast;
 pub mod cumsum;
 pub mod fir;
+pub mod group;
 pub mod map;
 pub mod notch;
 pub mod reduce;

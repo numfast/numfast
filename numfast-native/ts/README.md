@@ -52,14 +52,14 @@ vertex and the answer becomes `[0, 10, 30, 4294967295]`.
 
 ## What this is, stated exactly
 
-> NumFast compiles its compute kernels to WebAssembly: an 184-function module
+> NumFast compiles its compute kernels to WebAssembly: an 194-function module
 > with one memory and no imports, so the module itself instantiates in any host
-> with a WebAssembly runtime. This package wraps 17 of those 184 kernels with
+> with a WebAssembly runtime. This package wraps 17 of those 194 kernels with
 > typed wrappers and is a portable kernel library, not a compute core:
 > orchestration, buffer management and the type layer stay in the host. Its own
 > entry point is Node-only (it reads the packaged .wasm with node:fs); the
 > browser-facing module is dist/bridge.js, which takes the bytes you give it.
-> The remaining 167 kernels are reachable by name through `callRaw` and have no
+> The remaining 177 kernels are reachable by name through `callRaw` and have no
 > documented argument order.
 
 That paragraph is not typed by hand. `SCOPE.statement` generates it from
@@ -83,15 +83,15 @@ ship at the root of this package, byte-identical to the repository's copies.
 **Corresponding Source.** This tarball conveys `dist/numfast_native.wasm`, so
 AGPL-3.0 section 6 applies to it exactly as it applies to the wheel — and it is
 discharged by the **same mechanism**, not by a second one. `corresp-src.mjs`
-runs at `prepack` and copies the crate's **55 `.rs` files**, its `Cargo.toml`,
+runs at `prepack` and copies the crate's **56 `.rs` files**, its `Cargo.toml`,
 `Cargo.lock`, `REUSE.md`, `.cargo/config.toml` and `tools/nf-link.{bat,py}`,
 plus this repository's `CORRESPONDING-SOURCE.md`, into
-`corresp_src/numfast-native/` — **61 files** — and writes `SHA256SUMS` over
+`corresp_src/numfast-native/` — **62 files** — and writes `SHA256SUMS` over
 exactly the bytes that shipped. In an unpacked tarball:
 
 ```bash
 cd corresp_src/numfast-native
-sha256sum -c SHA256SUMS        # 61 files, all OK
+sha256sum -c SHA256SUMS        # 62 files, all OK
 cargo build --release --target wasm32-unknown-unknown
 ```
 
@@ -110,7 +110,7 @@ offer is not used on this channel either**, for the reason
 ```js
 import { WRAPPED, TOTAL_EXPORTS, SCOPE } from "@numfast/kernels";
 WRAPPED.length;   // 17
-TOTAL_EXPORTS;    // 184
+TOTAL_EXPORTS;    // 194
 SCOPE.statement;  // the paragraph above, generated from those two numbers
 ```
 
@@ -121,7 +121,7 @@ SCOPE.statement;  // the paragraph above, generated from those two numbers
 | graph | `nf_sssp_csr`, `nf_sssp_csr_pred`, `nf_sssp_batch`, `nf_cost_travel_batch`, `nf_cost_intern`, `nf_rowwise_kway_time_argmin_gather`, `nf_adjacency_slice`, `nf_adjacency_gather` |
 | elementwise `map` | `nf_map_i32`, `nf_map_scalar_i32`, `nf_map_fscalar_i32`, `nf_map_f32`, `nf_map_f32_divpow`, `nf_map_scalar_f32`, `nf_map_scalar_f32_divpow`, `nf_map_f64`, `nf_map_scalar_f64` |
 
-167 **not** wrapped. They are listed by `WRAPPED`'s absence and reachable through
+177 **not** wrapped. They are listed by `WRAPPED`'s absence and reachable through
 `callRaw(bridge, "nf_group_sum_count", ...)`. They are unwrapped on purpose: the
 pointer-vs-length order of each argument is recorded nowhere in the repository,
 so a wrapper written from the signature alone would be a guess dressed as an
@@ -296,7 +296,7 @@ a buffer on a failure path.
 
 ## i64 and the BigInt boundary
 
-**23 of the 184 exports** declare `i64` somewhere in their `FuncType`. On the
+**23 of the 194 exports** declare `i64` somewhere in their `FuncType`. On the
 JavaScript side that is a hard type boundary, not a coercion:
 
 ```js
@@ -357,7 +357,7 @@ one would break for exactly the people it exists to serve.
 repository, resolves `@numfast/kernels` by name through the `exports` map, and
 asserts 9 things against the installed package: the quick-start result above, the
 published counts read from the packed bytes, that the packed `.wasm` is the one
-`dist/BUILD.json` names, 55 `.rs` with 61/61 `SHA256SUMS` verifying, the
+`dist/BUILD.json` names, 56 `.rs` with 62/62 `SHA256SUMS` verifying, the
 browser-shaped subpaths resolving, `assertGuard()` passing, and **the shipped
 README's own documented result against the shipped kernel**. It is not shipped
 in the tarball and is not part of `npm test`.
@@ -400,7 +400,7 @@ a real measured difference, reported rather than hidden.
 **The known divergence that was not a kernel bug.** An earlier revision recorded
 WASM i32 `map pow` with a fractional exponent as agreeing at `n=6` and diverging
 at `n=100000`, while the native path agreed at both, and suspected a stale
-`.wasm`. Re-measured on the current 184-function build: **it was neither a stale
+`.wasm`. Re-measured on the current 194-function build: **it was neither a stale
 artefact nor a `powf` difference.** It was the caller writing its buffer over
 the module's constant pool — see rule 3. Native agreed with NumPy at every size
 and every exponent, and so does WASM once the buffers are placed correctly.
@@ -423,7 +423,7 @@ cd numfast-native/ts && npm install && npm run build
 one is checked against the bytes, so a build that moves any of them fails:
 
 ```json
-{ "sha256": "9e584b2a...", "bytes": 286584, "exportCount": 185, "funcCount": 184,
+{ "sha256": "6f314ba4...", "bytes": 292996, "exportCount": 195, "funcCount": 194,
   "importCount": 0, "i64Count": 23, "i64Exports": [...],
   "initialMemoryPages": 17, "stackPointer": 1048576,
   "dataSectionEnd": 1048587, "version": "0.2.1", "builtFrom": "<git sha>" }
@@ -460,11 +460,11 @@ produce one.
 | criterion | status |
 |---|---|
 | W1 obtain the artefact | met — one documented cargo line, verified by CI |
-| W2 export introspection | met — 185 = 184 Func + 1 Memory, 0 imports, asserted from the bytes |
+| W2 export introspection | met — 195 = 194 Func + 1 Memory, 0 imports, asserted from the bytes |
 | W3 no unrecoverable abort | met **for the wrapped surface** — lengths are validated before the call, so the trap channel is unreachable through a typed wrapper; `callRaw` normalises it to `NumFastTrap` |
-| W4 per-symbol error table | met for the 17 wrapped kernels (`abi.ts`), checked against the `.wasm`. The other 167 are not tabulated, and are not wrapped |
+| W4 per-symbol error table | met for the 17 wrapped kernels (`abi.ts`), checked against the `.wasm`. The other 177 are not tabulated, and are not wrapped |
 | W5 parity with Python | met for the 9 elementwise kernels (203 cases, fixture-backed, CI-gated). The 8 graph kernels are **not** parity-fixtured |
-| W6 installable artefact | met — `package.json`, `exports`, declarations, `dist/`, CI, a clean-room install of the packed tarball that runs a real call, and the Corresponding Source in `corresp_src/` (61 files, `SHA256SUMS`-verified). Browser: met by the **bare entry**, through the `browser` condition in the `exports` map, measured from a `--platform=browser` bundle of the packed tarball — 7 modules, no `node:` specifier, 53 exports identical to the Node entry, `ssspCsr` returning `[0, 10, 30]`. The subpaths still work — see [Browser](#browser-the-bare-entry-bundles) |
+| W6 installable artefact | met — `package.json`, `exports`, declarations, `dist/`, CI, a clean-room install of the packed tarball that runs a real call, and the Corresponding Source in `corresp_src/` (62 files, `SHA256SUMS`-verified). Browser: met by the **bare entry**, through the `browser` condition in the `exports` map, measured from a `--platform=browser` bundle of the packed tarball — 7 modules, no `node:` specifier, 53 exports identical to the Node entry, `ssspCsr` returning `[0, 10, 30]`. The subpaths still work — see [Browser](#browser-the-bare-entry-bundles) |
 | W7 not a compute core | held — no doc calls it an executor, a graph runtime or a compute core |
 
 ## Layout
@@ -479,7 +479,7 @@ ts/
   abi.ts        per-symbol argument order and return-code meanings
   kernels.ts    the 17 typed wrappers
   index.ts      public surface, loadKernels, SCOPE
-  corresp_src/  GENERATED at prepack: numfast-native/ (55 .rs + 6 build inputs
+  corresp_src/  GENERATED at prepack: numfast-native/ (56 .rs + 6 build inputs
                 + SHA256SUMS) and CORRESPONDING-SOURCE.md. Gitignored; ships
                 in the tarball.
   test/

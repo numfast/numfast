@@ -370,3 +370,121 @@ def reduce_value(dtype, a, va, op, ddof=0):
         var = math.fsum((v - mean) ** 2 for v in vals) / (len(vals) - ddof)
         return math.sqrt(var) if op == "std" else var
     raise ValueError(f"oracle: unknown reduce op {op!r}")
+
+
+# ------------------------------------------------------------------- group
+
+def _np_reduce(vs, op):
+    """np.minimum/np.maximum reduction: the SECOND operand wins ties
+    (Python's builtin min/max keep the first, which differs on signed zero)."""
+    best = vs[0]
+    for v in vs[1:]:
+        if (v <= best) if op == "min" else (v >= best):
+            best = v
+    return best
+
+
+def _valid(col):
+    return col.validity if col.validity is not None else [1] * col.rows
+
+
+def group(columns, keys, aggs):
+    """Python contract of Chain.group, over Column lists.
+
+    Single measure: the row set is AND(key, measure) validity.
+    Several measures: the group set is the key validity, each measure keeps
+    its own valid rows. Keys sort ascending (text by dictionary rank).
+    """
+    cols = {c.name: c for c in columns}
+    n = columns[0].rows
+    key_cols = [cols[k] for k in keys]
+    measures = [(name, cols[name], tuple(ops)) for name, ops in aggs.items()]
+    for kc in key_cols:
+        for r, ok in enumerate(_valid(kc)):
+            if not ok:
+                raise ValueError(
+                    f"group: key column {kc.name!r} has NULL rows; "
+                    "v0 does not group NULL keys")
+    single = len(measures) == 1
+    # TEXT keys are ordered by their lexicographic VALUE: codes are normalized
+    # to ranks in the sorted dictionary (the engine's dictionaries are
+    # already sorted, so this is the identity there).
+    ranks = {}
+    sorted_dicts = {}
+    for kc in key_cols:
+        if kc.dtype == "text":
+            sd = sorted(kc.dictionary)
+            sorted_dicts[kc.name] = sd
+            ranks[kc.name] = {v: i for i, v in enumerate(sd)}
+
+    def norm(kc, v):
+        return ranks[kc.name][kc.dictionary[v]] if kc.dtype == "text" else v
+
+    groups = {}
+    for r in range(n):
+        if single and not _valid(measures[0][1])[r]:
+            continue
+        tup = tuple(norm(kc, kc.values[r]) for kc in key_cols)
+        groups.setdefault(tup, []).append(r)
+    tuples = sorted(groups)
+    out = []
+    for i, kc in enumerate(key_cols):
+        vals = [t[i] for t in tuples]
+        if kc.dtype == "text":
+            out.append(type(kc)(kc.name, "text", vals, None,
+                                sorted_dicts[kc.name]))
+        else:
+            out.append(type(kc)(kc.name, "int64", vals))
+    for name, mc, ops in measures:
+        rows_per_group = [groups[t] for t in tuples]
+        mvalid = _valid(mc)
+        counts = [sum(1 for r in rs if mvalid[r]) for rs in rows_per_group]
+        for op in ops:
+            field = f"{name}.{op}"
+            if op == "count":
+                out.append(type(mc)(field, "int64", counts))
+            elif op == "sum":
+                if mc.dtype in ("int32", "int64"):
+                    vals = [wrap_i64(sum(mc.values[r] for r in rs if mvalid[r]))
+                            for rs in rows_per_group]
+                    out.append(type(mc)(field, "int64", vals))
+                else:
+                    vals = [math.fsum(mc.values[r] for r in rs if mvalid[r])
+                            for rs in rows_per_group]
+                    out.append(type(mc)(field, "float64", vals))
+            elif op == "mean":
+                vals = []
+                for rs, k in zip(rows_per_group, counts):
+                    if k == 0:
+                        vals.append(math.nan)
+                    else:
+                        total = sum(mc.values[r] for r in rs if mvalid[r])
+                        vals.append(float(total) / k)
+                out.append(type(mc)(field, "float64", vals))
+            elif op in ("min", "max"):
+                vals = []
+                for rs in rows_per_group:
+                    vs = [mc.values[r] for r in rs if mvalid[r]]
+                    if not vs:
+                        vals.append(math.nan)  # CPU _empty_as_nan, per group
+                    elif (mc.dtype in ("float32", "float64")
+                          and any(v != v for v in vs)):
+                        vals.append(math.nan)
+                    else:
+                        vals.append(_np_reduce(vs, op))
+
+
+                empty = any(c == 0 for c in counts)
+                # an int column with any empty group becomes float64
+                dtype = "float64" if empty or mc.dtype == "float64" else mc.dtype
+                out.append(type(mc)(field, dtype, vals))
+            elif op == "nunique":
+                vals = [len({v for r in rs if mvalid[r]
+                             for v in [mc.values[r]] if not (v != v)}
+                            ) + (1 if any((mc.values[r] != mc.values[r])
+                                         for r in rs if mvalid[r]) else 0)
+                        for rs in rows_per_group]
+                out.append(type(mc)(field, "int64", vals))
+            else:
+                raise ValueError(f"oracle: unknown group agg {op!r}")
+    return out

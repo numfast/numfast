@@ -143,6 +143,8 @@ async function runOp(nf, app, rec) {
       return q.limit(p.limit, p.offset ?? 0).toTable();
     case "reduce":
       return q.reduce(p.op, p.source);
+    case "group":
+      return (await q.group(p.keys, p.aggs)).toTable();
     default:
       throw new Error(`conformance: unsupported op '${rec.op}'`);
   }
@@ -151,8 +153,11 @@ async function runOp(nf, app, rec) {
 const EXACT_OPS = new Set(["identity", "compare_scalar", "compare_array",
   "mask", "where", "filter", "sort", "cumsum", "shift", "slice", "gather"]);
 
-function tolFor(op, params, dtype) {
+function tolFor(op, params, dtype, column = "") {
   if (dtype !== "float32" && dtype !== "float64") return 0;
+  if (op === "group") {
+    return /\.(sum|mean)$/.test(column) ? 16 : 0;
+  }
   if (op.startsWith("map")) return 2;
   if (op === "reduce") {
     return params.op === "sum" || params.op === "mean"
@@ -162,7 +167,7 @@ function tolFor(op, params, dtype) {
 }
 
 function checkColumn(expected, actual, op, params, problems) {
-  const tol = tolFor(op, params, expected.dtype);
+  const tol = tolFor(op, params, expected.dtype, expected.name);
   if (actual.dtype !== expected.dtype) {
     problems.push(`${expected.name}: dtype ${actual.dtype} != ${expected.dtype}`);
   }

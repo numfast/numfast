@@ -1,22 +1,22 @@
 {
  "_meta": {
-  "generated_from": "numfast-native/src/{lib.rs,router.rs,series/*.rs} - the #[no_mangle] bodies and the 18 macro_rules! templates",
-  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports whose FuncType params+results matched the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is therefore compiler-confirmed, not inferred. S3 update (2026-12-13): the source surface is now 184 symbols (rolling window, relational compare/where/gather/reduce, value casts, int64 map); each added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 184/184 match the Rust declarations, 0 mismatches.",
-  "symbol_count_source": 184,
+  "generated_from": "numfast-native/src/{lib.rs,router.rs,series/*.rs} - the #[no_mangle] bodies and the 20 macro_rules! templates",
+  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3 update (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts and int64 map. S4 update (2026-12-13): it grew again with the grouping atoms (group ids from a sorted key tuple, dense aggregation, mean and run counts). Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 194/194 match the Rust declarations, 0 mismatches. S3 update (2026-12-13): 88 symbols added since the 2026-10-04 census (rolling window kernels, relational compare/where/gather/reduce, value casts, int64 map). Their wasm_signature values are the FuncType of a fresh wasm32 build of this tree, and the Rust declarations were read from src/lib.rs and the series modules; 174/174 symbols match, 0 mismatches.",
+  "symbol_count_source": 194,
   "source_breakdown": {
-   "literal_no_mangle_lib_rs": 75,
+   "literal_no_mangle_lib_rs": 79,
    "literal_no_mangle_router_rs": 1,
-   "macro_generated": 103,
-   "macro_shapes": 18,
-   "literal_no_mangle_series_modules": 5
+   "literal_no_mangle_series_modules": 5,
+   "macro_generated": 109,
+   "macro_shapes": 20
   },
-  "wasm_export_count_shipped_artifact": 184,
-  "wasm_export_count_fresh_build": 184,
-  "wasm_artifact_sha256_shipped": "9e584b2a25b6f6d81ca2a30045cd179edea0624f242ffe9e5384a781130fe694",
+  "wasm_export_count_shipped_artifact": 194,
+  "wasm_export_count_fresh_build": 194,
+  "wasm_artifact_sha256_shipped": "6f314ba4bb084ca68683966cfbe4ed656f4f4d883e9fb2c12c835054fcda58ea",
   "i64_boundary_symbols_shipped": 23,
   "i64_boundary_symbols_fresh": 23,
   "wrapped_count": 17,
-  "unwrapped_count": 167,
+  "unwrapped_count": 177,
   "wrapped_symbols": [
    "nf_adjacency_gather",
    "nf_adjacency_slice",
@@ -59,7 +59,7 @@
   ],
   "funcType_mismatches": [],
   "ambiguity": {
-   "resolved_with_certainty": 184,
+   "resolved_with_certainty": 194,
    "genuinely_ambiguous": 0,
    "note": "No symbol is ambiguous. Pointer-vs-length is resolved by the borrow()/borrow_mut() length expression inside each body and independently confirmed by the compiler-emitted FuncType; role comes from the body, not the name. Three symbols carry a NON-OBVIOUS-but-resolved contract (marked ambiguity.resolved-from-source): nf_sssp_csr_pred (pred is an OUTPUT), nf_unique_dict_utf8 (valid may be NULL), nf_rowwise_min4_time_argmin_gather (d0..d3 are all-or-nothing)."
   },
@@ -19775,6 +19775,1056 @@
     }
    ],
    "in_shipped_artifact": true
+  },
+  "nf_group_accum_f32": {
+   "symbol": "nf_group_accum_f32",
+   "arity": 11,
+   "origin": "macro:group_accum_ffi",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4011,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_accum_f32(gid: *const i32, values: *const f32, valid: *const u8, n: usize, g: usize, sums: *mut f32, counts: *mut i64, mins: *mut f32, maxs: *mut f32, found: *mut u8, empty: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(gid number (wasm offset), values number (wasm offset), valid number (wasm offset), n number, g number, sums number (wasm offset), counts number (wasm offset), mins number (wasm offset), maxs number (wasm offset), found number (wasm offset), empty number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "gid",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "values",
+     "rust_type": "*const f32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Float32Array, n lane(s)",
+     "js_lane": "Float32Array"
+    },
+    {
+     "pos": 2,
+     "name": "valid",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 3,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 5,
+     "name": "sums",
+     "rust_type": "*mut f32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float32Array, g lane(s)",
+     "js_lane": "Float32Array"
+    },
+    {
+     "pos": 6,
+     "name": "counts",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 7,
+     "name": "mins",
+     "rust_type": "*mut f32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float32Array, g lane(s)",
+     "js_lane": "Float32Array"
+    },
+    {
+     "pos": 8,
+     "name": "maxs",
+     "rust_type": "*mut f32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float32Array, g lane(s)",
+     "js_lane": "Float32Array"
+    },
+    {
+     "pos": 9,
+     "name": "found",
+     "rust_type": "*mut u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Uint8Array, g lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 10,
+     "name": "empty",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": null,
+     "role": "output buffer of BigInt64Array, scalar lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_accum_f64": {
+   "symbol": "nf_group_accum_f64",
+   "arity": 11,
+   "origin": "macro:group_accum_ffi",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4009,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_accum_f64(gid: *const i32, values: *const f64, valid: *const u8, n: usize, g: usize, sums: *mut f64, counts: *mut i64, mins: *mut f64, maxs: *mut f64, found: *mut u8, empty: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(gid number (wasm offset), values number (wasm offset), valid number (wasm offset), n number, g number, sums number (wasm offset), counts number (wasm offset), mins number (wasm offset), maxs number (wasm offset), found number (wasm offset), empty number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "gid",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "values",
+     "rust_type": "*const f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Float64Array, n lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 2,
+     "name": "valid",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 3,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 5,
+     "name": "sums",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 6,
+     "name": "counts",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 7,
+     "name": "mins",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 8,
+     "name": "maxs",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 9,
+     "name": "found",
+     "rust_type": "*mut u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Uint8Array, g lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 10,
+     "name": "empty",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": null,
+     "role": "output buffer of BigInt64Array, scalar lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_accum_i64": {
+   "symbol": "nf_group_accum_i64",
+   "arity": 11,
+   "origin": "macro:group_accum_ffi",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4007,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_accum_i64(gid: *const i32, values: *const i64, valid: *const u8, n: usize, g: usize, sums: *mut i64, counts: *mut i64, mins: *mut i64, maxs: *mut i64, found: *mut u8, empty: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(gid number (wasm offset), values number (wasm offset), valid number (wasm offset), n number, g number, sums number (wasm offset), counts number (wasm offset), mins number (wasm offset), maxs number (wasm offset), found number (wasm offset), empty number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "gid",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "values",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of BigInt64Array, n lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 2,
+     "name": "valid",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 3,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 5,
+     "name": "sums",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 6,
+     "name": "counts",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 7,
+     "name": "mins",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 8,
+     "name": "maxs",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 9,
+     "name": "found",
+     "rust_type": "*mut u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Uint8Array, g lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 10,
+     "name": "empty",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": null,
+     "role": "output buffer of BigInt64Array, scalar lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_id_sorted_i64": {
+   "symbol": "nf_group_id_sorted_i64",
+   "arity": 6,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 3947,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_id_sorted_i64(keys: *const i64, n: usize, nkeys: usize, gid: *mut i32, ukeys: *mut i64, ng: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(keys number (wasm offset), n number, nkeys number, gid number (wasm offset), ukeys number (wasm offset), ng number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "keys",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "nkeys*n",
+     "role": "input buffer of BigInt64Array, nkeys*n lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 1,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 2,
+     "name": "nkeys",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "gid",
+     "rust_type": "*mut i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 4,
+     "name": "ukeys",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "nkeys*n",
+     "role": "output buffer of BigInt64Array, nkeys*n lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 5,
+     "name": "ng",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": null,
+     "role": "output buffer of BigInt64Array, scalar lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_mean_f64": {
+   "symbol": "nf_group_mean_f64",
+   "arity": 4,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4016,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_mean_f64(sums: *const f64, counts: *const i64, g: usize, out: *mut f64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(sums number (wasm offset), counts number (wasm offset), g number, out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "sums",
+     "rust_type": "*const f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "g",
+     "role": "input buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 1,
+     "name": "counts",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "g",
+     "role": "input buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 2,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "out",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    }
+   ]
+  },
+  "nf_group_minmax_to_f64": {
+   "symbol": "nf_group_minmax_to_f64",
+   "arity": 6,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4035,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_minmax_to_f64(mins: *const i64, maxs: *const i64, found: *const u8, g: usize, min_out: *mut f64, max_out: *mut f64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(mins number (wasm offset), maxs number (wasm offset), found number (wasm offset), g number, min_out number (wasm offset), max_out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "mins",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "g",
+     "role": "input buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 1,
+     "name": "maxs",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "g",
+     "role": "input buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 2,
+     "name": "found",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "g",
+     "role": "input buffer of Uint8Array, g lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 3,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "min_out",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 5,
+     "name": "max_out",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of Float64Array, g lane(s)",
+     "js_lane": "Float64Array"
+    }
+   ]
+  },
+  "nf_group_run_count_f64": {
+   "symbol": "nf_group_run_count_f64",
+   "arity": 5,
+   "origin": "macro:group_run_count_ffi",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4081,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_run_count_f64(gid: *const i32, values: *const f64, n: usize, g: usize, out: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(gid number (wasm offset), values number (wasm offset), n number, g number, out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "gid",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "values",
+     "rust_type": "*const f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Float64Array, n lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 2,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "out",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_run_count_i32": {
+   "symbol": "nf_group_run_count_i32",
+   "arity": 5,
+   "origin": "macro:group_run_count_ffi",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4077,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_run_count_i32(gid: *const i32, values: *const i32, n: usize, g: usize, out: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(gid number (wasm offset), values number (wasm offset), n number, g number, out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "gid",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "values",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 2,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "out",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_run_count_i64": {
+   "symbol": "nf_group_run_count_i64",
+   "arity": 5,
+   "origin": "macro:group_run_count_ffi",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4079,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_run_count_i64(gid: *const i32, values: *const i64, n: usize, g: usize, out: *mut i64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(gid number (wasm offset), values number (wasm offset), n number, g number, out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "gid",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "values",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of BigInt64Array, n lane(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 2,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "out",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "g",
+     "role": "output buffer of BigInt64Array, g lane(s)",
+     "js_lane": "BigInt64Array"
+    }
+   ]
+  },
+  "nf_group_minmax_f32_to_f64": {
+   "symbol": "nf_group_minmax_f32_to_f64",
+   "arity": 6,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4085,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_group_minmax_f32_to_f64(mins: *const f32, maxs: *const f32, found: *const u8, g: usize, min_out: *mut f64, max_out: *mut f64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(mins number (wasm offset), maxs number (wasm offset), found number (wasm offset), g number, min_out number (wasm offset), max_out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "mins",
+     "rust_type": "*const f32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": null,
+     "role": "input buffer of Float32Array, scalar lane(s)",
+     "js_lane": "Float32Array"
+    },
+    {
+     "pos": 1,
+     "name": "maxs",
+     "rust_type": "*const f32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": null,
+     "role": "input buffer of Float32Array, scalar lane(s)",
+     "js_lane": "Float32Array"
+    },
+    {
+     "pos": 2,
+     "name": "found",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": null,
+     "role": "input buffer of Uint8Array, scalar lane(s)",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 3,
+     "name": "g",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "scalar parameter",
+     "js_lane": "-"
+    },
+    {
+     "pos": 4,
+     "name": "min_out",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": null,
+     "role": "output buffer of Float64Array, scalar lane(s)",
+     "js_lane": "Float64Array"
+    },
+    {
+     "pos": 5,
+     "name": "max_out",
+     "rust_type": "*mut f64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": null,
+     "role": "output buffer of Float64Array, scalar lane(s)",
+     "js_lane": "Float64Array"
+    }
+   ]
   }
  }
 }

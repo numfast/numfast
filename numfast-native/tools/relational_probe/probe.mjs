@@ -508,5 +508,82 @@ for (const [lane, L] of Object.entries(LANES)) {
   check("nf_reduce_minmax_i64", [getI64(mmi, 1)[0], getU8(fi, 1)[0]], [9n, 1]);
 }
 
+
+// group atoms: sorted tuple ids, dense aggregate, mean, run counts
+{
+  const n = 5, g = 2;
+  // keys sorted ascending: [1,1,2,2,2] (SoA, one key column)
+  const keys = putI64([1n, 1n, 2n, 2n, 2n]);
+  const gid = allocI32(n), ukeys = allocI64(n), ng = allocI64(1);
+  check("nf_group_id_sorted_i64 rc",
+    ex.nf_group_id_sorted_i64(keys, n, 1, gid, ukeys, ng), 0);
+  check("nf_group_id_sorted_i64 gid", getI32(gid, n), [0, 0, 1, 1, 1]);
+  check("nf_group_id_sorted_i64 ukeys", getI64(ukeys, g), [1n, 2n]);
+  check("nf_group_id_sorted_i64 ng", getI64(ng, 1)[0], 2n);
+
+  const vals = putI64([10n, 20n, 30n, 40n, 50n]);
+  const valid = putU8([1, 0, 1, 1, 1]);
+  const sums = allocI64(g), counts = allocI64(g), mins = allocI64(g),
+    maxs = allocI64(g), found = allocU8(g), empty = allocI64(1);
+  check("nf_group_accum_i64 rc", ex.nf_group_accum_i64(
+    gid, vals, valid, n, g, sums, counts, mins, maxs, found, empty), 0);
+  check("nf_group_accum_i64 sums", getI64(sums, g), [10n, 120n]);
+  check("nf_group_accum_i64 counts", getI64(counts, g), [1n, 3n]);
+  check("nf_group_accum_i64 mins", getI64(mins, g), [10n, 30n]);
+  check("nf_group_accum_i64 maxs", getI64(maxs, g), [10n, 50n]);
+  check("nf_group_accum_i64 empty", getI64(empty, 1)[0], 0n);
+
+  const fv = putF64([1.5, 2.5, 3.5, 4.5, 5.5]);
+  const fsums = allocF64(g), fcounts = allocI64(g), fmins = allocF64(g),
+    fmaxs = allocF64(g), ffound = allocU8(g), fempty = allocI64(1);
+  check("nf_group_accum_f64 rc", ex.nf_group_accum_f64(
+    gid, fv, valid, n, g, fsums, fcounts, fmins, fmaxs, ffound, fempty), 0);
+  check("nf_group_accum_f64 sums", getF64(fsums, g), [1.5, 13.5]);
+  check("nf_group_accum_f64 mins", getF64(fmins, g), [1.5, 3.5]);
+
+  const f32v = putF32([1.5, 2.5, 3.5, 4.5, 5.5]);
+  const s32 = allocF32(g), c32 = allocI64(g), m32 = allocF32(g),
+    x32 = allocF32(g), f32found = allocU8(g), e32 = allocI64(1);
+  check("nf_group_accum_f32 rc", ex.nf_group_accum_f32(
+    gid, f32v, valid, n, g, s32, c32, m32, x32, f32found, e32), 0);
+  check("nf_group_accum_f32 sums", getF32(s32, g), [1.5, 13.5]);
+
+  const meanOut = allocF64(g);
+  check("nf_group_mean_f64 rc",
+    ex.nf_group_mean_f64(putF64([10.0, 120.0]), counts, g, meanOut), 0);
+  check("nf_group_mean_f64", getF64(meanOut, g), [10, 40]);
+
+  const mmF = allocF64(g), mxF = allocF64(g);
+  check("nf_group_minmax_to_f64 rc",
+    ex.nf_group_minmax_to_f64(mins, maxs, found, g, mmF, mxF), 0);
+  check("nf_group_minmax_to_f64", [getF64(mmF, g), getF64(mxF, g)],
+    [[10, 30], [10, 50]]);
+  const f32mins = putF32([1.5, 2.5]), f32maxs = putF32([9.5, 8.5]);
+  const f32fnd = putU8([1, 0]);
+  const f32mF = allocF64(g), f32xF = allocF64(g);
+  check("nf_group_minmax_f32_to_f64 rc",
+    ex.nf_group_minmax_f32_to_f64(f32mins, f32maxs, f32fnd, g, f32mF, f32xF), 0);
+  check("nf_group_minmax_f32_to_f64", [getF64(f32mF, g), getF64(f32xF, g)],
+    [[1.5, NaN], [9.5, NaN]]);
+
+  // distinct values per group after sorting by value:
+  // values [1,2,2,3,2] sorted -> [1,2,2,2,3] with gid order kept per value
+  const rgid = putI32([0, 0, 0, 1, 1]);
+  const rvals = putI32([1, 2, 2, 2, 3]);
+  const rout = allocI64(g);
+  check("nf_group_run_count_i32 rc",
+    ex.nf_group_run_count_i32(rgid, rvals, 5, g, rout), 0);
+  check("nf_group_run_count_i32", getI64(rout, g), [2n, 2n]);
+  const r64 = putI64([1n, 2n, 2n, 2n, 3n]), rout64 = allocI64(g);
+  ex.nf_group_run_count_i64(rgid, r64, 5, g, rout64);
+  check("nf_group_run_count_i64", getI64(rout64, g), [2n, 2n]);
+  const rf = putF64([1, 2, 2, 2, 3]), routF = allocI64(g);
+  ex.nf_group_run_count_f64(rgid, rf, 5, g, routF);
+  check("nf_group_run_count_f64", getI64(routF, g), [2n, 2n]);
+  const rnan = putF64([NaN, NaN, 2.0]), gnan = putI32([0, 0, 0]), onan = allocI64(1);
+  ex.nf_group_run_count_f64(gnan, rnan, 3, 1, onan);
+  check("nf_group_run_count_f64 NaN collapses", getI64(onan, 1), [2n]);
+}
+
 console.log(fail ? `FAILED: ${fail}` : "all relational kernels executed in wasm32");
 process.exit(fail ? 1 : 0);

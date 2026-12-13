@@ -33,10 +33,26 @@ export interface Executor {
   execute(nodes: IRNode[],
           outputs: Record<string, { node: string; dtype: LogicalDType | null }>,
           context?: ExecContext): Promise<Record<string, Series>>;
+
+  /**
+   * Materialize a grouped Table (Python `Chain.group` + the carry step).
+   * Optional: a backend that cannot group must refuse by name, never
+   * silently fall back.
+   */
+  group?(table: Table, spec: GroupSpec): Promise<Table>;
 }
 
 export interface ExecContext {
   dictionaries?: ReadonlyMap<string, readonly string[]>;
+}
+
+/** The v0 aggregate set (Semantic/TableExpr plan.GROUPBY_OPS + nunique). */
+export type GroupAgg = "sum" | "count" | "mean" | "min" | "max" | "nunique";
+
+/** One grouping request: key columns + measured aggregates. */
+export interface GroupSpec {
+  keys: string[];
+  measures: { name: string; ops: GroupAgg[] }[];
 }
 
 interface Column {
@@ -56,6 +72,8 @@ const _BIN_TO_IR: Record<string, MapFn> = {
 //: The v0 aggregate set (Semantic/TableExpr plan.REDUCE_OPS).
 const _REDUCE_OPS = new Set<ReduceOp>(
   ["sum", "count", "mean", "min", "max", "var", "std"]);
+const _GROUP_AGGS = new Set<GroupAgg>(
+  ["sum", "count", "mean", "min", "max", "nunique"]);
 
 //: NumPy-compatible promotion for the five logical dtypes (design D).
 const _PROMOTE: LogicalDType[] = [
@@ -439,6 +457,84 @@ export class Chain {
       cols.set(name, { ...this._cols.get(name)!, node: out });
     }
     return this._spawn(cols, this._order, jobs, true);
+  }
+
+  // ---------------------------------------------------------------- terminal
+
+  /**
+   * Group by one column (`keys: "k"`) or several (`keys: ["a","b"]`) and
+   * aggregate measured columns (Python `Chain.group`).
+   *
+   * ASYNC, unlike Python's synchronous `group`: grouping must execute to know
+   * the group count and dtypes, and this runtime's contract is that anything
+   * which may execute is async (owner decision 3). The result is a Chain over
+   * the grouped Table, so the rest of the API keeps working on it.
+   *
+   * The v0 rules: NULL keys are refused, TEXT measures are refused, composite
+   * keys support sum/count/mean only, `nunique` is single-key only.
+   */
+  async group(
+    keys: string | string[],
+    aggs: Record<string, GroupAgg | GroupAgg[]>,
+  ): Promise<Chain> {
+    const keyNames = typeof keys === "string" ? [keys] : [...keys];
+    if (keyNames.length === 0) {
+      throw new ValueError("group needs at least one key column");
+    }
+    if (new Set(keyNames).size !== keyNames.length) {
+      throw new ValueError(
+        `duplicate key columns in [${keyNames.join(", ")}]: name each once`);
+    }
+    const composite = keyNames.length > 1;
+    for (const k of keyNames) {
+      const kc = this._col(k);
+      if (kc.dtype !== "int32" && kc.dtype !== "int64" && kc.dtype !== "text") {
+        throw new ValueError(
+          `group: key column '${k}' has dtype ${kc.dtype}; v1 keys must be ` +
+          "integer or text");
+      }
+    }
+    if (aggs === null || typeof aggs !== "object"
+        || Object.keys(aggs).length === 0) {
+      throw new ValueError(
+        "group: aggs must be a non-empty {col: (ops,)} object");
+    }
+    const measures: { name: string; ops: GroupAgg[] }[] = [];
+    for (const [name, raw] of Object.entries(aggs)) {
+      const ops = (typeof raw === "string" ? [raw] : [...raw]) as GroupAgg[];
+      if (ops.length === 0) {
+        throw new ValueError(`group: aggs['${name}'] is empty`);
+      }
+      for (const op of ops) {
+        if (!_GROUP_AGGS.has(op)) {
+          throw new ValueError(
+            `group: unknown aggregate '${op}' for '${name}': use one of ` +
+            `${[..._GROUP_AGGS].join(", ")}`);
+        }
+        if (composite && (op === "min" || op === "max" || op === "nunique")) {
+          throw new ValueError(
+            `group: aggregate '${op}' on composite keys is not supported in ` +
+            "v1 (tuple lane is sum/count/mean; nunique is single-key only)");
+        }
+      }
+      const mc = this._col(name);
+      if (mc.dtype === "text") {
+        throw new ValueError(
+          `group: aggregate over TEXT column '${name}' is meaningless ` +
+          "(dictionary codes are ranks, not values)");
+      }
+      measures.push({ name, ops });
+    }
+    const table = await this.toTable();
+    if (this._executor === null || this._executor.group === undefined) {
+      throw new RuntimeError(
+        "this executor has no group capability. Fix: use the WASM executor " +
+        "(`await nf.app()`), or a backend that implements group().");
+    }
+    const grouped = await this._executor.group(table, {
+      keys: keyNames, measures,
+    });
+    return Chain.fromTable(grouped, this._executor);
   }
 
   // ---------------------------------------------------------------- terminal

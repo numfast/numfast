@@ -15,7 +15,7 @@ from pathlib import Path
 
 from nfix import Column, OPS, write_record
 from oracle import (
-    astype, compare_values, cumsum_values, filter_rows, gather_cols,
+    astype, compare_values, cumsum_values, filter_rows, gather_cols, group,
     map_values, mask_not, mask_values, promote, reduce_value, shift_values,
     sort_perm, valid_mask, where_values,
 )
@@ -148,6 +148,8 @@ def run_case(op, params, inputs):
                               v[start:end] if col.validity is not None else None,
                               col.dictionary))
         return out
+    if op == "group":
+        return group(inputs, params["keys"], params["aggs"])
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -249,6 +251,140 @@ CASES = [
      [F32]),
     # slice
     ("slice", "slice_limit", {"limit": 2, "offset": 1}, NUM_TABLE),
+    # group: single key, every aggregate
+    ("group", "group_single_all_aggs",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min", "max",
+                                   "nunique"]}},
+     [Column("k", "int32", [3, 1, 3, 2, 1, 3]),
+      Column("v", "int32", [10, 20, 30, 40, 50, 60])]),
+    # group: NULL measure rows are skipped; an all-NULL group vanishes
+    ("group", "group_null_measure",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min"]}},
+     [Column("k", "int32", [1, 1, 2, 2, 3]),
+      Column("v", "int32", [10, 20, 30, 40, 50],
+             validity=[1, 0, 1, 0, 0])]),
+    # group: two measures keep the key set and per-measure counts
+    ("group", "group_multi_measure",
+     {"keys": ["k"], "aggs": {"a": ["sum", "count", "mean", "min"],
+                             "b": ["sum", "count"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("a", "int32", [5, 6, 7], validity=[0, 0, 1]),
+      Column("b", "int32", [5, 6, 7])]),
+    # group: text key
+    ("group", "group_text_key",
+     {"keys": ["t"], "aggs": {"v": ["sum", "count"]}},
+     [Column("t", "text", [1, 0, 1, 0], dictionary=["a", "b"]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: composite int keys
+    ("group", "group_composite_i32",
+     {"keys": ["a", "b"], "aggs": {"v": ["sum", "count", "mean"]}},
+     [Column("a", "int32", [1, 2, 1, 2]),
+      Column("b", "int32", [10, 10, 20, 10]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: composite with a text key
+    ("group", "group_composite_text",
+     {"keys": ["a", "t"], "aggs": {"v": ["sum", "count"]}},
+     [Column("a", "int32", [1, 1, 2, 2]),
+      Column("t", "text", [0, 1, 0, 1], dictionary=["x", "y"]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: empty input
+    ("group", "group_empty",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count"]}},
+     [Column("k", "int32", []), Column("v", "int32", [])]),
+    # group: bool measure
+    ("group", "group_bool_measure",
+     {"keys": ["k"], "aggs": {"b": ["sum", "count", "mean"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("b", "bool", [1, 0, 1])]),
+    # group: NaN is a value inside a measure
+    ("group", "group_nan_measure",
+     {"keys": ["k"], "aggs": {"d": ["sum", "count", "min", "max"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("d", "float64", [1.0, float("nan"), 3.0])]),
+    # group: int64 key and measure
+    ("group", "group_i64",
+     {"keys": ["k"], "aggs": {"v": ["sum", "min", "max"]}},
+     [Column("k", "int64", [2, 1, 2]),
+      Column("v", "int64", [2 ** 60, 1, 2 ** 60 + 1])]),
+    # group: nunique with per-measure NULLs
+    ("group", "group_nunique_nulls",
+     {"keys": ["k"], "aggs": {"v": ["nunique"]}},
+     [Column("k", "int32", [1, 1, 1, 2, 2]),
+      Column("v", "int32", [5, 5, 6, 7, 7], validity=[1, 0, 1, 1, 1])]),
+    # group: nunique over a multi-measure group skips NULL rows
+    ("group", "group_multi_nunique",
+     {"keys": ["k"], "aggs": {"v": ["nunique"], "w": ["count"]}},
+     [Column("k", "int32", [1, 1, 1, 2, 2]),
+      Column("v", "int32", [5, 5, 6, 7, 7], validity=[1, 0, 1, 1, 1]),
+      Column("w", "int32", [1, 2, 3, 4, 5])]),
+    # group: empty input with every aggregate
+    ("group", "group_empty_all_aggs",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min", "max"]}},
+     [Column("k", "int32", []), Column("v", "int32", [])]),
+    # group: float32 min with an empty group promotes to float64
+    ("group", "group_f32_empty_min",
+     {"keys": ["k"], "aggs": {"f": ["min"], "w": ["count"]}},
+     [Column("k", "int32", [1, 2]),
+      Column("f", "float32", [1.5, 2.5], validity=[1, 0]),
+      Column("w", "int32", [1, 2])]),
+    # group: signed zero - the SECOND operand wins ties (np.minimum.reduceat)
+    ("group", "group_signed_zero",
+     {"keys": ["k"], "aggs": {"z": ["min", "max"]}},
+     [Column("k", "int32", [1, 1, 2, 2]),
+      Column("z", "float64", [0.0, -0.0, -0.0, 0.0])]),
+    # group: signed lexicographic composite order (owner contract)
+    ("group", "group_composite_signed",
+     {"keys": ["a", "b"], "aggs": {"v": ["sum"]}},
+     [Column("a", "int32", [-2, -1, 0, 1]),
+      Column("b", "int32", [10, -5, 3, -8]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: INT32_MIN/MAX in both components
+    ("group", "group_composite_bounds",
+     {"keys": ["a", "b"], "aggs": {"v": ["sum", "count"]}},
+     [Column("a", "int32", [I32_MIN, 0, I32_MAX, I32_MIN]),
+      Column("b", "int32", [I32_MAX, I32_MIN, 0, I32_MIN]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: mixed int32/int64/text composite keys
+    ("group", "group_composite_mixed",
+     {"keys": ["a", "l", "t"], "aggs": {"v": ["sum", "count"]}},
+     [Column("a", "int32", [-1, 2, -1, 2]),
+      Column("l", "int64", [5, -5, 5, -5]),
+      Column("t", "text", [1, 0, 1, 0], dictionary=["x", "y"]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: same logical text keys, different (sorted) dictionary codes
+    ("group", "group_text_key_alt_dict",
+     {"keys": ["t"], "aggs": {"v": ["sum", "count"]}},
+     [Column("t", "text", [2, 0, 1, 2], dictionary=["A", "a", "b"]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    # group: text key with an UNSORTED dictionary - order follows the text
+    # VALUE and the grouped column is normalized to the sorted dictionary
+    ("group", "group_text_key_unsorted_dict",
+     {"keys": ["t"], "aggs": {"v": ["sum", "count"]}},
+     [Column("t", "text", [0, 1, 0], dictionary=["b", "a"]),
+      Column("v", "int32", [1, 2, 3])]),
+    # group: empty input with a TEXT key whose dictionary is unsorted
+    ("group", "group_empty_text_key",
+     {"keys": ["t"], "aggs": {"v": ["sum"]}},
+     [Column("t", "text", [], dictionary=["b", "a"]),
+      Column("v", "int32", [])]),
+    # group: int64 sums at the 2^53 boundary
+    ("group", "group_i64_2p53",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count"]}},
+     [Column("k", "int32", [1, 1, 1, 2, 2]),
+      Column("v", "int64", [2 ** 53 - 1, 1, 1, 2 ** 53, 2 ** 53 + 1])]),
+    # group: int64 sum wraps at both ends
+    ("group", "group_i64_bounds",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count"]}},
+     [Column("k", "int32", [1, 1, 1, 2, 2, 2]),
+      Column("v", "int64", [I64_MAX, 1, 2, I64_MIN, -1, -2])]),
+    # group: int64 sums with NULLs and two measures
+    ("group", "group_i64_multi",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean"],
+                             "w": ["sum", "count"]}},
+     [Column("k", "int32", [1, 1, 2, 2, 1]),
+      Column("v", "int64", [2 ** 60, 2 ** 60 + 1, I64_MAX, 1, 5],
+             validity=[1, 1, 1, 0, 1]),
+      Column("w", "int64", [1, 2, 3, 4, 5])]),
     # reduce
     ("reduce", "reduce_sum_i64_wrap", {"op": "sum", "source": "l"},
      [Column("l", "int64", [I64_MAX, 1, -2])]),

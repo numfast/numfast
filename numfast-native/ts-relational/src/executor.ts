@@ -14,11 +14,12 @@
  */
 import type { Bridge, MapOpName } from "@numfast/kernels";
 
-import type { ExecContext, Executor } from "./chain.js";
+import type { ExecContext, Executor, GroupSpec } from "./chain.js";
 import { RuntimeError, resultType } from "./chain.js";
 import type { LogicalDType } from "./dtypes.js";
 import type { IRNode } from "./ir.js";
 import { Series, type TypedData } from "./series.js";
+import { Table } from "./table.js";
 
 /** The subset of the kernels package this executor drives directly. */
 export interface KernelApi {
@@ -82,6 +83,20 @@ function _width(d: LogicalDType): number {
 }
 
 const _SCAN_OK = new Set<LogicalDType>(["int32", "float32", "float64"]);
+
+/** Compare strings by CODE POINT (the order Python/UTF-8 uses). */
+function _cmpCodePoint(a: string, b: string): number {
+  const ia = a[Symbol.iterator]();
+  const ib = b[Symbol.iterator]();
+  for (;;) {
+    const x = ia.next();
+    const y = ib.next();
+    if (x.done || y.done) return x.done === y.done ? 0 : x.done ? -1 : 1;
+    const cx = x.value.codePointAt(0)!;
+    const cy = y.value.codePointAt(0)!;
+    if (cx !== cy) return cx - cy;
+  }
+}
 
 export class WasmExecutor implements Executor {
   private readonly _bridge: Bridge;
@@ -771,13 +786,18 @@ export class WasmExecutor implements Executor {
         "WASM executor: multi-key sort is not in this slice (the public " +
         "Chain.sort takes one key)");
     }
-    const key = this._get(bufs, nd, nd.inputs[0]);
+    return this._sortKey(this._get(bufs, nd, nd.inputs[0]),
+      (nd.params.descending as boolean[])[0]);
+  }
+
+  /** Stable sort of one key column; returns the int32 permutation. */
+  private _sortKey(key: Buf, desc: boolean): Buf {
     let k = key;
     if (key.dtype === "bool") k = this._cast(key, "int32");
     else if (key.dtype === "float32") k = this._cast(key, "float64");
-    // TEXT sorts by dictionary RANK (its int32 codes), which is what the
-    // Python driver does with code vectors: lexicographic order only if the
-    // dictionary itself is sorted. No collation is implied.
+    // TEXT sorts by dictionary RANK (its int32 codes). In group() the
+    // dictionary is normalized to sorted order first, so there the rank IS
+    // the lexicographic text value; a plain sort keeps the input dictionary.
     const n = k.data.length;
     const lane = k.dtype === "int64" ? "i64"
       : k.dtype === "float64" ? "f64" : "i32";
@@ -787,8 +807,8 @@ export class WasmExecutor implements Executor {
     const t0 = this._bridge.alloc(n * tmpWidth, 8);
     const t1 = this._bridge.alloc(n * tmpWidth, 8);
     const tp = this._bridge.alloc(n * 4, 8);
-    const desc = (nd.params.descending as boolean[])[0] ? 1 : 0;
-    const rc = this._num(`nf_sort_perm_${lane}`, kp, n, desc, perm, t0, t1, tp);
+    const rc = this._num(`nf_sort_perm_${lane}`,
+      kp, n, desc ? 1 : 0, perm, t0, t1, tp);
     if (rc !== 0) throw new RuntimeError(`WASM executor: sort rc=${rc}`);
     if (k.validity !== null) {
       // NULL keys go last, in input order, like the CPU driver's _sort_perm.
@@ -945,6 +965,414 @@ export class WasmExecutor implements Executor {
       return this._scalarBuf("float64", o);
     }
     throw new RuntimeError(`WASM executor: unknown reduce op '${op}'`);
+  }
+
+  // ---------------------------------------------------------------- group
+
+  /**
+   * Materialize a grouped Table: the TS analog of Python `Chain.group`
+   * executing `groupby_multi` and reading its `ColumnCarry`.
+   *
+   * The shared IR's groupby node yields a CARRY, not a column, so a lazy Chain
+   * cannot reference it; grouping is therefore an executor entry point that
+   * runs the same kernels and returns a fresh Table (design note in README).
+   *
+   * Semantics copied from the CPU driver:
+   * - NULL keys are refused by the facade;
+   * - with ONE measure the row set is the AND of key and measure validity
+   *   (a group whose only rows are NULL vanishes - pinned v0 behaviour);
+   * - with SEVERAL measures the group set is the key validity alone and each
+   *   measure is aggregated over its own valid rows (`counts_of`), so a
+   *   measure can have count 0 in an existing group;
+   * - keys are sorted ascending (TEXT by dictionary rank);
+   * - integer sums wrap int64; means are f64 `sum/count` (NaN at count 0);
+   * - an int min/max column with any empty group becomes f64 with NaN there
+   *   (CPU `_empty_as_nan`).
+   */
+  async group(table: Table, spec: GroupSpec): Promise<Table> {
+    this._bridge.reset();
+    const keys = spec.keys.map((k) => table.column(k));
+    const measures = spec.measures.map((m) => ({
+      name: m.name, ops: [...m.ops], series: table.column(m.name),
+    }));
+    const composite = keys.length > 1;
+    for (const k of keys) {
+      if (k.dtype !== "int32" && k.dtype !== "int64" && k.dtype !== "text") {
+        throw new RuntimeError(
+          `group: key column '${k.name}' has dtype ${k.dtype}; v1 keys must be ` +
+          "integer or text (encode other dtypes first)");
+      }
+    }
+    for (const m of measures) {
+      if (m.series.dtype === "text") {
+        throw new RuntimeError(
+          `group: aggregate over TEXT column '${m.name}' is meaningless ` +
+          "(dictionary codes are ranks, not values)");
+      }
+      if (composite) {
+        for (const op of m.ops) {
+          if (op === "nunique") {
+            throw new RuntimeError(
+              "group: nunique on composite keys is not supported in v1 " +
+              "(count_distinct has no tuple path)");
+          }
+          if (op === "min" || op === "max") {
+            throw new RuntimeError(
+              `group: aggregate '${op}' on composite keys is not supported ` +
+              "in v1 (tuple lane is sum/count/mean)");
+          }
+        }
+      }
+      if (m.ops.includes("nunique")
+          && m.series.dtype !== "int32" && m.series.dtype !== "int64") {
+        // the CPU count_distinct lane is integer-only
+        throw new RuntimeError(
+          `group: count_distinct needs integer values, got ${m.series.dtype} ` +
+          `for '${m.name}'`);
+      }
+    }
+    const n0 = table.nrows;
+    // NULL keys: the CPU has no NULL group (a NULL group would be absent,
+    // not wrong); counted with a kernel, never a JS scan.
+    for (const k of keys) {
+      if (k.validity === null) continue;
+      const vp = this._bridge.put(k.validity);
+      const nvalid = this._num("nf_select_count", vp, n0);
+      if (nvalid !== n0) {
+        throw new RuntimeError(
+          `group: key column '${k.name}' has ${n0 - nvalid} NULL rows; v0 ` +
+          "does not group NULL keys. Fix: filter those rows out before group().");
+      }
+    }
+    if (n0 === 0) {
+      return this._groupedEmpty(keys, measures, composite);
+    }
+
+    // --- group-set row mask (single measure: AND key+measure; else keys)
+    const single = measures.length === 1;
+    const keep = single
+      ? this._andAllValidity([...keys, measures[0].series])
+      : this._andAllValidity(keys);
+
+    // --- compact every key and measure by that mask (same row space)
+    const keyBufs = keys.map((k) => this._maybeFilter(this._seriesBuf(k), keep));
+    // TEXT keys order by their lexicographic VALUE, not by whatever order a
+    // caller-supplied dictionary happens to have: codes are remapped to the
+    // rank in the sorted dictionary (engine dictionaries are already sorted,
+    // so this is the identity there).
+    const textDicts = new Map<number, string[]>();
+    keyBufs.forEach((buf, i) => {
+      if (keys[i].dtype !== "text") return;
+      const dict = buf.dictionary ?? [];
+      const sorted = [...dict].sort(_cmpCodePoint);
+      const rank = new Map(sorted.map((v, r) => [v, r]));
+      const lut = Int32Array.from(dict, (v) => rank.get(v)!);
+      keyBufs[i] = { ...buf, data: this._applyLut(buf.data as Int32Array, lut) };
+      textDicts.set(i, sorted);
+    });
+    const measureBufs = measures.map((m) =>
+      this._maybeFilter(this._seriesBuf(m.series), keep));
+
+    // --- lexicographic sort of the key tuple (stable passes, later keys first)
+    const perm = this._sortKeys(keyBufs);
+    const sortedKeys = keyBufs.map((k) => this._gather(k, perm));
+    const sortedMeasures = measureBufs.map((m) => this._gather(m, perm));
+    const n = sortedKeys[0].data.length;
+
+    // --- dense group ids from the sorted tuple (all lanes as i64)
+    // text keys travel as their int32 dictionary codes
+    const k64 = sortedKeys.map((k) => this._cast(
+      k.dtype === "text" ? { ...k, dtype: "int32" } : k, "int64"));
+    const keyBlock = this._bridge.alloc(n * keys.length * 8, 8);
+    k64.forEach((k, c) => {
+      this._bridge.i64(keyBlock + c * n * 8, n).set(k.data as BigInt64Array);
+    });
+    const gidOff = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+    const ukeysOff = this._bridge.alloc(Math.max(n * keys.length, 1) * 8, 8);
+    const ngOff = this._bridge.alloc(8, 8);
+    const rc0 = this._num("nf_group_id_sorted_i64",
+      keyBlock, n, keys.length, gidOff, ukeysOff, ngOff);
+    if (rc0 !== 0) throw new RuntimeError(`group: key index rc=${rc0}`);
+    const ng = Number(this._bridge.i64(ngOff, 1)[0]);
+    const gid: Buf = {
+      data: this._bridge.i32(gidOff, n).slice(),
+      validity: null, dtype: "int32", dictionary: null,
+    };
+    const ukeys = this._bridge.i64(ukeysOff, ng * keys.length).slice();
+
+    // --- output columns
+    const out: Record<string, Series> = {};
+    keys.forEach((k, c) => {
+      const vals = ukeys.subarray(c * ng, (c + 1) * ng);
+      if (k.dtype === "text") {
+        const codes = this._cast({
+          data: new BigInt64Array(vals), validity: null,
+          dtype: "int64", dictionary: null,
+        }, "int32").data as Int32Array;
+        out[k.name] = new Series(k.name, "text", codes,
+          { dictionary: textDicts.get(c) ?? k.dictionary });
+      } else {
+        // the CPU's grouped key column is int64, whatever the input width
+        out[k.name] = new Series(k.name, "int64", new BigInt64Array(vals));
+      }
+    });
+    measures.forEach((m, mi) => {
+      const series = sortedMeasures[mi];
+      for (const op of m.ops) {
+        out[`${m.name}.${op}`] = this._groupAggregate(
+          `${m.name}.${op}`, op, series, gid, ng);
+      }
+    });
+    return new Table(out);
+  }
+
+  /** Empty input: every output column is empty, dtypes as the non-empty case. */
+  private _groupedEmpty(
+    keys: Series[], measures: { name: string; ops: string[]; series: Series }[],
+    composite: boolean,
+  ): Table {
+    const out: Record<string, Series> = {};
+    for (const k of keys) {
+      out[k.name] = k.dtype === "text"
+        // the same sorted-dictionary normalization as the non-empty path
+        ? new Series(k.name, "text", new Int32Array(),
+            { dictionary: [...(k.dictionary ?? [])].sort(_cmpCodePoint) })
+        : new Series(k.name, "int64", new BigInt64Array());
+    }
+    for (const m of measures) {
+      for (const op of m.ops) {
+        const field = `${m.name}.${op}`;
+        switch (op) {
+          case "count":
+          case "nunique":
+            out[field] = new Series(field, "int64", new BigInt64Array());
+            break;
+          case "min":
+          case "max":
+            if (m.series.dtype === "bool") {
+              out[field] = new Series(field, "bool", new Uint8Array());
+            } else if (m.series.dtype === "float32") {
+              out[field] = new Series(field, "float32", new Float32Array());
+            } else if (m.series.dtype === "float64") {
+              out[field] = new Series(field, "float64", new Float64Array());
+            } else if (m.series.dtype === "int32") {
+              out[field] = new Series(field, "int32", new Int32Array());
+            } else {
+              out[field] = new Series(field, "int64", new BigInt64Array());
+            }
+            break;
+          case "mean":
+            out[field] = new Series(field, "float64", new Float64Array());
+            break;
+          default: // sum
+            out[field] = m.series.dtype === "int32" || m.series.dtype === "int64"
+              ? new Series(field, "int64", new BigInt64Array())
+              : new Series(field, "float64", new Float64Array());
+        }
+      }
+    }
+    return new Table(out);
+  }
+
+  /** Apply a small LUT to codes with the existing gather kernel. */
+  private _applyLut(codes: Int32Array, lut: Int32Array): Int32Array {
+    const n = codes.length;
+    if (n === 0) return new Int32Array();
+    if (lut.length === 0) {
+      throw new RuntimeError("group: text key dictionary is empty");
+    }
+    const ones = new Uint8Array(lut.length).fill(1);
+    const lp = this._bridge.put(lut);
+    const vp = this._bridge.put(ones);
+    const cp = this._bridge.put(codes);
+    const o = this._bridge.alloc(n * 4, 8), ov = this._bridge.alloc(n, 8);
+    const rc = this._num("nf_gather_i32", lp, vp, lut.length, cp, n, o, ov);
+    if (rc !== 0) {
+      throw new RuntimeError(
+        `group: text key code outside its dictionary (rc=${rc})`);
+    }
+    return this._bridge.i32(o, n).slice();
+  }
+
+  private _seriesBuf(s: Series): Buf {
+    return {
+      data: s.data, validity: s.validity, dtype: s.dtype,
+      dictionary: s.dictionary,
+    };
+  }
+
+  /** AND of every present validity sidecar (null when none is present). */
+  private _andAllValidity(
+    items: { validity: Uint8Array | null; length: number }[],
+  ): Uint8Array | null {
+    const present = items.filter((s) => s.validity !== null);
+    if (present.length === 0) return null;
+    let acc = present[0].validity!;
+    for (let i = 1; i < present.length; i++) {
+      const n = acc.length;
+      const ap = this._bridge.put(acc);
+      const bp = this._bridge.put(present[i].validity!);
+      const o = this._bridge.alloc(n, 8);
+      if (this._num("nf_mask_and", ap, bp, n, o) !== 0) {
+        throw new RuntimeError("group: validity combine failed");
+      }
+      acc = this._bridge.u8v(o, n).slice();
+    }
+    return acc.slice();
+  }
+
+  private _maybeFilter(a: Buf, mask: Uint8Array | null): Buf {
+    if (mask === null) return a;
+    return this._filter(a, {
+      data: mask, validity: null, dtype: "bool", dictionary: null,
+    });
+  }
+
+  /** Lexicographic stable sort of the key tuple; returns the int32 perm. */
+  private _sortKeys(keyBufs: Buf[]): Buf {
+    let perm = this._sortKey(keyBufs[keyBufs.length - 1], false);
+    for (let c = keyBufs.length - 2; c >= 0; c--) {
+      const keyInPerm = this._gather(keyBufs[c], perm);
+      const p = this._sortKey(keyInPerm, false);
+      perm = this._gather(perm, p);
+    }
+    return perm;
+  }
+
+  /** One aggregate column of a measure, already in group order. */
+  private _groupAggregate(
+    field: string, op: string, series: Buf, gid: Buf, ng: number,
+  ): Series {
+    if (op === "nunique") {
+      return new Series(field, "int64", this._nunique(series, gid, ng));
+    }
+    const n = series.data.length;
+    // The lane each aggregate is accumulated in, matching the CPU driver:
+    // integer sums are int64; float32 sums/means run on the f64 dense lane
+    // but min/max keep float32; bool sums ride f64.
+    let accumDtype: LogicalDType;
+    if (op === "min" || op === "max") {
+      accumDtype = series.dtype === "float32" ? "float32"
+        : series.dtype === "float64" ? "float64"
+        : "int64"; // int32/int64/bool
+    } else if (op === "count") {
+      accumDtype = series.dtype === "int32" || series.dtype === "int64"
+        ? "int64" : "float64";
+    } else { // sum / mean
+      accumDtype = series.dtype === "int32" || series.dtype === "int64"
+        ? "int64" : "float64";
+    }
+    const src = this._cast(series, accumDtype);
+    const g = Math.max(ng, 1);
+    const sumsOff = this._bridge.alloc(g * _width(accumDtype), 8);
+    const countsOff = this._bridge.alloc(g * 8, 8);
+    const minsOff = this._bridge.alloc(g * _width(accumDtype), 8);
+    const maxsOff = this._bridge.alloc(g * _width(accumDtype), 8);
+    const foundOff = this._bridge.alloc(g, 8);
+    const emptyOff = this._bridge.alloc(8, 8);
+    const lane = _lane(accumDtype);
+    const sp = this._putData(src);
+    const vp = this._putValidity(src);
+    const gp = this._putData(gid);
+    const rc = this._num(`nf_group_accum_${lane}`,
+      gp, sp, vp, n, ng, sumsOff, countsOff, minsOff, maxsOff, foundOff, emptyOff);
+    if (rc !== 0) throw new RuntimeError(`group: ${op} accumulate rc=${rc}`);
+    const empty = Number(this._bridge.i64(emptyOff, 1)[0]);
+
+    switch (op) {
+      case "count":
+        return new Series(field, "int64", this._bridge.i64(countsOff, ng).slice());
+      case "sum":
+        return accumDtype === "int64"
+          ? new Series(field, "int64", this._bridge.i64(sumsOff, ng).slice())
+          : new Series(field, "float64", this._bridge.f64(sumsOff, ng).slice());
+      case "mean": {
+        const sumsF = this._cast({
+          data: this._take(accumDtype, sumsOff, ng),
+          validity: null, dtype: accumDtype, dictionary: null,
+        }, "float64");
+        const sp2 = this._putData(sumsF);
+        const o = this._bridge.alloc(g * 8, 8);
+        const rc2 = this._num("nf_group_mean_f64", sp2, countsOff, ng, o);
+        if (rc2 !== 0) throw new RuntimeError(`group: mean rc=${rc2}`);
+        return new Series(field, "float64", this._bridge.f64(o, ng).slice());
+      }
+      case "min":
+      case "max": {
+        const off = op === "min" ? minsOff : maxsOff;
+        if (accumDtype === "float32") {
+          if (empty > 0) {
+            const minF = this._bridge.alloc(g * 8, 8);
+            const maxF = this._bridge.alloc(g * 8, 8);
+            const rc4 = this._num("nf_group_minmax_f32_to_f64",
+              minsOff, maxsOff, foundOff, ng, minF, maxF);
+            if (rc4 !== 0) throw new RuntimeError(`group: minmax f32 rc=${rc4}`);
+            return new Series(field, "float64",
+              this._bridge.f64(op === "min" ? minF : maxF, ng).slice());
+          }
+          return new Series(field, "float32", this._bridge.f32(off, ng).slice());
+        }
+        if (accumDtype === "float64") {
+          return new Series(field, "float64", this._bridge.f64(off, ng).slice());
+        }
+        if (empty > 0) {
+          // CPU `_empty_as_nan`: the whole int column becomes float64
+          const minF = this._bridge.alloc(g * 8, 8);
+          const maxF = this._bridge.alloc(g * 8, 8);
+          const rc3 = this._num("nf_group_minmax_to_f64",
+            minsOff, maxsOff, foundOff, ng, minF, maxF);
+          if (rc3 !== 0) throw new RuntimeError(`group: minmax rc=${rc3}`);
+          return new Series(field, "float64",
+            this._bridge.f64(op === "min" ? minF : maxF, ng).slice());
+        }
+        if (series.dtype === "bool") {
+          const raw = this._bridge.i64(off, ng);
+          return new Series(field, "bool",
+            Uint8Array.from(raw, (v) => (v !== 0n ? 1 : 0)));
+        }
+        // the CPU returns min/max in the MEASURE lane, not the accumulator
+        const rawBuf: Buf = {
+          data: this._bridge.i64(off, ng).slice(), validity: null,
+          dtype: "int64", dictionary: null,
+        };
+        const outLane = series.dtype === "int32" ? "int32" : "int64";
+        return new Series(field, outLane, this._cast(rawBuf, outLane).data);
+      }
+      default:
+        throw new RuntimeError(`group: unknown aggregate '${op}'`);
+    }
+  }
+
+  /** Distinct values per group: sort by value, then count run starts. */
+  private _nunique(series: Buf, gid: Buf, ng: number): BigInt64Array {
+    // Per-measure validity: a NULL row is not a distinct value (the CPU's
+    // count_distinct receives the validity mask). The single-measure path is
+    // already compacted, so this filter is a no-op there.
+    let vals = series;
+    let groups = gid;
+    if (series.validity !== null) {
+      const m: Buf = {
+        data: series.validity, validity: null, dtype: "bool",
+        dictionary: null,
+      };
+      vals = this._filter(series, m);
+      groups = this._filter(gid, m);
+    }
+    const n = vals.data.length;
+    const pv = this._sortKey(vals, false);
+    const gidSorted = this._gather(groups, pv);
+    let valSorted = this._gather(vals, pv);
+    // run-count kernels exist for i32/i64/f64: bool and f32 normalize.
+    if (valSorted.dtype === "bool") valSorted = this._cast(valSorted, "int32");
+    else if (valSorted.dtype === "float32") valSorted = this._cast(valSorted, "float64");
+    const g = Math.max(ng, 1);
+    const o = this._bridge.alloc(g * 8, 8);
+    const gp = this._putData(gidSorted);
+    const vp = this._putData(valSorted);
+    const lane = _lane(valSorted.dtype);
+    const rc = this._num(`nf_group_run_count_${lane}`, gp, vp, n, ng, o);
+    if (rc !== 0) throw new RuntimeError(`group: nunique rc=${rc}`);
+    return this._bridge.i64(o, ng).slice();
   }
 
   private _get(bufs: Map<string, Buf>, nd: IRNode, name: string): Buf {

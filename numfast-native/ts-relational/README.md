@@ -3,7 +3,7 @@
 NumFast relational runtime for Node.js and the Browser: `Table`/`Series`/
 `Expr`/`Chain` over the shared Rust/WASM kernels of `@numfast/kernels`.
 
-This stage (S3) is the CPU/WASM relational driver. Every executing kernel is
+S3 is the CPU/WASM relational driver and S4 adds grouping. Every executing kernel is
 Rust; TypeScript does orchestration, metadata, binding and planning only.
 
 ## Contract
@@ -42,6 +42,58 @@ validity would be wrong in the new row space.
 
 Anything outside the table fails with a named `RuntimeError` - a missing
 capability is never a silent fallback.
+
+## S4: group & aggregation
+
+`await q.group(keys, aggs)` groups by one column (`"k"`) or a composite key
+(`["a", "b"]`) and aggregates measured columns:
+
+```js
+const grouped = await nf.app().then((a) =>
+  a.query(table).group("k", { v: ["sum", "count", "mean", "min", "max", "nunique"] }));
+const t = await grouped.toTable();
+```
+
+It is **async** (unlike Python's synchronous `group`) because grouping must
+execute to know the group count and dtypes, and this runtime's contract is
+that anything which may execute is async. It returns a Chain over the grouped
+Table, so `filter`/`sort`/`limit`/`reduce` keep working on it.
+
+The v0 rules are the CPU driver's:
+
+- NULL keys are refused (a NULL group would be absent, not wrong);
+- TEXT measures are refused;
+- ONE measure: the row set is the AND of key and measure validity, so a group
+  whose only rows are NULL vanishes;
+- SEVERAL measures: the group set is the key validity and each measure is
+  aggregated over its own valid rows - a measure can have count 0 in an
+  existing group (mean NaN, min/max NaN);
+- keys are sorted ascending with SIGNED lexicographic order for integer
+  components; TEXT keys order by their lexicographic text value (codes are
+  remapped through the sorted dictionary), not by an arbitrary dictionary
+  order;
+- `sum` is int64 for integer measures (wrapping) and float64 otherwise,
+  `count`/`nunique` are int64, `mean` is float64, `min`/`max` keep the
+  measure lane (float32 too) except that ANY empty group turns an int or
+  float32 min/max column into float64 NaN (the CPU's `_empty_as_nan`);
+- `nunique` is integer-measure only (the CPU count_distinct lane), and
+  counts distinct values over the measure's OWN valid rows;
+- integer `sum` is EXACT int64 in both runtimes now (the CPU's float64
+  accumulator was fixed on owner decision);
+- composite keys support `sum`/`count`/`mean`, `nunique` is single-key.
+
+Owner decisions on the cross-runtime semantics (2026-12-13):
+
+- composite keys use signed lexicographic order (the Python CPU packing that
+  ordered the non-first int32 component unsigned was fixed);
+- int64 sums are exact two's-complement int64 (the Python CPU f64 accumulator
+  was fixed); TS accumulates with `bigint` and returns a signed int64 result;
+- two known CPU defects are NOT reproduced: grouped bool `min`/`max` over
+  int64 keys works, and `nunique` of an existing group with no valid values
+  is 0;
+- the single-measure rule stays: a group whose only rows are NULL vanishes.
+
+
 
 ## Packaging
 

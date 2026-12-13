@@ -23,7 +23,7 @@ promise.
 | sdist `numfast-<v>.tar.gz` | `numfast-native/` at the archive root |
 | wheel `numfast-<v>-py3-none-<plat>.whl` | `numfast/_corresp_src/numfast-native/` |
 | wheel `numfast-<v>-py3-none-any.whl` | `numfast/_corresp_src/numfast-native/` -- present even though that wheel conveys no object code |
-| npm `@numfast/kernels` | `corresp_src/numfast-native/` in the tarball — the same 55 `.rs` + 6 build inputs + `SHA256SUMS`, vendored at `prepack` |
+| npm `@numfast/kernels` | `corresp_src/numfast-native/` in the tarball — the same 56 `.rs` + 6 build inputs + `SHA256SUMS`, vendored at `prepack` |
 
 This document ships as `CORRESPONDING-SOURCE.md` at the sdist root, as
 `numfast/_corresp_src/CORRESPONDING-SOURCE.md` in the wheel, and as
@@ -80,8 +80,8 @@ this tree back into the shipped binary. Nothing else was copied in.
 `numfast-native/SHA256SUMS` is written **at build time** from the bytes that
 went into the wheel. It is the evidence that the shipped source is the source
 in the repository, and it is regenerable: `sha256sum -c SHA256SUMS` must pass
-after unpacking. The npm tarball carries the same file over the current 61
-paths (55 `.rs` + 6 build inputs), written the same way by `corresp-src.mjs`,
+after unpacking. The npm tarball carries the same file over the current 62
+paths (56 `.rs` + 6 build inputs), written the same way by `corresp-src.mjs`,
 and verifies the same way.
 
 The crate uses no `include!`, `include_str!` or `env!` (verified: zero

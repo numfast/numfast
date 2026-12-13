@@ -66,6 +66,7 @@ OPS = [
     "shift",
     "slice",
     "reduce",
+    "group",
 ]
 
 

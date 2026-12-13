@@ -2686,6 +2686,29 @@ def _carry_result(out, bufs, carry, params, to_dict):
     bufs[out] = to_dict(max(1, ct))
 
 
+def _exact_group_sums(codes, values, ng):
+    """Exact per-group int64 sums with two's-complement wrapping.
+
+    ``np.bincount(weights=...)`` always accumulates in float64, so an int64
+    measure above 2**53 silently rounds (2**60 + 1 -> 2**60). Group ids are
+    sorted first (stable), each run is summed by ``np.add.reduceat`` in true
+    int64 arithmetic (overflow wraps, NumPy's integer rule), and the run sums
+    are scattered back to group order. Empty groups stay 0, exactly like the
+    bincount lane it replaces.
+    """
+    codes = np.asarray(codes)
+    vals = np.asarray(values, dtype=np.int64)
+    ng = int(ng)
+    out = np.zeros(ng, dtype=np.int64)
+    if codes.size == 0:
+        return out
+    order = np.argsort(codes, kind="stable")
+    sc = codes[order]
+    starts = np.flatnonzero(np.r_[True, sc[1:] != sc[:-1]])
+    out[sc[starts]] = np.add.reduceat(vals[order], starts)
+    return out
+
+
 def _fused_soa_by_code(k64, vcols, m, ukeys, counts_m):
     """Fused SoA multi-aggregate over resident codes (dense_by_code groups).
 
@@ -2708,7 +2731,7 @@ def _fused_soa_by_code(k64, vcols, m, ukeys, counts_m):
         v = np.asarray(v)
         if np.issubdtype(v.dtype, np.integer):
             w = v.astype(np.int64, copy=False)
-            s = np.bincount(k64, weights=w, minlength=m)[pos].astype(np.int64)
+            s = _exact_group_sums(k64, w, m)[pos]
         else:
             w = v.astype(np.float64, copy=False)
             s = np.bincount(k64, weights=w, minlength=m)[pos]
@@ -2730,7 +2753,7 @@ def _fused_sums_counts(v, gi):
         if gi["inverse"] is None:
             sums = np.add.reduceat(w, gi["starts"])
         else:
-            sums = np.bincount(gi["inverse"], weights=w, minlength=ng).astype(np.int64)
+            sums = _exact_group_sums(gi["inverse"], w, ng)
     else:
         w = v.astype(np.float64, copy=False)
         if gi["inverse"] is None:
@@ -2765,8 +2788,7 @@ def _fused_sums_only(v, gi):
         w = v.astype(np.int64, copy=False)
         if gi["inverse"] is None:
             return np.add.reduceat(w, gi["starts"])
-        return np.bincount(gi["inverse"], weights=w,
-                           minlength=ng).astype(np.int64)
+        return _exact_group_sums(gi["inverse"], w, ng)
     w = v.astype(np.float64, copy=False)
     if gi["inverse"] is None:
         return np.add.reduceat(w, gi["starts"])
@@ -2959,8 +2981,7 @@ def _tuple_sums(v, inverse, ng):
         return np.zeros(0, dtype=zd)
     if np.issubdtype(v.dtype, np.integer):
         w = v.astype(np.int64, copy=False)
-        return np.bincount(np.asarray(inverse), weights=w,
-                           minlength=ng).astype(np.int64)
+        return _exact_group_sums(inverse, w, ng)
     w = v.astype(np.float64, copy=False)
     return np.bincount(np.asarray(inverse), weights=w, minlength=ng)
 

@@ -10,7 +10,7 @@ export { Series, ValueError } from "./series.js";
 export { Expr, c, exprKey, ROLLING_AGG_CODE } from "./expr.js";
 export { toNumberSafe, NarrowingError, LOGICAL_DTYPES } from "./dtypes.js";
 export { WasmExecutor } from "./executor.js";
-export type { ExecContext, Executor } from "./chain.js";
+export type { ExecContext, Executor, GroupAgg, GroupSpec } from "./chain.js";
 export type { KernelApi, OutputSpec } from "./executor.js";
 export * as ir from "./ir.js";
 
