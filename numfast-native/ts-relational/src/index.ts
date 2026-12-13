@@ -3,6 +3,8 @@
 /** Node entry: the relational runtime over the shared WASM kernels. */
 import { App } from "./chain.js";
 import { WasmExecutor } from "./executor.js";
+import type { JoinOptions, JoinResult, LookupResult } from "./executor.js";
+import type { Series } from "./series.js";
 
 export { App, Chain, RuntimeError, rollingDtype } from "./chain.js";
 export { Table } from "./table.js";
@@ -11,7 +13,9 @@ export { Expr, c, exprKey, ROLLING_AGG_CODE } from "./expr.js";
 export { toNumberSafe, NarrowingError, LOGICAL_DTYPES } from "./dtypes.js";
 export { WasmExecutor } from "./executor.js";
 export type { ExecContext, Executor, GroupAgg, GroupSpec } from "./chain.js";
-export type { KernelApi, OutputSpec } from "./executor.js";
+export type {
+  JoinOptions, JoinResult, KernelApi, LookupResult, OutputSpec,
+} from "./executor.js";
 export * as ir from "./ir.js";
 
 /**
@@ -22,4 +26,35 @@ export async function app(): Promise<App> {
   const { loadKernels, mapI32, mapScalarI32 } = await import("@numfast/kernels");
   const bridge = await loadKernels();
   return new App(new WasmExecutor(bridge, { mapI32, mapScalarI32 }));
+}
+
+/** Fresh executor on a loaded kernels bridge (each call gets its own memory). */
+async function _executor(): Promise<WasmExecutor> {
+  const { loadKernels, mapI32, mapScalarI32 } = await import("@numfast/kernels");
+  const bridge = await loadKernels();
+  return new WasmExecutor(bridge, { mapI32, mapScalarI32 });
+}
+
+/**
+ * Equi-join on one key column (Python `nf.join(left_keys, left_values,
+ * right_keys, right_values, how=)`). Async because it executes; a Chain-shaped
+ * builder was rejected since the result carries metadata (backend/ms) and the
+ * Python contract returns a dict of Series. Browser wiring is S7.
+ */
+export async function join(
+  leftKeys: Series, leftValues: Series,
+  rightKeys: Series, rightValues: Series,
+  opts: JoinOptions = {},
+): Promise<JoinResult> {
+  return (await _executor()).join(leftKeys, leftValues, rightKeys, rightValues, opts);
+}
+
+/**
+ * Build-probe lookup (Python `nf.lookup(build, probe)`): positions into the
+ * sorted-unique build order, hit mask and k (distinct valid build keys).
+ */
+export async function lookup(
+  build: Series, probe: Series, name?: string,
+): Promise<LookupResult> {
+  return (await _executor()).lookup(build, probe, name);
 }

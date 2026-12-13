@@ -659,6 +659,123 @@
    ]
   },
   {
+   "file": "join_inner.nfix",
+   "inputs": [
+    "left_keys",
+    "left_values",
+    "right_keys",
+    "right_values"
+   ],
+   "op": "join",
+   "outputs": [
+    "keys",
+    "left",
+    "right"
+   ]
+  },
+  {
+   "file": "join_left.nfix",
+   "inputs": [
+    "left_keys",
+    "left_values",
+    "right_keys",
+    "right_values"
+   ],
+   "op": "join",
+   "outputs": [
+    "keys",
+    "left",
+    "right",
+    "valid"
+   ]
+  },
+  {
+   "file": "join_null_keys.nfix",
+   "inputs": [
+    "left_keys",
+    "left_values",
+    "right_keys",
+    "right_values"
+   ],
+   "op": "join",
+   "outputs": [
+    "keys",
+    "left",
+    "right",
+    "valid"
+   ]
+  },
+  {
+   "file": "join_i64_keys.nfix",
+   "inputs": [
+    "left_keys",
+    "left_values",
+    "right_keys",
+    "right_values"
+   ],
+   "op": "join",
+   "outputs": [
+    "keys",
+    "left",
+    "right"
+   ]
+  },
+  {
+   "file": "join_empty_build_left.nfix",
+   "inputs": [
+    "left_keys",
+    "left_values",
+    "right_keys",
+    "right_values"
+   ],
+   "op": "join",
+   "outputs": [
+    "keys",
+    "left",
+    "right",
+    "valid"
+   ]
+  },
+  {
+   "file": "lookup_basic.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
+   "file": "lookup_nulls.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
+   "file": "lookup_empty_build.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
    "file": "reduce_sum_i64_wrap.nfix",
    "inputs": [
     "l"

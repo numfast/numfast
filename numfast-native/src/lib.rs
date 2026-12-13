@@ -4102,3 +4102,34 @@ pub unsafe extern "C" fn nf_group_minmax_f32_to_f64(
     crate::series::group::minmax_f32_to_f64(mins, maxs, found, g, min_out, max_out);
     OK
 }
+
+// --- IR `lookup` / join probe (relational S5 slice) -------------------------
+//
+// The thread-based join kernels trap on wasm32, so the executable path sorts
+// the build keys (radix) and probes them with a serial binary search.
+
+macro_rules! bsearch_ffi {
+    ($name:ident, $kernel:ident, $ty:ty) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            sorted: *const $ty, m: usize,
+            probe: *const $ty, valid: *const u8, n: usize, out: *mut i32,
+        ) -> i32 {
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(sorted) || !non_null(probe) || !non_null(valid)
+                || !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let sorted = unsafe { borrow(sorted, m) };
+            let probe = unsafe { borrow(probe, n) };
+            let valid = unsafe { borrow(valid, n) };
+            let out = unsafe { borrow_mut(out, n) };
+            crate::series::bsearch::$kernel(sorted, probe, valid, out)
+        }
+    };
+}
+bsearch_ffi!(nf_bsearch_i32, bsearch_i32, i32);
+bsearch_ffi!(nf_bsearch_i64, bsearch_i64, i64);

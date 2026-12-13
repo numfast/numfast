@@ -3,7 +3,7 @@
 NumFast relational runtime for Node.js and the Browser: `Table`/`Series`/
 `Expr`/`Chain` over the shared Rust/WASM kernels of `@numfast/kernels`.
 
-S3 is the CPU/WASM relational driver and S4 adds grouping. Every executing kernel is
+S3 is the CPU/WASM relational driver, S4 adds grouping and S5 adds join/lookup. Every executing kernel is
 Rust; TypeScript does orchestration, metadata, binding and planning only.
 
 ## Contract
@@ -92,6 +92,42 @@ Owner decisions on the cross-runtime semantics (2026-12-13):
   int64 keys works, and `nunique` of an existing group with no valid values
   is 0;
 - the single-measure rule stays: a group whose only rows are NULL vanishes.
+
+## S5: join & lookup
+
+`join` and `lookup` are module-level async functions - the Python shape
+(`nf.join`, `nf.lookup`), not Chain verbs:
+
+```js
+const r = await nf.join(leftKeys, leftValues, rightKeys, rightValues,
+                       { how: "left" }); // { keys, left, right, valid?, backend, ms }
+const l = await nf.lookup(buildKeys, probeKeys); // { positions, hit, k }
+```
+
+Why not the lazy-`Chain` builders sketched in the design doc: the results
+carry metadata a Chain cannot hold (`k` for lookup, `backend`/`ms` for join)
+and Python returns plain result objects; the async shape follows the
+"anything that executes is async" rule.
+
+The contract (the CPU driver's):
+
+- one int key column, both sides the SAME width (int32 or int64); payloads
+  int32-only; keys and payloads equal length;
+- build keys must be unique over valid rows (duplicates are refused);
+  probe keys may repeat;
+- `inner` keeps matches in PROBE order; `left` keeps every probe row and adds
+  a `valid` bool mask (miss -> right payload 0, valid false);
+- NULL build rows never match; NULL probe rows never match, even on an equal
+  raw key;
+- outputs are fresh, owned arrays with no validity sidecars;
+- `lookup` positions index the SORTED-UNIQUE build order (-1 miss), `hit` is
+  the match mask and `k` the distinct valid build count;
+- empty sides are defined on every path.
+
+The executable path is a serial binary-search probe over radix-sorted build
+keys (`nf_bsearch_i32/i64`): the existing thread-based join kernels trap on
+wasm32 and are neither used nor advertised.
+
 
 
 

@@ -109,6 +109,12 @@ function mapExpr(app, fn, left, right) {
 
 async function runOp(nf, app, rec) {
   const p = rec.params;
+  if (rec.op === "join" || rec.op === "lookup") {
+    const cols = rec.inputs.map((c) => toSeries(nf, c));
+    return rec.op === "join"
+      ? nf.join(cols[0], cols[1], cols[2], cols[3], { how: p.how ?? "inner" })
+      : nf.lookup(cols[0], cols[1]);
+  }
   const q = app.query(toTable(nf, rec.inputs));
   switch (rec.op) {
     case "identity":
@@ -145,6 +151,7 @@ async function runOp(nf, app, rec) {
       return q.reduce(p.op, p.source);
     case "group":
       return (await q.group(p.keys, p.aggs)).toTable();
+
     default:
       throw new Error(`conformance: unsupported op '${rec.op}'`);
   }
@@ -248,6 +255,16 @@ export async function runAll(nf, dir) {
       const out = await runOp(nf, app, rec);
       if (rec.op === "reduce") {
         checkReduce(rec.outputs[0], out, rec.params, problems);
+      } else if (rec.op === "join" || rec.op === "lookup") {
+        for (const expected of rec.outputs) {
+          if (rec.op === "lookup" && expected.name === "k") {
+            if (out.k !== Number(expected.values[0])) {
+              problems.push(`lookup k: ${out.k} != ${expected.values[0]}`);
+            }
+            continue;
+          }
+          checkColumn(expected, out[expected.name], rec.op, rec.params, problems);
+        }
       } else {
         for (const expected of rec.outputs) {
           checkColumn(expected, out.column(expected.name), rec.op,

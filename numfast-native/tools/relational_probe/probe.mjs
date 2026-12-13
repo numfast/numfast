@@ -585,5 +585,22 @@ for (const [lane, L] of Object.entries(LANES)) {
   check("nf_group_run_count_f64 NaN collapses", getI64(onan, 1), [2n]);
 }
 
+
+// join/lookup probe: binary search into a sorted unique build
+{
+  const sorted = putI32([10, 20, 30]);
+  const probe = putI32([10, 99, 30, 20]);
+  const valid = putU8([1, 1, 1, 0]);
+  const out = allocI32(4);
+  check("nf_bsearch_i32 rc", ex.nf_bsearch_i32(sorted, 3, probe, valid, 4, out), 0);
+  check("nf_bsearch_i32", getI32(out, 4), [0, -1, 2, -1]);
+  const sorted64 = putI64([-5n, 0n, 9007199254740993n]);
+  const probe64 = putI64([9007199254740993n, 0n, 7n]);
+  const valid64 = putU8([1, 1, 1]);
+  const out64 = allocI32(3);
+  check("nf_bsearch_i64 rc", ex.nf_bsearch_i64(sorted64, 3, probe64, valid64, 3, out64), 0);
+  check("nf_bsearch_i64", getI32(out64, 3), [2, 1, -1]);
+}
+
 console.log(fail ? `FAILED: ${fail}` : "all relational kernels executed in wasm32");
 process.exit(fail ? 1 : 0);

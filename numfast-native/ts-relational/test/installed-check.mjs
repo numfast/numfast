@@ -61,9 +61,11 @@ const required = [
   "nf_group_id_sorted_i64", "nf_group_accum_i64", "nf_group_accum_f64",
   "nf_group_accum_f32", "nf_group_mean_f64", "nf_group_minmax_to_f64",
   "nf_group_run_count_i32", "nf_group_run_count_i64", "nf_group_run_count_f64",
+  // S5 join/lookup probe
+  "nf_bsearch_i32", "nf_bsearch_i64",
 ];
 const missing = required.filter((s) => typeof bridge.ex[s] !== "function");
-check(`all ${required.length} S3+S4 kernels are exported`, missing.length === 0,
+check(`all ${required.length} S3+S4+S5 kernels are exported`, missing.length === 0,
   missing.join(", "));
 
 // 3) a missing kernel is a NAMED capability error, never a bare TypeError

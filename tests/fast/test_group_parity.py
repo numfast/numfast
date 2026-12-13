@@ -112,3 +112,27 @@ def test_python_group_matches_the_shared_nfix_goldens():
             if expected.name.endswith((".sum", ".mean")):
                 tol = max(tol, 1e-9)
             _check_column(expected, result.column(expected.name), tol)
+
+
+@pytest.mark.fast
+def test_python_join_and_lookup_match_the_shared_nfix_goldens():
+    """The same NFIX join/lookup records through Python's nf.join/nf.lookup."""
+    import numfast as nf
+    kernel = nf.get_kernel()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] in ("join", "lookup")]
+    assert cases, "no join/lookup fixtures in the manifest"
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        cols = {c.name: _series(kernel, c) for c in rec["inputs"]}
+        if rec["op"] == "join":
+            out = nf.join(cols["left_keys"], cols["left_values"],
+                          cols["right_keys"], cols["right_values"],
+                          how=rec["params"].get("how", "inner"))
+        else:
+            out = nf.lookup(cols["build"], cols["probe"])
+        for expected in rec["outputs"]:
+            if expected.name == "k":
+                assert out["k"] == expected.values[0], case["file"]
+                continue
+            _check_column(expected, out[expected.name], 1e-12)

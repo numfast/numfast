@@ -259,7 +259,7 @@ normative for the semantic contract.
   reports **15 of 34** operations, with a `chunkable` hint and dispatch limits
   per operation. The other **18** are CPU-only and say so.
 * **The WASM path** compiles the same Rust kernels to
-  `@numfast/kernels` (npm): a portable kernel library, **194 function exports, one
+  `@numfast/kernels` (npm): a portable kernel library, **196 function exports, one
   memory, zero imports, 17 typed wrappers**. It is **not a compute core** — there
   is no executor, no graph runtime and no allocator inside the `.wasm`. The
   **`.wasm`** is host-independent; the **published npm package is Node-only** and

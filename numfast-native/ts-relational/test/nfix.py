@@ -67,6 +67,8 @@ OPS = [
     "slice",
     "reduce",
     "group",
+    "join",
+    "lookup",
 ]
 
 

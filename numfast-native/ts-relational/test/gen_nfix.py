@@ -16,6 +16,7 @@ from pathlib import Path
 from nfix import Column, OPS, write_record
 from oracle import (
     astype, compare_values, cumsum_values, filter_rows, gather_cols, group,
+    join, lookup,
     map_values, mask_not, mask_values, promote, reduce_value, shift_values,
     sort_perm, valid_mask, where_values,
 )
@@ -150,6 +151,10 @@ def run_case(op, params, inputs):
         return out
     if op == "group":
         return group(inputs, params["keys"], params["aggs"])
+    if op == "join":
+        return join(inputs, params.get("how", "inner"))
+    if op == "lookup":
+        return lookup(inputs)
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -385,6 +390,45 @@ CASES = [
       Column("v", "int64", [2 ** 60, 2 ** 60 + 1, I64_MAX, 1, 5],
              validity=[1, 1, 1, 0, 1]),
       Column("w", "int64", [1, 2, 3, 4, 5])]),
+    # join: inner keeps probe order; left adds the valid mask
+    ("join", "join_inner", {"how": "inner"},
+     [Column("left_keys", "int32", [3, 1, 2, 5]),
+      Column("left_values", "int32", [30, 10, 20, 50]),
+      Column("right_keys", "int32", [1, 2, 3]),
+      Column("right_values", "int32", [100, 200, 300])]),
+    ("join", "join_left", {"how": "left"},
+     [Column("left_keys", "int32", [3, 1, 2, 5]),
+      Column("left_values", "int32", [30, 10, 20, 50]),
+      Column("right_keys", "int32", [1, 2, 3]),
+      Column("right_values", "int32", [100, 200, 300])]),
+    # join: NULL rows on both sides never match
+    ("join", "join_null_keys", {"how": "left"},
+     [Column("left_keys", "int32", [3, 1, 2], validity=[1, 0, 1]),
+      Column("left_values", "int32", [30, 10, 20]),
+      Column("right_keys", "int32", [1, 2, 3], validity=[1, 0, 1]),
+      Column("right_values", "int32", [100, 200, 300])]),
+    # join: int64 keys at the boundaries
+    ("join", "join_i64_keys", {"how": "inner"},
+     [Column("left_keys", "int64", [I64_MAX, I64_MIN, 7]),
+      Column("left_values", "int32", [1, 2, 3]),
+      Column("right_keys", "int64", [I64_MIN, I64_MAX]),
+      Column("right_values", "int32", [20, 10])]),
+    # join: empty build side on the left lane
+    ("join", "join_empty_build_left", {"how": "left"},
+     [Column("left_keys", "int32", [1, 2]),
+      Column("left_values", "int32", [10, 20]),
+      Column("right_keys", "int32", []),
+      Column("right_values", "int32", [])]),
+    # lookup: positions, hit, k
+    ("lookup", "lookup_basic", {},
+     [Column("build", "int32", [30, 10, 20]),
+      Column("probe", "int32", [10, 20, 99, 30])]),
+    ("lookup", "lookup_nulls", {},
+     [Column("build", "int32", [30, 10, 20], validity=[1, 0, 1]),
+      Column("probe", "int32", [10, 20, 30], validity=[1, 0, 1])]),
+    ("lookup", "lookup_empty_build", {},
+     [Column("build", "int32", []),
+      Column("probe", "int32", [1, 2])]),
     # reduce
     ("reduce", "reduce_sum_i64_wrap", {"op": "sum", "source": "l"},
      [Column("l", "int64", [I64_MAX, 1, -2])]),

@@ -488,3 +488,72 @@ def group(columns, keys, aggs):
             else:
                 raise ValueError(f"oracle: unknown group agg {op!r}")
     return out
+
+
+# ------------------------------------------------------------------- join
+
+def join(columns, how="inner"):
+    """Python contract of nf.join over Column lists: one int key column,
+    int32 payloads, probe order preserved, invalid rows never match."""
+    c = {x.name: x for x in columns}
+    lk, lv = c["left_keys"], c["left_values"]
+    rk, rv = c["right_keys"], c["right_values"]
+    rvalid = _valid(rk)
+    build = {}
+    for i in range(rk.rows):
+        if not rvalid[i]:
+            continue
+        key = rk.values[i]
+        if key in build:
+            raise ValueError("join: build keys are not unique")
+        build[key] = rv.values[i]
+    xvalid = _valid(lk)
+    keys, left, right, valid = [], [], [], []
+    for i in range(lk.rows):
+        match = build.get(lk.values[i]) if xvalid[i] else None
+        if how == "inner":
+            if match is not None:
+                keys.append(lk.values[i])
+                left.append(lv.values[i])
+                right.append(match)
+        else:
+            keys.append(lk.values[i])
+            left.append(lv.values[i])
+            right.append(match if match is not None else 0)
+            valid.append(1 if match is not None else 0)
+    out = [_like(lk, "keys", keys), _like(lv, "left", left),
+           _like(rv, "right", right)]
+    if how == "left":
+        out.append(type(lk)("valid", "bool", valid))
+    return out
+
+
+def _like(src, name, values):
+    return type(src)(name, src.dtype if name == "keys" else "int32", values)
+
+
+# ----------------------------------------------------------------- lookup
+
+def lookup(columns):
+    """Python contract of nf.lookup: positions into the sorted-unique build
+    order (-1 miss), hit mask, k = distinct valid build keys."""
+    c = {x.name: x for x in columns}
+    build, probe = c["build"], c["probe"]
+    bvalid = _valid(build)
+    vals = [build.values[i] for i in range(build.rows) if bvalid[i]]
+    if len(set(vals)) != len(vals):
+        raise ValueError("lookup: build keys are not unique")
+    uniq = sorted(set(vals))
+    rank = {v: i for i, v in enumerate(uniq)}
+    pvalid = _valid(probe)
+    pos, hit = [], []
+    for i in range(probe.rows):
+        if pvalid[i] and probe.values[i] in rank:
+            pos.append(rank[probe.values[i]])
+            hit.append(1)
+        else:
+            pos.append(-1)
+            hit.append(0)
+    return [type(probe)("positions", "int32", pos),
+            type(probe)("hit", "bool", hit),
+            type(probe)("k", "int64", [len(uniq)])]

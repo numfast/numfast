@@ -10,7 +10,7 @@ const WIDTH = { int32: 4, int64: 8, float32: 4, float64: 8, bool: 1, text: 4 };
 const OPS = [
   "identity", "map_scalar", "map_array", "compare_scalar", "compare_array",
   "mask", "where", "filter", "gather", "sort", "cumsum", "shift", "slice",
-  "reduce", "group",
+  "reduce", "group", "join", "lookup",
 ];
 
 export function readNFix(buf) {

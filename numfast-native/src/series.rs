@@ -10,6 +10,7 @@
 //! zero-cost code at every use site.
 
 pub mod beamform;
+pub mod bsearch;
 pub mod cast;
 pub mod cumsum;
 pub mod fir;

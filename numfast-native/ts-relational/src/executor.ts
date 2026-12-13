@@ -18,7 +18,7 @@ import type { ExecContext, Executor, GroupSpec } from "./chain.js";
 import { RuntimeError, resultType } from "./chain.js";
 import type { LogicalDType } from "./dtypes.js";
 import type { IRNode } from "./ir.js";
-import { Series, type TypedData } from "./series.js";
+import { Series, ValueError, type TypedData } from "./series.js";
 import { Table } from "./table.js";
 
 /** The subset of the kernels package this executor drives directly. */
@@ -29,6 +29,29 @@ export interface KernelApi {
 
 export type OutputSpec =
   Record<string, { node: string; dtype: LogicalDType | null }>;
+
+/** Options of the equi-join (Python `nf.join(..., how=)`). */
+export interface JoinOptions {
+  how?: "inner" | "left";
+  name?: string;
+}
+
+/** Join outputs: fresh, owned Series (Python returns the same dict shape). */
+export interface JoinResult {
+  keys: Series;
+  left: Series;
+  right: Series;
+  valid?: Series;
+  backend: string;
+  ms: number;
+}
+
+/** Lookup outputs; `k` is the distinct valid build count. */
+export interface LookupResult {
+  positions: Series;
+  hit: Series;
+  k: number;
+}
 
 const _MAP_OP: Record<string, MapOpName> = {
   add: "add", sub: "sub", mul: "mul", div: "div", pow: "pow",
@@ -1373,6 +1396,222 @@ export class WasmExecutor implements Executor {
     const rc = this._num(`nf_group_run_count_${lane}`, gp, vp, n, ng, o);
     if (rc !== 0) throw new RuntimeError(`group: nunique rc=${rc}`);
     return this._bridge.i64(o, ng).slice();
+  }
+
+  // ------------------------------------------------------------ join / lookup
+
+  /**
+   * Equi-join on ONE key column (Python `nf.join`): inner or left, probe
+   * order preserved, payloads int32-only, both key sides the same width.
+   *
+   * The build (right) keys must be unique over valid rows; invalid build rows
+   * never match; invalid probe rows are forced to miss (inner drops them,
+   * left marks `valid` false and zeroes the right payload). Outputs are fresh,
+   * owned arrays without validity sidecars, exactly like the CPU contract.
+   */
+  async join(
+    leftKeys: Series, leftValues: Series,
+    rightKeys: Series, rightValues: Series,
+    opts: JoinOptions = {},
+  ): Promise<JoinResult> {
+    const how = opts.how ?? "inner";
+    if (how !== "inner" && how !== "left") {
+      throw new ValueError(`join how must be 'inner' or 'left', got ${how}`);
+    }
+    const keyLane = leftKeys.dtype;
+    if (keyLane !== "int32" && keyLane !== "int64") {
+      throw new ValueError(`join keys must be int32/int64, got ${keyLane}`);
+    }
+    if (rightKeys.dtype !== keyLane) {
+      throw new ValueError(
+        "join: left and right keys must have the SAME width; got " +
+        `${keyLane} vs ${rightKeys.dtype}`);
+    }
+    if (leftValues.dtype !== "int32" || rightValues.dtype !== "int32") {
+      throw new ValueError("join payloads must be int32");
+    }
+    if (leftKeys.length !== leftValues.length
+        || rightKeys.length !== rightValues.length) {
+      throw new ValueError("join: keys and payloads must have equal lengths");
+    }
+    this._bridge.reset();
+    const n = leftKeys.length;
+    const t0 = performance.now();
+
+    // --- build side: valid key rows only, payload raw (CPU contract)
+    let rk = this._seriesBuf(rightKeys);
+    let rv = this._seriesBuf(rightValues);
+    if (rk.validity !== null) {
+      const m: Buf = { data: rk.validity, validity: null, dtype: "bool",
+                       dictionary: null };
+      rk = this._filter(rk, m);
+      rv = this._filter(rv, m);
+    }
+    const m = rk.data.length;
+    // sorted build keys, with the payloads aligned
+    const bperm = this._sortKey(rk, false);
+    const sortedK = this._gather(rk, bperm);
+    const sortedV = this._gather(rv, bperm);
+    // unique over valid build rows: duplicates are refused
+    const uniq = this._uniqueCount(sortedK);
+    if (uniq.ng !== m) {
+      throw new ValueError(
+        `join: build keys are not unique (${m - uniq.ng} duplicate rows). ` +
+        "Fix: dedupe the right side before joining.");
+    }
+
+    // --- probe: binary search per row; invalid rows never match
+    const pk = this._seriesBuf(leftKeys);
+    const pos = this._probePositions(sortedK, pk);
+    const hit = this._hitMask(pos);
+
+    // Every output owns its buffer (CPU _own): inner filters already copy,
+    // the left lanes are copied explicitly - never an alias of the caller's
+    // input, which the caller may mutate afterwards.
+    const keysOut = how === "inner"
+      ? this._filter(pk, hit)
+      : { ...pk, data: pk.data.slice() as TypedData };
+    const leftSrc = this._seriesBuf(leftValues);
+    const leftOut = how === "inner"
+      ? this._filter(leftSrc, hit)
+      : { ...leftSrc, data: leftSrc.data.slice() as TypedData };
+    let rightOut: Buf;
+    let validOut: Buf | null = null;
+    if (how === "inner") {
+      const posBuf: Buf = { data: pos, validity: null, dtype: "int32",
+                            dictionary: null };
+      const posKept = this._filter(posBuf, hit);
+      rightOut = this._gather(sortedV, posKept);
+    } else {
+      // effective position: misses probe slot 0, then the payload is zeroed
+      const zeros = this._constI32(n, 0);
+      const posBuf: Buf = { data: pos, validity: null, dtype: "int32",
+                            dictionary: null };
+      if (m === 0) {
+        // no build rows: nothing to gather, every probe row misses
+        rightOut = zeros;
+      } else {
+        const eff = this._where(hit, posBuf, zeros);
+        const gathered = this._gather(sortedV, eff);
+        rightOut = this._where(hit, gathered, zeros);
+      }
+      validOut = hit;
+    }
+    const tag = opts.name ?? leftKeys.name;
+    // The CPU contract returns plain value arrays: no validity sidecar on
+    // any output lane (invalid rows are represented by the probe filters and
+    // the `valid` mask, not by NULLs).
+    const plain = (b: Buf): Buf => ({ ...b, validity: null });
+    const result: JoinResult = {
+      keys: this._finishSeries(tag, plain(keysOut)),
+      left: this._finishSeries(leftValues.name, plain(leftOut)),
+      right: this._finishSeries(rightValues.name, plain(rightOut)),
+      backend: "wasm-bsearch",
+      ms: performance.now() - t0,
+    };
+    if (validOut !== null) {
+      result.valid = this._finishSeries(tag + "#valid", plain(validOut));
+    }
+    return result;
+  }
+
+  /**
+   * Build-probe lookup (Python `nf.lookup`): int32 keys only, unique valid
+   * build keys, positions index the SORTED-UNIQUE build order (miss -1),
+   * `hit` is True on a match, `k` is the distinct valid build count.
+   */
+  async lookup(
+    build: Series, probe: Series, name?: string,
+  ): Promise<LookupResult> {
+    for (const [label, s] of [["build", build], ["probe", probe]] as const) {
+      if (s.dtype !== "int32") {
+        throw new ValueError(`lookup ${label} needs int32 keys, got ${s.dtype}`);
+      }
+    }
+    this._bridge.reset();
+    let bb = this._seriesBuf(build);
+    if (bb.validity !== null) {
+      const m: Buf = { data: bb.validity, validity: null, dtype: "bool",
+                       dictionary: null };
+      bb = this._filter(bb, m);
+    }
+    const m = bb.data.length;
+    const u = this._uniqueCount(bb);
+    if (u.ng !== m) {
+      throw new ValueError(
+        `lookup: build keys are not unique (${m - u.ng} duplicate rows). ` +
+        "Fix: dedupe the build side.");
+    }
+    const sortedUnique: Buf = { data: u.uniq, validity: null, dtype: "int32",
+                                dictionary: null };
+    const pos = this._probePositions(sortedUnique, this._seriesBuf(probe));
+    const hit = this._hitMask(pos);
+    const tag = name ?? probe.name;
+    return {
+      positions: new Series(tag, "int32", pos),
+      hit: new Series(tag, "bool", hit.data),
+      k: u.ng,
+    };
+  }
+
+  /** `pos >= 0` as a bool mask, through the compare kernel (no JS loop). */
+  private _hitMask(pos: Int32Array): Buf {
+    const posBuf: Buf = {
+      data: pos, validity: null, dtype: "int32", dictionary: null,
+    };
+    const hit = this._compareScalar(posBuf, 0, _CMP_OP[">="], ">=");
+    // positions are never NULL, so the hit mask has no sidecar
+    return { ...hit, validity: null };
+  }
+
+  /** Sorted-unique keys + count, from the existing radix unique kernel. */
+  private _uniqueCount(a: Buf): { uniq: Int32Array | BigInt64Array; ng: number } {
+    const n = a.data.length;
+    const lane = a.dtype === "int64" ? "i64" : "i32";
+    const perm = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+    const inv = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+    const uniq = this._bridge.alloc(Math.max(n, 1) * (lane === "i64" ? 8 : 4), 8);
+    const tmpWidth = lane === "i64" ? 8 : 4;
+    const t0 = this._bridge.alloc(Math.max(n, 1) * tmpWidth, 8);
+    const t1 = this._bridge.alloc(Math.max(n, 1) * tmpWidth, 8);
+    const tp = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+    const ng = this._num(`nf_unique_inverse_${lane}`,
+      this._putData(a), n, uniq, inv, perm, t0, t1, tp);
+    return {
+      uniq: lane === "i64"
+        ? this._bridge.i64(uniq, ng).slice()
+        : this._bridge.i32(uniq, ng).slice(),
+      ng,
+    };
+  }
+
+  /** Binary-search probe positions (-1 miss, invalid rows forced to miss). */
+  private _probePositions(sortedKeys: Buf, probe: Buf): Int32Array {
+    const n = probe.data.length;
+    const out = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+    if (n === 0) return new Int32Array();
+    const lane = probe.dtype === "int64" ? "i64" : "i32";
+    const rc = this._num(`nf_bsearch_${lane}`,
+      this._putData(sortedKeys), sortedKeys.data.length,
+      this._putData(probe), this._putValidity(probe), n, out);
+    if (rc !== 0) throw new RuntimeError(`join/lookup probe rc=${rc}`);
+    return this._bridge.i32(out, n).slice();
+  }
+
+  private _constI32(n: number, v: number): Buf {
+    const off = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+    const view = this._bridge.i32(off, Math.max(n, 1));
+    view.fill(v);
+    return {
+      data: view.subarray(0, n).slice(), validity: null,
+      dtype: "int32", dictionary: null,
+    };
+  }
+
+  private _finishSeries(name: string, b: Buf): Series {
+    return new Series(name, b.dtype, b.data, {
+      validity: b.validity, dictionary: b.dictionary,
+    });
   }
 
   private _get(bufs: Map<string, Buf>, nd: IRNode, name: string): Buf {
