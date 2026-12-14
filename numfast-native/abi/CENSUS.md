@@ -1,11 +1,14 @@
 # numfast-native ABI census
 
 > **S3 update (2026-12-13).** The machine-readable [`census.json`](census.json)
-> now carries 197 symbols: the 86 audited on 2026-10-04 plus the rolling window
+> now carries 204 symbols: the 86 audited on 2026-10-04 plus the rolling window
 > exports, the relational `compare`/`where`/`gather`/`reduce` atoms, the value
 > casts and the int64 map lane added since. Every added `wasm_signature` is the
-> compiler-emitted FuncType of a fresh wasm32 build, and 197/197 match the
-> source. The prose below describes the original 86-symbol audit and its
+> compiler-emitted FuncType of a fresh wasm32 build, and 204/204 match the
+> source. S9 (2026-12-14) adds the four `nf_hash_{build,probe}_{i32,i64}`
+> probe exports beside the serial `nf_bsearch` lane, and
+> `nf_mask_{and,or}_bits` beside the normalized `nf_mask_{and,or}`. The prose below
+> describes the original 86-symbol audit and its
 > findings; the counts in it are historical.
 
 **All 86 exported symbols. Derived from the Rust source, verified against the compiler's own
@@ -1983,11 +1986,11 @@ unchecked slice construction inside that symbol's own body.
 | 4 | `op` | i32 | scalar | `-` | reduce code: 0 sum, 2 min, 3 max; 1 and anything else are -2 |
 | 5 | `out` | i32 | out | `m` | output buffer of Int32Array, m lane(s) (overwritten) |
 
-### 4.19 `select` - 9 symbols
+### 4.19 `select` - 11 symbols
 
 #### `nf_mask_and` &nbsp;*(4 args, 0 wrapped/unwrapped)*
 
-- source: `src/lib.rs:1013` (`#[no_mangle]`), origin: literal
+- source: `src/lib.rs:1020` (`#[no_mangle]`), origin: literal
 - rust: `nf_mask_and(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32`
 - wasm: `(i32, i32, i32, i32) -> i32`
 - js: `(aPtr i32, bPtr i32, n i32, outPtr i32) -> i32`
@@ -2009,9 +2012,33 @@ unchecked slice construction inside that symbol's own body.
 | 2 | `n` | i32 | scalar | `-` | element count (rows / lanes) |
 | 3 | `out` | i32 | out | `n` | output buffer of Uint8Array, n lane(s) (overwritten) |
 
+#### `nf_mask_and_bits` &nbsp;*(4 args, 0 wrapped/unwrapped)*
+
+- source: `src/lib.rs:1058` (`#[no_mangle]`), origin: literal
+- rust: `nf_mask_and_bits(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32`
+- wasm: `(i32, i32, i32, i32) -> i32`
+- js: `(aPtr i32, bPtr i32, n i32, outPtr i32) -> i32`
+- what: bitwise AND of packed bit masks (8 rows per byte)
+- returns `i32` (number): 0 ok; -1 null
+- BigInt: no
+- allocates: no
+- result ownership: caller
+- concurrency: reentrant
+- return codes:
+    - `0` = ok
+    - `-1` = NULL_OR_ABORT
+- can trap: no (only via the shared negative-length path, see H3)
+
+| # | name | wasm | dir | len | role |
+|---|---|---|---|---|---|
+| 0 | `a` | i32 | in | `n` | input buffer of Uint8Array, n lane(s) |
+| 1 | `b` | i32 | in | `n` | input buffer of Uint8Array, n lane(s) |
+| 2 | `n` | i32 | scalar | `-` | element count (rows / lanes) |
+| 3 | `out` | i32 | out | `n` | output buffer of Uint8Array, n lane(s) (overwritten) |
+
 #### `nf_mask_not` &nbsp;*(3 args, 0 wrapped/unwrapped)*
 
-- source: `src/lib.rs:1049` (`#[no_mangle]`), origin: literal
+- source: `src/lib.rs:1097` (`#[no_mangle]`), origin: literal
 - rust: `nf_mask_not(a: *const u8, n: usize, out: *mut u8) -> i32`
 - wasm: `(i32, i32, i32) -> i32`
 - js: `(aPtr i32, n i32, outPtr i32) -> i32`
@@ -2034,11 +2061,35 @@ unchecked slice construction inside that symbol's own body.
 
 #### `nf_mask_or` &nbsp;*(4 args, 0 wrapped/unwrapped)*
 
-- source: `src/lib.rs:1031` (`#[no_mangle]`), origin: literal
+- source: `src/lib.rs:1038` (`#[no_mangle]`), origin: literal
 - rust: `nf_mask_or(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32`
 - wasm: `(i32, i32, i32, i32) -> i32`
 - js: `(aPtr i32, bPtr i32, n i32, outPtr i32) -> i32`
 - what: elementwise mask OR, output normalised 0/1
+- returns `i32` (number): 0 ok; -1 null
+- BigInt: no
+- allocates: no
+- result ownership: caller
+- concurrency: reentrant
+- return codes:
+    - `0` = ok
+    - `-1` = NULL_OR_ABORT
+- can trap: no (only via the shared negative-length path, see H3)
+
+| # | name | wasm | dir | len | role |
+|---|---|---|---|---|---|
+| 0 | `a` | i32 | in | `n` | input buffer of Uint8Array, n lane(s) |
+| 1 | `b` | i32 | in | `n` | input buffer of Uint8Array, n lane(s) |
+| 2 | `n` | i32 | scalar | `-` | element count (rows / lanes) |
+| 3 | `out` | i32 | out | `n` | output buffer of Uint8Array, n lane(s) (overwritten) |
+
+#### `nf_mask_or_bits` &nbsp;*(4 args, 0 wrapped/unwrapped)*
+
+- source: `src/lib.rs:1077` (`#[no_mangle]`), origin: literal
+- rust: `nf_mask_or_bits(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32`
+- wasm: `(i32, i32, i32, i32) -> i32`
+- js: `(aPtr i32, bPtr i32, n i32, outPtr i32) -> i32`
+- what: bitwise OR of packed bit masks (8 rows per byte)
 - returns `i32` (number): 0 ok; -1 null
 - BigInt: no
 - allocates: no

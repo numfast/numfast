@@ -41,17 +41,22 @@ export interface BuildInfo {
  * One line stating exactly what this package is and is not.
  *
  * Generated from the two counters the README quotes, so the three numbers that
- * move together (197 / 17 / 180) cannot disagree with each other here. The README
+ * move together (204 / 17 / 187) cannot disagree with each other here. The README
  * reproduces this word for word and `test/readme.test.mjs` fails when it drifts.
  *
  * `index.browser.ts` returns this same object: the scope is a property of the
  * package, not of the host.
  */
+// "a 204-function" / "an 8-function": the article follows how the
+// count is spoken, so the generated sentence stays grammatical when the
+// surface grows.
+const ARTICLE = /^(8|11|18)/.test(String(TOTAL_EXPORTS)) ? "an" : "a";
+
 export const SCOPE = Object.freeze({
   wrapped: WRAPPED.length,
   total: TOTAL_EXPORTS,
   statement:
-    `NumFast compiles its compute kernels to WebAssembly: an ${TOTAL_EXPORTS}-function ` +
+    `NumFast compiles its compute kernels to WebAssembly: ${ARTICLE} ${TOTAL_EXPORTS}-function ` +
     `module with one memory and no imports, so the module itself instantiates in any ` +
     `host with a WebAssembly runtime. This package wraps ${WRAPPED.length} of those ` +
     `${TOTAL_EXPORTS} kernels with typed wrappers and is a portable kernel library, ` +

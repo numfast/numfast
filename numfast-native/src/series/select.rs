@@ -38,6 +38,10 @@ pub fn select_scatter<S: Copy>(src: &[S], mask: &[u8], out: &mut [S]) -> i64 {
 }
 
 /// Elementwise AND of two masks, output normalized `0/1`.
+///
+/// Any nonzero lane is true: `(a != 0) & (b != 0)`. For packed bit masks
+/// (8 rows per byte) use [`mask_combine_and_bits`] instead - this function
+/// would collapse a byte to a single row.
 #[inline]
 pub fn mask_combine_and(a: &[u8], b: &[u8], out: &mut [u8]) {
     debug_assert_eq!(a.len(), b.len());
@@ -47,13 +51,38 @@ pub fn mask_combine_and(a: &[u8], b: &[u8], out: &mut [u8]) {
     }
 }
 
-/// Elementwise OR of two masks, output normalized `0/1`.
+/// Elementwise OR of two masks, output normalized `0/1` (see
+/// [`mask_combine_and`]).
 #[inline]
 pub fn mask_combine_or(a: &[u8], b: &[u8], out: &mut [u8]) {
     debug_assert_eq!(a.len(), b.len());
     debug_assert!(out.len() >= a.len());
     for i in 0..a.len() {
         out[i] = ((a[i] != 0) | (b[i] != 0)) as u8;
+    }
+}
+
+/// Elementwise bitwise AND of two packed bit masks (8 rows per byte).
+///
+/// The per-bit combine the BitPack layout needs; a `0/1` byte mask still
+/// comes out `0/1`, but no lane is normalized.
+#[inline]
+pub fn mask_combine_and_bits(a: &[u8], b: &[u8], out: &mut [u8]) {
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert!(out.len() >= a.len());
+    for i in 0..a.len() {
+        out[i] = a[i] & b[i];
+    }
+}
+
+/// Elementwise bitwise OR of two packed bit masks (see
+/// [`mask_combine_and_bits`]).
+#[inline]
+pub fn mask_combine_or_bits(a: &[u8], b: &[u8], out: &mut [u8]) {
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert!(out.len() >= a.len());
+    for i in 0..a.len() {
+        out[i] = a[i] | b[i];
     }
 }
 

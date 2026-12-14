@@ -15,6 +15,7 @@ pub mod cast;
 pub mod cumsum;
 pub mod fir;
 pub mod group;
+pub mod hash_probe;
 pub mod map;
 pub mod notch;
 pub mod reduce;

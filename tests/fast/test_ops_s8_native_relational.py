@@ -241,8 +241,10 @@ def test_mask_calls_the_exact_ffi_symbols(kernel):
     ng = _native_globals(a)
     x = np.array([True, False, True, False])
     y = np.array([True, True, False, False])
-    for op, sym, extra in (("and", "nf_mask_and", ["y"]),
-                           ("or", "nf_mask_or", ["y"]),
+    # Bool series are BitPack-backed, so and/or take the S9 bitwise exports
+    # (nf_mask_*_bits); not stays on the normalized nf_mask_not.
+    for op, sym, extra in (("and", "nf_mask_and_bits", ["y"]),
+                           ("or", "nf_mask_or_bits", ["y"]),
                            ("not", "nf_mask_not", [])):
         ins = [_srs(a, "x", x, "bool")]
         if op != "not":
@@ -263,8 +265,8 @@ def test_mask_missing_symbol_is_a_named_error(kernel):
             _srs(a, "y", np.array([False, True]), "bool"),
             a["ir_mask"]("m", "x", "y", "and")]
     _warm(a, jobs)
-    with _SymbolAbsent(ng, "nf_mask_and"):
-        with pytest.raises(RuntimeError, match="nf_mask_and"):
+    with _SymbolAbsent(ng, "nf_mask_and_bits"):
+        with pytest.raises(RuntimeError, match="nf_mask_and_bits"):
             _bufs(a, jobs)
 
 
@@ -755,6 +757,52 @@ def test_scanner_and_reduce_large_arrays_match_the_numpy_oracle(kernel):
     assert abs(bufs["rm"] - float(xf.mean())) <= 1e-12
     assert bufs["rmin"] == float(xf.min())
     assert abs(bufs["rvar"] - float(xf.var())) <= 1e-9 * float(xf.var())
+
+
+@pytest.mark.fast
+def test_reduce_float_sum_tolerance_across_data(kernel):
+    """The 8-accumulator sum keeps the accepted last-bit tolerance.
+
+    Owner review 2026-12-14: the multi-accumulator order may differ from the
+    sequential/NumPy pairwise order in the last bits ONLY with explicit,
+    tested tolerances. Contract: |got - oracle| <= 1e-9 * max(1, |oracle|),
+    enforced here over 1000 seed-42 cases with varied length, magnitude,
+    validity and lane width (f64 and f32).
+    """
+    a = kernel.alias
+    rng = np.random.default_rng(42)
+    for case in range(1000):
+        n = int(rng.integers(1, 2000))
+        kind = case % 4
+        if kind == 0:
+            x = rng.standard_normal(n)
+        elif kind == 1:
+            x = rng.standard_normal(n) * 10.0 ** int(rng.integers(-6, 7))
+        elif kind == 2:
+            x = rng.uniform(-1e6, 1e6, n)
+        else:
+            # Large offset: catastrophic cancellation is the worst case for
+            # any reordering, so it is the case the tolerance must survive.
+            x = rng.standard_normal(n) + 1e8
+        valid = None
+        if case % 3 == 0:
+            valid = rng.integers(0, 2, n).astype(bool)
+        if case % 5 == 0:
+            # f32 lane: the kernel widens to f64 and sums there, so the
+            # oracle is the f64 sum of the f32 values.
+            x = x.astype(np.float32)
+            jobs = [_srs(a, "x", x, "float32", valid),
+                    a["ir_reduce"]("r", "x", "sum", skipna=True)]
+            ref = x.astype(np.float64)
+        else:
+            jobs = [_srs(a, "x", x, "float64", valid),
+                    a["ir_reduce"]("r", "x", "sum", skipna=True)]
+            ref = x
+        got = _bufs(a, jobs)["r"]
+        ref = ref if valid is None else np.where(valid, ref, np.nan)
+        want = float(np.nansum(ref))
+        tol = 1e-9 * max(1.0, abs(want))
+        assert abs(got - want) <= tol, (case, n, kind, got, want, abs(got - want), tol)
 
 
 # ---------------------------------------------------------------- timing
@@ -1408,7 +1456,7 @@ def test_lookup_calls_the_exact_ffi_symbols(kernel):
     jobs = [_srs(a, "b", b, "int32"), _srs(a, "p", p, "int32"),
             a["ir_lookup"]("L", "b", "p")]
     want = _warm(a, jobs)
-    with _SymbolSpy(ng, "nf_unique_inverse_i32") as un:
+    with _SymbolSpy(ng, "nf_unique_sorted_i32") as un:
         with _SymbolSpy(ng, "nf_bsearch_i32") as bs:
             got = _bufs(a, jobs)
     assert un.calls == 1 and bs.calls == 1, (un.calls, bs.calls)
@@ -1442,7 +1490,7 @@ def test_lookup_missing_symbols_are_named_errors(kernel):
             _srs(a, "p", np.array([5, 6], np.int32), "int32"),
             a["ir_lookup"]("L", "b", "p")]
     _warm(a, jobs)
-    for sym in ("nf_unique_inverse_i32", "nf_bsearch_i32"):
+    for sym in ("nf_unique_sorted_i32", "nf_bsearch_i32"):
         with _SymbolAbsent(ng, sym):
             with pytest.raises(RuntimeError, match=sym):
                 _bufs(a, jobs)
@@ -1547,7 +1595,7 @@ def test_before_after_timing_join_and_lookup_seed_42():
     def after_join():
         return prod_inner(lk, lv, build, threads=16)[0]
 
-    nb, nbs = g["_native_unique_req"], g["_native_bsearch"]
+    nb, nbs = g["_native_unique_sorted"], g["_native_bsearch"]
     ncmp = g["_native_compare"]
 
     def before_lookup():
@@ -1559,7 +1607,7 @@ def test_before_after_timing_join_and_lookup_seed_42():
         return np.where(hit, pos, -1), hit
 
     def after_lookup():
-        uu, _inv = nb(rk)
+        uu = nb(rk)
         pos = nbs(uu, lk)
         return pos, ncmp(pos, 0, ">=")[0]
 

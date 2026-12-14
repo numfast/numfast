@@ -117,7 +117,7 @@ It is not a short list, and it is not apologetics.
   paths, cost travel, RNG. It is **kernels, not an executor** — it does not
   schedule, stream or own memory.
 - **A WebAssembly build of the same kernels** (`@numfast/kernels` on npm): a
-  portable kernel library, 197 function exports, one memory, zero imports, 17
+  portable kernel library, 204 function exports, one memory, zero imports, 17
   typed wrappers. **Not a compute core** — there is no executor inside the `.wasm`.
   The `.wasm` is host-independent; the published npm package is **Node-only** and
   has no browser entry point.

@@ -1,22 +1,22 @@
 {
  "_meta": {
   "generated_from": "numfast-native/src/{lib.rs,router.rs,series/*.rs} - the #[no_mangle] bodies and the 21 macro_rules! templates",
-  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3-S6 updates (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts, int64 map, grouping atoms, join/lookup probe and the bridge arena reservation. Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 197/197 match the Rust declarations, 0 mismatches.",
-  "symbol_count_source": 197,
+  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3-S6 updates (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts, int64 map, grouping atoms, join/lookup probe and the bridge arena reservation. Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 204/204 match the Rust declarations, 0 mismatches. S9 (2026-12-14): nf_unique_sorted_i32 added (values-only sorted unique; 5 params -> i64); nf_hash_{build,probe}_{i32,i64} added (open-addressing probe beside the serial nf_bsearch lane); nf_mask_{and,or}_bits added (bitwise packed-mask combine beside the normalized nf_mask_{and,or}).",
+  "symbol_count_source": 204,
   "source_breakdown": {
-   "literal_no_mangle_lib_rs": 80,
+   "literal_no_mangle_lib_rs": 87,
    "literal_no_mangle_router_rs": 1,
    "literal_no_mangle_series_modules": 5,
    "macro_generated": 111,
    "macro_shapes": 21
   },
-  "wasm_export_count_shipped_artifact": 197,
-  "wasm_export_count_fresh_build": 197,
-  "wasm_artifact_sha256_shipped": "935778e68cd2b3cf2dd5185cc568ee654424980d0b5ec4ba45e62a5607b8f23b",
-  "i64_boundary_symbols_shipped": 23,
-  "i64_boundary_symbols_fresh": 23,
+  "wasm_export_count_shipped_artifact": 204,
+  "wasm_export_count_fresh_build": 204,
+  "wasm_artifact_sha256_shipped": "462d63d32652177e5ca5c5e3f739d09abe0926ad9c51088eaf25d7f8dcf47a65",
+  "i64_boundary_symbols_shipped": 24,
+  "i64_boundary_symbols_fresh": 24,
   "wrapped_count": 17,
-  "unwrapped_count": 180,
+  "unwrapped_count": 187,
   "wrapped_symbols": [
    "nf_adjacency_gather",
    "nf_adjacency_slice",
@@ -59,7 +59,7 @@
   ],
   "funcType_mismatches": [],
   "ambiguity": {
-   "resolved_with_certainty": 197,
+   "resolved_with_certainty": 204,
    "genuinely_ambiguous": 0,
    "note": "No symbol is ambiguous. Pointer-vs-length is resolved by the borrow()/borrow_mut() length expression inside each body and independently confirmed by the compiler-emitted FuncType; role comes from the body, not the name. Three symbols carry a NON-OBVIOUS-but-resolved contract (marked ambiguity.resolved-from-source): nf_sssp_csr_pred (pred is an OUTPUT), nf_unique_dict_utf8 (valid may be NULL), nf_rowwise_min4_time_argmin_gather (d0..d3 are all-or-nothing)."
   },
@@ -5254,7 +5254,7 @@
    "origin": "literal",
    "source": {
     "file": "src/lib.rs",
-    "line": 1013,
+    "line": 1020,
     "attribute": "#[no_mangle]"
    },
    "rust_signature": "nf_mask_and(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32",
@@ -5343,7 +5343,7 @@
    "origin": "literal",
    "source": {
     "file": "src/lib.rs",
-    "line": 1049,
+    "line": 1097,
     "attribute": "#[no_mangle]"
    },
    "rust_signature": "nf_mask_not(a: *const u8, n: usize, out: *mut u8) -> i32",
@@ -5420,7 +5420,7 @@
    "origin": "literal",
    "source": {
     "file": "src/lib.rs",
-    "line": 1031,
+    "line": 1038,
     "attribute": "#[no_mangle]"
    },
    "rust_signature": "nf_mask_or(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32",
@@ -21044,6 +21044,636 @@
      "js_lane": "-"
     }
    ]
+  },
+  "nf_unique_sorted_i32": {
+   "symbol": "nf_unique_sorted_i32",
+   "arity": 5,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 1609,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_unique_sorted_i32(keys: *const i32, n: usize, out: *mut i32, tmp0: *mut u32, tmp1: *mut u32) -> i64",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i64"
+    ]
+   },
+   "js_call_signature": "(keysPtr i32, n i32, outPtr i32, tmp0Ptr i32, tmp1Ptr i32) -> bigint",
+   "params": [
+    {
+     "pos": 0,
+     "name": "keys",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n lane(s)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 1,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count (rows / lanes)",
+     "js_lane": "Uint32Array (element counts)"
+    },
+    {
+     "pos": 2,
+     "name": "out",
+     "rust_type": "*mut i32",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Int32Array, n lane(s) (overwritten)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 3,
+     "name": "tmp0",
+     "rust_type": "*mut u32",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Uint32Array, n lane(s) (overwritten)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 4,
+     "name": "tmp1",
+     "rust_type": "*mut u32",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Uint32Array, n lane(s) (overwritten)",
+     "js_lane": "?"
+    }
+   ],
+   "returns": {
+    "rust": "i64",
+    "wasm": "i64",
+    "js": "bigint",
+    "meaning": "ng (>= 0) distinct values written to out[0..ng]; -2 NULL_STATE"
+   },
+   "return_codes": {
+    "0+": "ng = distinct values",
+    "-2": "NULL_STATE"
+   },
+   "traps": [
+    "a negative or > 2^31-1 length arrives as a huge usize -> slice::from_raw_parts -> TRAP (same class as every nf_* symbol)"
+   ],
+   "allocates": "no",
+   "result_ownership": "caller allocates out/tmp0/tmp1, 3 buffers of n lanes",
+   "concurrency": "single-threaded",
+   "requires_bigint": true,
+   "bigint_params": [],
+   "in_shipped_artifact": true,
+   "wrapped": false,
+   "group": "unique",
+   "summary": "sorted distinct int32 values (np.unique parity; no permutation or inverse codes)",
+   "bigint_note": "RETURN is BigInt"
+  },
+  "nf_hash_build_i32": {
+   "symbol": "nf_hash_build_i32",
+   "arity": 4,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4252,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_hash_build_i32(keys: *const i32, n: usize, cap: usize, table: *mut u64) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(keys number (wasm offset), n number, cap number, table number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "keys",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n ascending build key(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 1,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "build key count; n < cap and n <= i32::MAX",
+     "js_lane": "-"
+    },
+    {
+     "pos": 2,
+     "name": "cap",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "bucket count, power of two",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "table",
+     "rust_type": "*mut u64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "cap",
+     "role": "output buffer of BigUint64Array, cap slot(s): (key as u32) << 32 | rank + 1",
+     "js_lane": "BigUint64Array"
+    }
+   ]
+  },
+  "nf_hash_probe_i32": {
+   "symbol": "nf_hash_probe_i32",
+   "arity": 6,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4279,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_hash_probe_i32(table: *const u64, cap: usize, probe: *const i32, valid: *const u8, n: usize, out: *mut i32) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(table number (wasm offset), cap number, probe number (wasm offset), valid number (wasm offset), n number, out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "table",
+     "rust_type": "*const u64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "cap",
+     "role": "input buffer of u64 slots from nf_hash_build_i32, cap lane(s); read-only",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 1,
+     "name": "cap",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "bucket count, power of two",
+     "js_lane": "-"
+    },
+    {
+     "pos": 2,
+     "name": "probe",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Int32Array, n probe key(s)",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 3,
+     "name": "valid",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n validity byte(s); 0 = invalid row",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 4,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "probe count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 5,
+     "name": "out",
+     "rust_type": "*mut i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Int32Array, n lane(s): build rank or -1",
+     "js_lane": "Int32Array"
+    }
+   ]
+  },
+  "nf_hash_build_i64": {
+   "symbol": "nf_hash_build_i64",
+   "arity": 5,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4309,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_hash_build_i64(keys: *const i64, n: usize, cap: usize, tkeys: *mut i64, ranks: *mut i32) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(keys number (wasm offset), n number, cap number, tkeys number (wasm offset), ranks number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "keys",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of BigInt64Array, n ascending build key(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 1,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "build key count; n < cap and n <= i32::MAX",
+     "js_lane": "-"
+    },
+    {
+     "pos": 2,
+     "name": "cap",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "bucket count, power of two",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "tkeys",
+     "rust_type": "*mut i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "cap",
+     "role": "output buffer of BigInt64Array, cap key slot(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 4,
+     "name": "ranks",
+     "rust_type": "*mut i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "cap",
+     "role": "output buffer of Int32Array, cap lane(s): rank + 1, 0 = empty",
+     "js_lane": "Int32Array"
+    }
+   ]
+  },
+  "nf_hash_probe_i64": {
+   "symbol": "nf_hash_probe_i64",
+   "arity": 7,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4332,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_hash_probe_i64(tkeys: *const i64, ranks: *const i32, cap: usize, probe: *const i64, valid: *const u8, n: usize, out: *mut i32) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(tkeys number (wasm offset), ranks number (wasm offset), cap number, probe number (wasm offset), valid number (wasm offset), n number, out number (wasm offset)) -> i32   // compiler-confirmed FuncType",
+   "params": [
+    {
+     "pos": 0,
+     "name": "tkeys",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "cap",
+     "role": "input buffer of BigInt64Array from nf_hash_build_i64, cap lane(s); read-only",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 1,
+     "name": "ranks",
+     "rust_type": "*const i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "cap",
+     "role": "input buffer of Int32Array from nf_hash_build_i64, cap lane(s); read-only",
+     "js_lane": "Int32Array"
+    },
+    {
+     "pos": 2,
+     "name": "cap",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "bucket count, power of two",
+     "js_lane": "-"
+    },
+    {
+     "pos": 3,
+     "name": "probe",
+     "rust_type": "*const i64",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of BigInt64Array, n probe key(s)",
+     "js_lane": "BigInt64Array"
+    },
+    {
+     "pos": 4,
+     "name": "valid",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n validity byte(s); 0 = invalid row",
+     "js_lane": "Uint8Array"
+    },
+    {
+     "pos": 5,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "probe count",
+     "js_lane": "-"
+    },
+    {
+     "pos": 6,
+     "name": "out",
+     "rust_type": "*mut i32",
+     "wasm_type": "i32",
+     "js_arg": "number (wasm offset)",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Int32Array, n lane(s): build rank or -1",
+     "js_lane": "Int32Array"
+    }
+   ]
+  },
+  "nf_mask_and_bits": {
+   "symbol": "nf_mask_and_bits",
+   "arity": 4,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 1058,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_mask_and_bits(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(aPtr i32, bPtr i32, n i32, outPtr i32) -> i32",
+   "params": [
+    {
+     "pos": 0,
+     "name": "a",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 1,
+     "name": "b",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 2,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count (rows / lanes)",
+     "js_lane": "Uint32Array (element counts)"
+    },
+    {
+     "pos": 3,
+     "name": "out",
+     "rust_type": "*mut u8",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Uint8Array, n lane(s) (overwritten)",
+     "js_lane": "?"
+    }
+   ],
+   "returns": {
+    "rust": "i32",
+    "wasm": "i32",
+    "js": "number",
+    "meaning": "0 ok; -1 null"
+   },
+   "return_codes": {
+    "0": "ok",
+    "-1": "NULL_OR_ABORT"
+   },
+   "traps": [],
+   "allocates": "no",
+   "result_ownership": "caller",
+   "concurrency": "reentrant",
+   "requires_bigint": false,
+   "bigint_params": [],
+   "in_shipped_artifact": true,
+   "wrapped": false,
+   "group": "select",
+   "summary": "bitwise AND of packed bit masks (8 rows per byte)"
+  },
+  "nf_mask_or_bits": {
+   "symbol": "nf_mask_or_bits",
+   "arity": 4,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 1077,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_mask_or_bits(a: *const u8, b: *const u8, n: usize, out: *mut u8) -> i32",
+   "wasm_signature": {
+    "params": [
+     "i32",
+     "i32",
+     "i32",
+     "i32"
+    ],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "(aPtr i32, bPtr i32, n i32, outPtr i32) -> i32",
+   "params": [
+    {
+     "pos": 0,
+     "name": "a",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 1,
+     "name": "b",
+     "rust_type": "*const u8",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "in",
+     "length_expression": "n",
+     "role": "input buffer of Uint8Array, n lane(s)",
+     "js_lane": "?"
+    },
+    {
+     "pos": 2,
+     "name": "n",
+     "rust_type": "usize",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "scalar",
+     "length_expression": null,
+     "role": "element count (rows / lanes)",
+     "js_lane": "Uint32Array (element counts)"
+    },
+    {
+     "pos": 3,
+     "name": "out",
+     "rust_type": "*mut u8",
+     "wasm_type": "i32",
+     "js_arg": "number",
+     "direction": "out",
+     "length_expression": "n",
+     "role": "output buffer of Uint8Array, n lane(s) (overwritten)",
+     "js_lane": "?"
+    }
+   ],
+   "returns": {
+    "rust": "i32",
+    "wasm": "i32",
+    "js": "number",
+    "meaning": "0 ok; -1 null"
+   },
+   "return_codes": {
+    "0": "ok",
+    "-1": "NULL_OR_ABORT"
+   },
+   "traps": [],
+   "allocates": "no",
+   "result_ownership": "caller",
+   "concurrency": "reentrant",
+   "requires_bigint": false,
+   "bigint_params": [],
+   "in_shipped_artifact": true,
+   "wrapped": false,
+   "group": "select",
+   "summary": "bitwise OR of packed bit masks (8 rows per byte)"
   }
  }
 }

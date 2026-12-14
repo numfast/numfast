@@ -154,6 +154,12 @@ class BitPack:
             return unpack_bits(self.packed, self.n)
         return unpack_codes(self.packed, self.n, self.width)
 
+    def to_u8(self):
+        """Unpack to raw uint8 codes (0/1 for w=1), without the bool cast."""
+        if self.width == 1:
+            return np.unpackbits(self.packed, bitorder="little")[:self.n]
+        return unpack_codes(self.packed, self.n, self.width)
+
     def __array__(self, dtype=None, copy=None):
         a = self.to_array()
         if dtype is not None:

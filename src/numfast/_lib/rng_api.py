@@ -263,12 +263,15 @@ def lookup(kernel, build, probe, name=None):
             a["ir_lookup"]("L", "b", "p")]
     graph = a["optimize"](a["compile"](jobs))
     bufs = a["cpu_execute"](graph["nodes"])
-    pos = np.ascontiguousarray(np.asarray(bufs["L"], dtype=np.int64))
-    hit = np.ascontiguousarray(np.asarray(bufs["L#hit"], dtype=bool))
+    pos = np.asarray(bufs["L"], dtype=np.int64)
+    hit = np.asarray(bufs["L#hit"], dtype=bool)
     pvalid = probe.validity
     if pvalid is not None and not bool(pvalid.all()):
-        pos = np.where(pvalid, pos, -1).astype(np.int64)
-        hit = np.ascontiguousarray(hit & pvalid)
+        # Both arrays are this call's own driver buffers (never shared), so
+        # the invalid rows are cleared in place: no full-size copy.
+        pv = np.asarray(pvalid, dtype=bool)
+        pos[~pv] = -1
+        hit &= pv
     k = int(bufs["L#k"])
     if int(pos.max(initial=-1)) >= k or int(pos.min(initial=0)) < -1:
         raise ValueError(

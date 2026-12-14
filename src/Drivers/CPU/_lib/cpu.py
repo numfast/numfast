@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from _lib.carry import ColumnCarry as _ColumnCarry
 from _lib.bitpack import BitPack as _BitPack
 from _lib.bitpack import check_width as _check_width
+from _lib.bitpack import pack_bits as _pack_bits
 from _lib.bitpack import to_bool_array as _to_bool_array
 from _lib.groupindex import bycode_estimate_bytes as _bycode_est
 from _lib.groupindex import composite_tuple_index as _composite_tuple_index
@@ -53,10 +54,12 @@ from _lib.native_cpu import group_minmax_f32_to_f64 as _native_mm_f32_f64
 from _lib.native_cpu import group_minmax_to_f64 as _native_mm_i64_f64
 from _lib.native_cpu import group_run_count as _native_group_run_count
 from _lib.native_cpu import i32_gate_ok as _i32_gate_ok
+from _lib.native_cpu import kleene_valid as _native_kleene
 from _lib.native_cpu import map_scatter as _native_map
 from _lib.native_cpu import mask_and as _native_mask_and
 from _lib.native_cpu import mask_not as _native_mask_not
 from _lib.native_cpu import mask_or as _native_mask_or
+from _lib.native_cpu import mask_u8_bits as _native_mask_bits
 from _lib.native_cpu import mixed_sum_count as _native_mixed
 from _lib.native_cpu import mixed_sum_only_count as _native_sumonly
 from _lib.native_cpu import multi_sum_count as _native_fusedN
@@ -88,7 +91,7 @@ from _lib.native_cpu import text_equals_buffers as _native_text_eq
 from _lib.native_cpu import text_length_buffers as _native_text_len
 from _lib.native_cpu import text_startswith_buffers as _native_text_head
 from _lib.native_cpu import unique_inverse as _native_unique_inv
-from _lib.native_cpu import unique_inverse_required as _native_unique_req
+from _lib.native_cpu import unique_sorted_required as _native_unique_sorted
 from _lib.native_cpu import where_scatter as _native_where
 from _lib.native_cpu import why as _native_why
 from _lib.native_cpu import zero_invalid_scatter as _native_zero_invalid
@@ -1076,6 +1079,19 @@ def _pack_radix_i64(ins, rad, err):
     return comp
 
 
+def _mask_bits(x):
+    """Mask operand -> (packed uint8 bytes, n bits); BitPack stays packed."""
+    if isinstance(x, _BitPack):
+        if x.width != 1:
+            raise TypeError(f"mask input must be bool, got width-{x.width} enum")
+        return np.ascontiguousarray(x.packed[:(x.n + 7) // 8]), x.n
+    a = np.asarray(x)
+    if a.dtype != np.dtype(bool):
+        raise TypeError(f"mask input must be bool, got {a.dtype}")
+    a = np.ascontiguousarray(a.ravel())
+    return _pack_bits(a), a.size
+
+
 def _native_mask(a, b, op):
     """Native mask combine (same contract as _mask_ref); NO NumPy fallback.
 
@@ -1083,12 +1099,22 @@ def _native_mask(a, b, op):
     A missing select/mask symbol raises the named RuntimeError from
     native_cpu -- never a silent fallback result.
     """
-    if op == "and":
-        return _BitPack.from_bool(_native_mask_and(a, b))
-    if op == "or":
-        return _BitPack.from_bool(_native_mask_or(a, b))
     if op == "not":
-        return _BitPack.from_bool(_native_mask_not(a))
+        # nf_mask_not normalizes each byte, so a packed input must be
+        # unpacked once; the output is packed once (S8 kernel unchanged).
+        src = a.to_array() if isinstance(a, _BitPack) else a
+        return _BitPack.from_bool(_native_mask_not(src))
+    if op == "and" or op == "or":
+        if isinstance(a, _BitPack) or isinstance(b, _BitPack):
+            # Packed fast path: the bitwise kernel combines the packed bytes
+            # directly, so there is no unpack and no repack at all.
+            pa, na = _mask_bits(a)
+            pb, nb = _mask_bits(b)
+            if na != nb:
+                raise ValueError(f"mask size mismatch {na} != {nb}")
+            return _BitPack(_native_mask_bits(pa, pb, op), na, 1)
+        return _BitPack.from_bool(
+            _native_mask_and(a, b) if op == "and" else _native_mask_or(a, b))
     raise ValueError(f"unknown mask op '{op}'")
 
 
@@ -1388,14 +1414,20 @@ def _kleene_mask_valid(bufs, a_name, b_name, op):
     vb = bufs.get(b_name + "#validity")
     if va is None and vb is None:
         return None
-    a = _to_bool_array(bufs[a_name])
-    b = _to_bool_array(bufs[b_name])
-    n = a.size
-    va = np.ones(n, dtype=bool) if va is None else np.asarray(va, dtype=bool)
-    vb = np.ones(n, dtype=bool) if vb is None else np.asarray(vb, dtype=bool)
-    if op == "and":
-        return (va & ~a) | (vb & ~b) | (va & vb)
-    return (va & a) | (vb & b) | (va & vb)
+    # S9: the Kleene formula runs in Rust (nf_kleene_valid), one pass; the
+    # operands are materialized per row only for this validity computation.
+    def _rows(x):
+        if isinstance(x, _BitPack):
+            return x.to_u8()
+        return np.ascontiguousarray(np.asarray(x, dtype=np.uint8)).ravel()
+
+    out = _native_kleene(
+        _rows(bufs[a_name]),
+        None if va is None else np.asarray(va, dtype=bool),
+        _rows(bufs[b_name]),
+        None if vb is None else np.asarray(vb, dtype=bool),
+        op)
+    return out.view(np.bool_)
 
 
 # rolling_agg agg codes: the ABI v2 typed discriminator, mirroring
@@ -3482,7 +3514,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 a, b, cop,
                 bufs.get(p["inputs"][0] + "#validity"),
                 bufs.get(p["inputs"][1] + "#validity")
-                if len(p["inputs"]) > 1 else None)
+                if len(p["inputs"]) > 1 else None,
+                need_valid=False)
             bufs[p["out"]] = _BitPack.from_bool(r)
             m = _valid_mask(bufs, *p["inputs"])
             if m is not None:
@@ -3547,19 +3580,22 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             mk_valid = bufs.get(p["inputs"][0] + "#validity")
             t_valid = bufs.get(p["inputs"][1] + "#validity")
             f_valid = bufs.get(p["inputs"][2] + "#validity")
+            # The chosen-branch validity is only consumed when a branch has
+            # one; otherwise the Rust side skips the whole out_valid write.
+            need_ov = t_valid is not None or f_valid is not None
             try:
                 # S8: Rust where lane owns the compute and the chosen-branch
                 # validity; an invalid mask row takes the false branch.
-                r, ov = _native_where(mk, tv, fv, mk_valid, t_valid, f_valid)
+                r, ov = _native_where(mk, tv, fv, mk_valid, t_valid, f_valid,
+                                      need_valid=need_ov)
             except (TypeError, ValueError) as e:
                 raise err(
                     f"CPU driver: where {e}",
                     fix="pass a BoolMask + equal-length true/false columns",
                 ) from None
             bufs[p["out"]] = r
-            if t_valid is not None or f_valid is not None:
-                if not bool(np.all(ov)):
-                    bufs[p["out"] + "#validity"] = np.ascontiguousarray(ov)
+            if ov is not None and not bool(np.all(ov)):
+                bufs[p["out"] + "#validity"] = np.ascontiguousarray(ov)
         elif op == "gather":
             a = bufs[p["inputs"][0]]
             idx = bufs[p["inputs"][1]]
@@ -4172,8 +4208,9 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 m = _valid_mask(bufs, *p["inputs"])
             if m is not None:
                 if skipna:
-                    a = a[m]
-                    if a.size == 0 and rop != "count":
+                    # S9: no `a[m]` compaction -- the validity sidecar goes to
+                    # the Rust reduce (nf_reduce_* takes it), same semantics.
+                    if rop != "count" and not bool(m.any()):
                         import warnings
 
                         warnings.warn(
@@ -4213,12 +4250,14 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     f"CPU driver: reduce '{rop}' over an empty column has no identity",
                     fix="guard the empty input or use sum/count/mean",
                 )
-            # Native-only aggregation (nf_reduce_*). valid=None: the guards
-            # above already answered every NA/NaN case for skipna=False, and
-            # the skipna=True path compacted `a` by the mask. count is the one
-            # op where skipna still matters (float NaN counts when False).
+            # Native-only aggregation (nf_reduce_*). For skipna the validity
+            # sidecar is passed straight through (invalid rows are skipped in
+            # Rust); the guards above already answered every NA/NaN case for
+            # skipna=False. count is the one op where skipna still matters
+            # (float NaN counts when False).
             bufs[p["out"]] = _native_reduce(
-                a, rop, None, int(ddof), skipna=bool(skipna))
+                a, rop, m if skipna else None, int(ddof),
+                skipna=bool(skipna))
         elif op == "rng_fill_i32":
             n = int(params["n"])
             lo, hi = int(params["lo"]), int(params["hi"])
@@ -4415,11 +4454,13 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             bufs[p["out"]] = np.ascontiguousarray(ukeys)
             bufs[p["out"] + "#ng"] = ng
         elif op == "lookup":
-            # S8 slice 6: the build side is sorted-unique in Rust
-            # (nf_unique_inverse: the unique contract, dupes refuse) and the
-            # probe is the serial binary search (nf_bsearch_*). No NumPy
-            # argsort/searchsorted lane remains -- an absent symbol is a
-            # NAMED error, never a silent NumPy result.
+            # S8 slice 6: the build side is sorted-unique in Rust and the
+            # probe is the serial binary search (nf_bsearch_*). S9: the
+            # build side is the value-only radix unique (nf_unique_sorted_i32)
+            # -- the inverse codes the lookup driver used to compute and
+            # discard are not produced at all. No NumPy argsort/searchsorted
+            # lane remains: an absent symbol is a NAMED error, never a
+            # silent NumPy result.
             b_raw = np.asarray(bufs[p["inputs"][0]])
             q_raw = np.asarray(bufs[p["inputs"][1]])
             if b_raw.dtype.kind not in "iu" or q_raw.dtype.kind not in "iu":
@@ -4430,7 +4471,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 )
             b = np.ascontiguousarray(b_raw.ravel(), dtype=np.int32)
             q = np.ascontiguousarray(q_raw.ravel(), dtype=np.int32)
-            u, _inv = _native_unique_req(b)
+            u = _native_unique_sorted(b)
             if u.size != b.size:
                 raise err(
                     "CPU driver: lookup build keys not unique: dupes collapse",

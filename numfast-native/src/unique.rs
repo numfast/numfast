@@ -91,6 +91,100 @@ pub fn unique_inverse_from_perm_i64(
 }
 
 // ---------------------------------------------------------------------------
+// Value-only sorted unique (S9): no permutation/inverse, half the radix
+// traffic of `nf_unique_inverse_*`. Used by the lookup build side, which
+// only needs the sorted keys plus the duplicate verdict.
+// ---------------------------------------------------------------------------
+
+/// One stable counting-scatter pass over the low byte at `shift`.
+#[inline]
+fn scatter_u32(cur: &[u32], nxt: &mut [u32], n: usize, shift: u32) {
+    let mut pos = [0usize; 256];
+    for i in 0..n {
+        pos[((cur[i] >> shift) & 0xFF) as usize] += 1;
+    }
+    let mut sum = 0usize;
+    for p in pos.iter_mut() {
+        let c = *p;
+        *p = sum;
+        sum += c;
+    }
+    for i in 0..n {
+        let b = ((cur[i] >> shift) & 0xFF) as usize;
+        let d = pos[b];
+        pos[b] = d + 1;
+        nxt[d] = cur[i];
+    }
+}
+
+/// Sorted distinct int32 values, `np.unique` parity: `out[0..ng]` holds the
+/// ascending distinct values, `ng` is returned. `tmp0`/`tmp1` are caller
+/// scratch (`len >= keys.len()`). Same 8-bit LSD radix as the permutation
+/// sort but values only (no payload lane) and no inverse codes.
+#[inline]
+pub fn sort_unique_i32(
+    keys: &[i32],
+    out: &mut [i32],
+    tmp0: &mut [u32],
+    tmp1: &mut [u32],
+) -> usize {
+    let n = keys.len();
+    debug_assert!(out.len() >= n);
+    debug_assert!(tmp0.len() >= n);
+    debug_assert!(tmp1.len() >= n);
+    if n == 0 {
+        return 0;
+    }
+    // Pass 0: keys -> tmp0 (order-preserving word), shift 0.
+    let mut pos = [0usize; 256];
+    for i in 0..n {
+        pos[((keys[i] as u32 ^ 0x8000_0000) & 0xFF) as usize] += 1;
+    }
+    let mut sum = 0usize;
+    for p in pos.iter_mut() {
+        let c = *p;
+        *p = sum;
+        sum += c;
+    }
+    for i in 0..n {
+        let w = keys[i] as u32 ^ 0x8000_0000;
+        let b = (w & 0xFF) as usize;
+        let d = pos[b];
+        pos[b] = d + 1;
+        tmp0[d] = w;
+    }
+    scatter_u32(&tmp0[..n], &mut tmp1[..n], n, 8);
+    scatter_u32(&tmp1[..n], &mut tmp0[..n], n, 16);
+    // Pass 3: tmp0 -> out (un-flip back to i32), shift 24.
+    let mut pos = [0usize; 256];
+    for i in 0..n {
+        pos[((tmp0[i] >> 24) & 0xFF) as usize] += 1;
+    }
+    let mut sum = 0usize;
+    for p in pos.iter_mut() {
+        let c = *p;
+        *p = sum;
+        sum += c;
+    }
+    for i in 0..n {
+        let w = tmp0[i];
+        let b = ((w >> 24) & 0xFF) as usize;
+        let d = pos[b];
+        pos[b] = d + 1;
+        out[d] = (w ^ 0x8000_0000) as i32;
+    }
+    // Run-encode in place: forward compaction is safe (write <= read).
+    let mut ng = 1usize;
+    for r in 1..n {
+        if out[r] != out[ng - 1] {
+            out[ng] = out[r];
+            ng += 1;
+        }
+    }
+    ng
+}
+
+// ---------------------------------------------------------------------------
 // UTF-8 dictionary dedup: Arrow buffer consumption, no Python str objects.
 // ---------------------------------------------------------------------------
 

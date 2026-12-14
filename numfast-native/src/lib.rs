@@ -17,6 +17,7 @@ pub mod bounded_select;
 pub mod core;
 pub mod cost;
 pub mod groupby;
+pub mod isa;
 pub mod join;
 pub mod join_sharded;
 pub mod join_i64;
@@ -62,7 +63,8 @@ pub use rowmin::rowwise_min4_argmin_gather;
 pub use rowmin::{rowwise_min4_time_argmin, rowwise_min4_time_argmin_gather};
 pub use rowmin_kway::rowwise_kway_time_argmin_gather;
 pub use series::select::{
-    mask_combine_and, mask_combine_or, mask_negate, select_count, select_scatter,
+    mask_combine_and, mask_combine_and_bits, mask_combine_or, mask_combine_or_bits,
+    mask_negate, select_count, select_scatter,
 };
 pub use transform::pack::{pack_codes, pack_i32_direct};
 pub use transform::pattern::{pattern_encode, pattern_scan_parse};
@@ -1006,8 +1008,12 @@ map_scalar_ffi!(
 /// FFI: elementwise mask AND, output normalized `0/1` (IR `mask`).
 ///
 /// Contract (caller-owned buffers, all contiguous):
-/// - `a[0..n]`, `b[0..n]`: u8 lanes; `out[0..n]`: output, overwritten
+/// - `a[0..n]`, `b[0..n]`: u8 lanes, any nonzero value is true
+/// - `out[0..n]`: output, overwritten with `(a != 0) & (b != 0)` as `0/1`
 /// - returns 0 ok, -1 null pointer.
+///
+/// For packed bit masks (8 rows per byte) call [`nf_mask_and_bits`]: this
+/// symbol normalizes each byte to one row.
 ///
 /// Same symbol is exported from the wasm32 module; on wasm32 the
 /// `usize` param lowers to i32 (n < 2^31 assumed).
@@ -1042,6 +1048,47 @@ pub unsafe extern "C" fn nf_mask_or(a: *const u8, b: *const u8, n: usize, out: *
     let b = unsafe { borrow(b, n) };
     let out = unsafe { borrow_mut(out, n) };
     mask_combine_or(a, b, out);
+    OK
+}
+
+/// FFI (S9): bitwise AND of two packed bit masks, 8 rows per byte.
+///
+/// Additive export beside the normalized [`nf_mask_and`] (which stays
+/// `(a != 0) & (b != 0)`); same buffer contract, `out[i] = a[i] & b[i]`.
+#[no_mangle]
+pub unsafe extern "C" fn nf_mask_and_bits(
+    a: *const u8, b: *const u8, n: usize, out: *mut u8,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(a) || !non_null(b) || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let a = unsafe { borrow(a, n) };
+    let b = unsafe { borrow(b, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    mask_combine_and_bits(a, b, out);
+    OK
+}
+
+/// FFI (S9): bitwise OR of two packed bit masks (see [`nf_mask_and_bits`]).
+#[no_mangle]
+pub unsafe extern "C" fn nf_mask_or_bits(
+    a: *const u8, b: *const u8, n: usize, out: *mut u8,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(a) || !non_null(b) || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let a = unsafe { borrow(a, n) };
+    let b = unsafe { borrow(b, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    mask_combine_or_bits(a, b, out);
     OK
 }
 
@@ -1544,6 +1591,41 @@ pub unsafe extern "C" fn nf_unique_inverse_i64(
     let tmp_p = unsafe { borrow_mut(tmp_p, n) };
     crate::sort::sort_perm_i64(keys, false, perm, tmp0, tmp1, tmp_p);
     crate::unique::unique_inverse_from_perm_i64(keys, perm, uniq_out, inv_out) as i64
+}
+
+/// FFI (S9): sorted distinct int32 values, `np.unique` parity.
+///
+/// Contract (caller-owned buffers, all contiguous, each `len >= n`):
+/// - `keys[0..n]`: int32 keys (read-only)
+/// - `out[0..n]`: first `ng` lanes overwritten with the ascending distinct
+///   values (the rest is scratch, never read by the caller)
+/// - `tmp0[0..n]`/`tmp1[0..n]` u32: scratch, overwritten
+/// - `n == 0` returns 0 without dereferencing buffers
+/// - returns `ng` (>= 0), -2 null pointer.
+///
+/// Same values as `nf_unique_inverse_i32`'s uniq lane, without the
+/// permutation payload or the inverse codes (the lookup build side discards
+/// both).
+#[no_mangle]
+pub unsafe extern "C" fn nf_unique_sorted_i32(
+    keys: *const i32,
+    n: usize,
+    out: *mut i32,
+    tmp0: *mut u32,
+    tmp1: *mut u32,
+) -> i64 {
+    if n == 0 {
+        return 0;
+    }
+    if !non_null(keys) || !non_null(out) || !non_null(tmp0) || !non_null(tmp1) {
+        return NULL_STATE;
+    }
+    // SAFETY: upheld by caller contract above.
+    let keys = unsafe { borrow(keys, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    let tmp0 = unsafe { borrow_mut(tmp0, n) };
+    let tmp1 = unsafe { borrow_mut(tmp1, n) };
+    crate::unique::sort_unique_i32(keys, out, tmp0, tmp1) as i64
 }
 
 // --- RNG (CORE counter-based + R-COMPAT MT, additive). Frozen ABI above
@@ -3269,6 +3351,8 @@ rolling_ffi!(
 // where takes the false branch on an invalid mask and carries the chosen
 // branch's validity, gather refuses out-of-range indices, reduce accumulates
 // with NumPy's documented int64 wrapping for sums.
+// `out_valid` is optional in compare/where: NULL skips the validity write
+// (the signature and the wasm FuncType are unchanged).
 // Status: 0 ok, -2 bad range / bad op / out-of-range index.
 
 macro_rules! compare_ffi {
@@ -3283,7 +3367,7 @@ macro_rules! compare_ffi {
                 return OK;
             }
             if !non_null(a) || !non_null(b) || !non_null(va) || !non_null(vb)
-                || !non_null(out) || !non_null(out_valid) {
+                || !non_null(out) {
                 return NULL_OR_ABORT;
             }
             // SAFETY: upheld by caller contract above.
@@ -3292,7 +3376,12 @@ macro_rules! compare_ffi {
             let va = unsafe { borrow(va, n) };
             let vb = unsafe { borrow(vb, n) };
             let out = unsafe { borrow_mut(out, n) };
-            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            // out_valid may be NULL: the caller does not need the validity.
+            let out_valid = if non_null(out_valid) {
+                Some(unsafe { borrow_mut(out_valid, n) })
+            } else {
+                None
+            };
             crate::series::relational::compare_array(a, b, va, vb, op, out, out_valid)
         }
 
@@ -3305,14 +3394,19 @@ macro_rules! compare_ffi {
             if n == 0 {
                 return OK;
             }
-            if !non_null(a) || !non_null(va) || !non_null(out) || !non_null(out_valid) {
+            if !non_null(a) || !non_null(va) || !non_null(out) {
                 return NULL_OR_ABORT;
             }
             // SAFETY: upheld by caller contract above.
             let a = unsafe { borrow(a, n) };
             let va = unsafe { borrow(va, n) };
             let out = unsafe { borrow_mut(out, n) };
-            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            // out_valid may be NULL: the caller does not need the validity.
+            let out_valid = if non_null(out_valid) {
+                Some(unsafe { borrow_mut(out_valid, n) })
+            } else {
+                None
+            };
             crate::series::relational::compare_scalar(a, va, s as $ty, op, out, out_valid)
         }
     };
@@ -3336,8 +3430,7 @@ macro_rules! where_ffi {
                 return OK;
             }
             if !non_null(mask) || !non_null(mv) || !non_null(t) || !non_null(tv)
-                || !non_null(f) || !non_null(fv) || !non_null(out)
-                || !non_null(out_valid) {
+                || !non_null(f) || !non_null(fv) || !non_null(out) {
                 return NULL_OR_ABORT;
             }
             // SAFETY: upheld by caller contract above.
@@ -3348,7 +3441,12 @@ macro_rules! where_ffi {
             let f = unsafe { borrow(f, n) };
             let fv = unsafe { borrow(fv, n) };
             let out = unsafe { borrow_mut(out, n) };
-            let out_valid = unsafe { borrow_mut(out_valid, n) };
+            // out_valid may be NULL: the caller does not need the validity.
+            let out_valid = if non_null(out_valid) {
+                Some(unsafe { borrow_mut(out_valid, n) })
+            } else {
+                None
+            };
             crate::series::relational::where_select(
                 mask, mv, t, tv, f, fv, out, out_valid)
         }
@@ -4133,6 +4231,129 @@ macro_rules! bsearch_ffi {
 }
 bsearch_ffi!(nf_bsearch_i32, bsearch_i32, i32);
 bsearch_ffi!(nf_bsearch_i64, bsearch_i64, i64);
+
+// --- S9 hash probe (additive; the serial bsearch lane above stays) ---------
+//
+// Open addressing over a caller-owned table: `nf_hash_build_*` fills the
+// table from the ascending build image once, `nf_hash_probe_*` may then be
+// called any number of times without touching it. Same observable result as
+// `nf_bsearch_*`: rank in the build image, -1 on a miss or an invalid row.
+
+/// FFI (S9): build an int32 hash table over ascending build keys.
+///
+/// Contract (caller-owned buffers, contiguous):
+/// - `keys[0..n]`: int32 build keys, ascending (read-only); duplicate keys
+///   keep their first (lower-bound) rank
+/// - `cap`: power of two, `n < cap`, `n <= i32::MAX` (bucket count)
+/// - `table[0..cap]`: u64 slots, fully overwritten: `(key as u32) << 32 |
+///   (rank + 1)`, 0 = empty
+/// - `n == 0` returns 0 without dereferencing buffers
+/// - returns 0 ok, -1 null pointer, -2 bad cap/n.
+#[no_mangle]
+pub unsafe extern "C" fn nf_hash_build_i32(
+    keys: *const i32, n: usize, cap: usize, table: *mut u64,
+) -> i32 {
+    if n == 0 {
+        return if cap == 0 || cap.is_power_of_two() { OK } else { BAD_RANGE };
+    }
+    if !non_null(keys) || !non_null(table) {
+        return NULL_OR_ABORT;
+    }
+    if !crate::series::hash_probe::cap_ok(n, cap) {
+        return BAD_RANGE;
+    }
+    // SAFETY: upheld by caller contract above.
+    let keys = unsafe { borrow(keys, n) };
+    let table = unsafe { borrow_mut(table, cap) };
+    crate::series::hash_probe::build_i32(keys, cap, table);
+    OK
+}
+
+/// FFI (S9): probe an int32 hash table. Read-only on `table`.
+///
+/// - `table[0..cap]` from [`nf_hash_build_i32`], `cap` power of two
+/// - `probe[0..n]`/`valid[0..n]`/`out[0..n]`: probe keys, u8 validity (0 =
+///   invalid -> -1) and int32 positions (rank or -1)
+/// - `n == 0` returns 0 without dereferencing buffers
+/// - returns 0 ok, -1 null pointer, -2 bad cap.
+#[no_mangle]
+pub unsafe extern "C" fn nf_hash_probe_i32(
+    table: *const u64, cap: usize,
+    probe: *const i32, valid: *const u8, n: usize, out: *mut i32,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(table) || !non_null(probe) || !non_null(valid)
+        || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    if !crate::series::hash_probe::probe_cap_ok(cap) {
+        return BAD_RANGE;
+    }
+    // SAFETY: upheld by caller contract above.
+    let table = unsafe { borrow(table, cap) };
+    let probe = unsafe { borrow(probe, n) };
+    let valid = unsafe { borrow(valid, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    crate::series::hash_probe::probe_i32(table, cap, probe, valid, out);
+    OK
+}
+
+/// FFI (S9): int64 variant of [`nf_hash_build_i32`] (key and rank arrays).
+///
+/// - `keys[0..n]`: ascending int64 build keys (read-only)
+/// - `tkeys[0..cap]`/`ranks[0..cap]`: overwritten; `ranks[slot] = rank + 1`,
+///   0 = empty (the key lane is meaningful only when the rank is non-zero)
+/// - returns 0 ok, -1 null pointer, -2 bad cap/n.
+#[no_mangle]
+pub unsafe extern "C" fn nf_hash_build_i64(
+    keys: *const i64, n: usize, cap: usize,
+    tkeys: *mut i64, ranks: *mut i32,
+) -> i32 {
+    if n == 0 {
+        return if cap == 0 || cap.is_power_of_two() { OK } else { BAD_RANGE };
+    }
+    if !non_null(keys) || !non_null(tkeys) || !non_null(ranks) {
+        return NULL_OR_ABORT;
+    }
+    if !crate::series::hash_probe::cap_ok(n, cap) {
+        return BAD_RANGE;
+    }
+    // SAFETY: upheld by caller contract above.
+    let keys = unsafe { borrow(keys, n) };
+    let tkeys = unsafe { borrow_mut(tkeys, cap) };
+    let ranks = unsafe { borrow_mut(ranks, cap) };
+    crate::series::hash_probe::build_i64(keys, cap, tkeys, ranks);
+    OK
+}
+
+/// FFI (S9): int64 variant of [`nf_hash_probe_i32`]. Read-only on the table.
+#[no_mangle]
+pub unsafe extern "C" fn nf_hash_probe_i64(
+    tkeys: *const i64, ranks: *const i32, cap: usize,
+    probe: *const i64, valid: *const u8, n: usize, out: *mut i32,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(tkeys) || !non_null(ranks) || !non_null(probe)
+        || !non_null(valid) || !non_null(out) {
+        return NULL_OR_ABORT;
+    }
+    if !crate::series::hash_probe::probe_cap_ok(cap) {
+        return BAD_RANGE;
+    }
+    // SAFETY: upheld by caller contract above.
+    let tkeys = unsafe { borrow(tkeys, cap) };
+    let ranks = unsafe { borrow(ranks, cap) };
+    let probe = unsafe { borrow(probe, n) };
+    let valid = unsafe { borrow(valid, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    crate::series::hash_probe::probe_i64(tkeys, ranks, cap, probe, valid, out);
+    OK
+}
+
 
 // --- bridge arena (JS caller buffers live in the Rust heap) ----------------
 //

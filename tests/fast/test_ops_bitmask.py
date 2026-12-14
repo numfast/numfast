@@ -86,6 +86,26 @@ def test_mask_bit_exact_vs_reference(kernel):
 
 
 @pytest.mark.fast
+def test_frozen_mask_exports_normalize_any_nonzero_lane(kernel):
+    """The frozen exports keep `(a != 0) & (b != 0)` for arbitrary u8 lanes.
+
+    The packed-bitwise combine lives in the additive `*_bits` exports: a
+    packed byte holds 8 rows, so the frozen `nf_mask_and/or` (one row per
+    byte) must not be used for it, and the bits exports must not normalize.
+    """
+    a = kernel.alias
+    cpu_g = a["cpu_execute"].__globals__["_cpu_execute_impl"].__globals__
+    ng = cpu_g["_native_compare"].__globals__
+    mask_u8, mask_u8_bits = ng["mask_u8"], ng["mask_u8_bits"]
+    au = np.array([2, 0, 255, 1, 128], dtype=np.uint8)
+    bu = np.array([3, 7, 0, 1, 1], dtype=np.uint8)
+    assert mask_u8(au, bu, "and").tolist() == [1, 0, 0, 1, 1]
+    assert mask_u8(au, bu, "or").tolist() == [1, 1, 1, 1, 1]
+    assert mask_u8_bits(au, bu, "and").tolist() == [2, 0, 0, 1, 0]
+    assert mask_u8_bits(au, bu, "or").tolist() == [3, 7, 255, 1, 129]
+
+
+@pytest.mark.fast
 def test_mask_empty_all_true_all_false_tail_zero(kernel):
     a = kernel.alias
     b = _bufs(a, [a["ir_series"]("x", [], "bool"),

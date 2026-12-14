@@ -73,6 +73,7 @@ _compare_ok = None  # memoized compare entry points (S8: NO fallback)
 _where_ok = None  # memoized where entry points (S8: NO fallback)
 _gather_ok = None  # memoized gather entry points (S8: NO fallback)
 _reduce_ok = None  # memoized reduce entry points (S8: NO fallback)
+_kleene_ok = None  # memoized Kleene validity entry point (S9)
 
 
 def _abi_key():
@@ -103,7 +104,7 @@ def _probe():
     global _lib, _why, _probe_env, _lib_gen
     global _select_ok, _shift_ok, _map_ok, _cumsum_ok
     global _rolling_ok, _rng_ok, _compare_ok, _where_ok, _gather_ok
-    global _reduce_ok
+    global _reduce_ok, _kleene_ok
     key = (os.environ.get("NUMFAST_NATIVE_DISABLE"),
            os.environ.get("NUMFAST_NATIVE_DLL", _DLL_DEFAULT))
     if key == _probe_env and _why != "unprobed":
@@ -122,6 +123,7 @@ def _probe():
     _where_ok = None  # DLL identity changed -> re-probe where entry points
     _gather_ok = None  # DLL identity changed -> re-probe gather entry points
     _reduce_ok = None  # DLL identity changed -> re-probe reduce entry points
+    _kleene_ok = None  # DLL identity changed -> re-probe Kleene entry point
     # argtypes are set on the CDLL OBJECT, so a new CDLL has none. Without
     # this reset `_rng_ok` stays True and `_req_rng()` hands out the fresh
     # un-argtyped lib: every RNG call then raises ctypes.ArgumentError
@@ -206,6 +208,16 @@ def _req_select():
             _lib.nf_mask_or.restype = ctypes.c_int32
             _lib.nf_mask_not.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
             _lib.nf_mask_not.restype = ctypes.c_int32
+            # S9 additive bitwise exports for packed bit masks. Optional:
+            # an older DLL without them must not disable the normalized
+            # mask lane, so they are registered separately.
+            try:
+                _lib.nf_mask_and_bits.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
+                _lib.nf_mask_and_bits.restype = ctypes.c_int32
+                _lib.nf_mask_or_bits.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
+                _lib.nf_mask_or_bits.restype = ctypes.c_int32
+            except (OSError, AttributeError, ValueError):
+                pass
             # Touch one symbol to force lazy Windows lookup now, not mid-query.
             _ = _lib.nf_select_count
             _select_ok = True
@@ -217,6 +229,53 @@ def _req_select():
 def select_available():
     """True when select/mask native entry points are present (env-aware)."""
     return _req_select() is not None
+
+
+def _req_kleene():
+    """Kleene validity entry point (nf_kleene_valid): lib or None."""
+    global _kleene_ok
+    _probe()
+    if _lib is None:
+        return None
+    if _kleene_ok is None:
+        try:
+            fn = _lib.nf_kleene_valid
+            fn.argtypes = [ctypes.c_void_p] * 4 + [
+                ctypes.c_size_t, ctypes.c_uint32, ctypes.c_void_p]
+            fn.restype = ctypes.c_int32
+            _ = _lib.nf_kleene_valid  # force Windows lookup now
+            _kleene_ok = True
+        except (OSError, AttributeError, ValueError):
+            _kleene_ok = False
+    return _lib if _kleene_ok else None
+
+
+def kleene_valid(a, va, b, vb, op):
+    """Kleene 3VL validity of `mask and/or`, one Rust pass (nf_kleene_valid).
+
+    a/b are per-row mask bytes, va/vb per-row validity bytes (None = all
+    valid). Returns contiguous u8 0/1. NO NumPy compute fallback.
+    """
+    a = np.ascontiguousarray(np.asarray(a, dtype=np.uint8)).ravel()
+    b = np.ascontiguousarray(np.asarray(b, dtype=np.uint8)).ravel()
+    if a.size != b.size:
+        raise ValueError(f"kleene size mismatch {a.size} != {b.size}")
+    n = a.size
+    vu_a = _valid_u8(va, n)
+    vu_b = _valid_u8(vb, n)
+    out = np.empty(n, dtype=np.uint8)
+    if n == 0:
+        return out
+    lib = _req_kleene()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: Kleene validity backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_kleene_valid")(
+        a.ctypes.data, vu_a.ctypes.data, b.ctypes.data, vu_b.ctypes.data, n,
+        1 if op == "and" else 0, out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_kleene_valid rc=%d" % rc)
+    return out
 
 
 # ---------------- numpy fallbacks (correctness reference) ----------------
@@ -1017,10 +1076,29 @@ def _as_lane(values, lane):
     return np.ascontiguousarray(a, dtype=_LANE_NP[lane])
 
 
+_ONES_U8 = None  # grow-only shared all-ones lane (read-only, never mutated)
+
+
+def _ones_u8(n):
+    """Read-only all-ones u8 view of length n from a grow-only buffer.
+
+    Every kernel that receives a validity pointer only READS it, so the
+    all-valid sidecar needs no per-call allocation. The buffer is marked
+    read-only to make an accidental write loud instead of corrupting it.
+    """
+    global _ONES_U8
+    n = int(n)
+    if _ONES_U8 is None or n > _ONES_U8.size:
+        buf = np.ones(max(n, 1 << 16), dtype=np.uint8)
+        buf.setflags(write=False)
+        _ONES_U8 = buf
+    return _ONES_U8[:n]
+
+
 def _valid_u8(sidecar, n):
     """Validity sidecar -> contiguous u8 (None means all valid)."""
     if sidecar is None:
-        return np.ones(int(n), dtype=np.uint8)
+        return _ones_u8(n)
     a = np.ascontiguousarray(np.asarray(sidecar, dtype=bool).ravel())
     if a.size != int(n):
         raise ValueError(f"validity size {a.size} != values {n}")
@@ -1063,22 +1141,61 @@ def select_scatter(values, eff):
     return got.view(np.bool_) if values.dtype == np.dtype(bool) else got
 
 
+def mask_u8(a, b, op):
+    """Raw u8 mask combine through nf_mask_and/nf_mask_or.
+
+    The frozen exports normalize: every nonzero lane is true and the output
+    is `0/1`. For packed bit masks (8 rows per byte, the BitPack layout)
+    use `mask_u8_bits` instead - this call would collapse each byte to one
+    row.
+    """
+    a = np.ascontiguousarray(np.asarray(a, dtype=np.uint8)).ravel()
+    b = np.ascontiguousarray(np.asarray(b, dtype=np.uint8)).ravel()
+    if a.size != b.size:
+        raise ValueError(f"mask size mismatch {a.size} != {b.size}")
+    out = np.empty(a.size, dtype=np.uint8)
+    if a.size == 0:
+        return out
+    lib = _req_select()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: select/mask backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_mask_" + op)(
+        a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
+    assert rc == 0, rc
+    return out
+
+
+def mask_u8_bits(a, b, op):
+    """Raw u8 mask combine through nf_mask_and_bits/nf_mask_or_bits.
+
+    Bitwise per lane, so the same call serves packed bit masks (8 rows per
+    byte) without unpacking. A DLL without the S9 exports raises the named
+    error from `_req_symbol`, never a silent fallback.
+    """
+    a = np.ascontiguousarray(np.asarray(a, dtype=np.uint8)).ravel()
+    b = np.ascontiguousarray(np.asarray(b, dtype=np.uint8)).ravel()
+    if a.size != b.size:
+        raise ValueError(f"mask size mismatch {a.size} != {b.size}")
+    out = np.empty(a.size, dtype=np.uint8)
+    if a.size == 0:
+        return out
+    lib = _req_select()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: select/mask backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_mask_" + op + "_bits")(
+        a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
+    assert rc == 0, rc
+    return out
+
+
 def mask_and(a, b):
     if np.asarray(a).dtype != np.dtype(bool) or np.asarray(b).dtype != np.dtype(bool):
         raise TypeError("mask input must be bool")
     a = np.ascontiguousarray(a, dtype=bool).view(np.uint8)
     b = np.ascontiguousarray(b, dtype=bool).view(np.uint8)
-    if a.size != b.size:
-        raise ValueError(f"mask size mismatch {a.size} != {b.size}")
-    lib = _req_select()
-    if lib is None:
-        raise RuntimeError(
-            "native_cpu: select/mask backend unavailable (%s)" % _why)
-    out = np.empty(a.size, dtype=np.uint8)
-    rc = _req_symbol(lib, "nf_mask_and")(
-        a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
-    assert rc == 0, rc
-    return out.view(np.bool_)
+    return mask_u8(a, b, "and").view(np.bool_)
 
 
 def mask_or(a, b):
@@ -1086,17 +1203,7 @@ def mask_or(a, b):
         raise TypeError("mask input must be bool")
     a = np.ascontiguousarray(a, dtype=bool).view(np.uint8)
     b = np.ascontiguousarray(b, dtype=bool).view(np.uint8)
-    if a.size != b.size:
-        raise ValueError(f"mask size mismatch {a.size} != {b.size}")
-    lib = _req_select()
-    if lib is None:
-        raise RuntimeError(
-            "native_cpu: select/mask backend unavailable (%s)" % _why)
-    out = np.empty(a.size, dtype=np.uint8)
-    rc = _req_symbol(lib, "nf_mask_or")(
-        a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
-    assert rc == 0, rc
-    return out.view(np.bool_)
+    return mask_u8(a, b, "or").view(np.bool_)
 
 
 def mask_not(a):
@@ -1279,13 +1386,15 @@ def _compare_scalar_arg(dt, s):
         "native_cpu: compare scalar type %r has no Rust lane" % type(s))
 
 
-def compare_scatter(a, b, op, a_valid=None, b_valid=None):
+def compare_scatter(a, b, op, a_valid=None, b_valid=None, need_valid=True):
     """Elementwise compare through the Rust lanes: (out_bool, out_valid_bool).
 
     a: 1-D values; b: equal-length values or a scalar; op: ==/!=/</<=/>/>=.
-    The comparison runs in Rust; Python only promotes dtypes and passes
-    buffers. No NumPy compute fallback: an unsupported dtype or an absent
-    symbol raises a named RuntimeError.
+    need_valid=False skips the validity output entirely (the FFI out_valid
+    pointer is NULL) and returns None for it. The comparison runs in Rust;
+    Python only promotes dtypes and passes buffers. No NumPy compute
+    fallback: an unsupported dtype or an absent symbol raises a named
+    RuntimeError.
     """
     if op not in _CMP_OPS:
         raise ValueError("unknown compare op %r" % (op,))
@@ -1293,9 +1402,10 @@ def compare_scatter(a, b, op, a_valid=None, b_valid=None):
     n = int(a.size)
     va = _valid_u8(a_valid, n)
     out = np.empty(n, dtype=np.uint8)
-    ov = np.empty(n, dtype=np.uint8)
+    ov = np.empty(n, dtype=np.uint8) if need_valid else None
+    ovp = None if ov is None else ov.ctypes.data
     if n == 0:
-        return out.view(np.bool_), ov.view(np.bool_)
+        return out.view(np.bool_), None if ov is None else ov.view(np.bool_)
     lib = _req_compare()
     if lib is None:
         raise RuntimeError("native_cpu: compare backend unavailable (%s)" % _why)
@@ -1303,11 +1413,12 @@ def compare_scatter(a, b, op, a_valid=None, b_valid=None):
     if _is_scalar(b):
         lane, arg = _compare_scalar_arg(a.dtype, _scalar_value(b))
         if lane is None:
-            return _cmp_outside_i64(a, _scalar_value(b), op), va.view(np.bool_)
+            return (_cmp_outside_i64(a, _scalar_value(b), op),
+                    None if ov is None else va.view(np.bool_))
         aa = _as_lane(a, lane)
         rc = _req_symbol(lib, "nf_compare_scalar_" + lane)(
             aa.ctypes.data, va.ctypes.data, n, arg, code,
-            out.ctypes.data, ov.ctypes.data)
+            out.ctypes.data, ovp)
     else:
         bb = np.ascontiguousarray(np.asarray(b).ravel())
         if bb.size != n:
@@ -1323,18 +1434,21 @@ def compare_scatter(a, b, op, a_valid=None, b_valid=None):
         bbb = _as_lane(bb, lane)
         rc = _req_symbol(lib, "nf_compare_" + lane)(
             aa.ctypes.data, bbb.ctypes.data, va.ctypes.data, vb.ctypes.data,
-            n, code, out.ctypes.data, ov.ctypes.data)
+            n, code, out.ctypes.data, ovp)
     if rc != 0:
         raise RuntimeError("native_cpu: nf_compare rc=%d" % rc)
-    return out.view(np.bool_), ov.view(np.bool_)
+    return out.view(np.bool_), None if ov is None else ov.view(np.bool_)
 
 
-def where_scatter(mask, t, f, mask_valid=None, t_valid=None, f_valid=None):
+def where_scatter(mask, t, f, mask_valid=None, t_valid=None, f_valid=None,
+                  need_valid=True):
     """Row-wise select through the Rust lanes: (out, out_valid_bool).
 
     An invalid mask row takes the false branch (SQL 3VL); the output
-    validity is the CHOSEN branch's validity. Dtype promotion is
-    np.result_type (the NumPy `where` rule). No NumPy compute fallback.
+    validity is the CHOSEN branch's validity. need_valid=False skips the
+    validity output (FFI out_valid NULL) and returns None for it. Dtype
+    promotion is np.result_type (the NumPy `where` rule). No NumPy compute
+    fallback.
     """
     raw_m = np.asarray(mask)
     if raw_m.dtype != np.dtype(bool):
@@ -1370,14 +1484,15 @@ def where_scatter(mask, t, f, mask_valid=None, t_valid=None, f_valid=None):
     # n-byte ones allocation per call.
     mm = np.ascontiguousarray(m).view(np.uint8)
     out = np.empty(n, dtype=_LANE_NP[lane])
-    ov = np.empty(n, dtype=np.uint8)
+    ov = np.empty(n, dtype=np.uint8) if need_valid else None
     rc = _req_symbol(lib, "nf_where_" + lane)(
         mm.ctypes.data, mm.ctypes.data, tt.ctypes.data, tv.ctypes.data,
-        ff.ctypes.data, fv.ctypes.data, n, out.ctypes.data, ov.ctypes.data)
+        ff.ctypes.data, fv.ctypes.data, n, out.ctypes.data,
+        None if ov is None else ov.ctypes.data)
     if rc != 0:
         raise RuntimeError("native_cpu: nf_where rc=%d" % rc)
     return (out.view(np.bool_) if rd == np.dtype(bool) else out,
-            ov.view(np.bool_))
+            None if ov is None else ov.view(np.bool_))
 
 
 def gather_take(values, indices, values_valid=None):
@@ -2585,12 +2700,75 @@ def unique_inverse_required(keys):
     return uniq[:ng].copy(), inv[:n].copy().astype(np.int64)
 
 
+_US_LIB_OK = None
+_US_LIB_KEY = None
+
+
+def _req_unique_sorted():
+    """Sorted-unique kernel (nf_unique_sorted_i32): lib or None.
+
+    Separate from _req_unique so a DLL without the S9 symbol only disables
+    this lane (the inverse lane keeps working). Memoized by loaded-object
+    generation (see _abi_key).
+    """
+    global _US_LIB_OK, _US_LIB_KEY
+    _probe()
+    key = _abi_key()
+    if _US_LIB_KEY == key:
+        return _lib if _US_LIB_OK else None
+    _US_LIB_KEY = key
+    _US_LIB_OK = False
+    if _lib is None:
+        return None
+    try:
+        _lib.nf_unique_sorted_i32.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        _lib.nf_unique_sorted_i32.restype = ctypes.c_int64
+        _ = _lib.nf_unique_sorted_i32  # force Windows lookup now
+        _US_LIB_OK = True
+    except (OSError, AttributeError, ValueError):
+        _US_LIB_OK = False
+    return _lib if _US_LIB_OK else None
+
+
+def unique_sorted_required(keys):
+    """Sorted distinct int32 keys through Rust -- no NumPy fallback.
+
+    Same values as `np.unique(keys)` (values only, no inverse). Unlike
+    unique_inverse(), a missing symbol or unsupported dtype raises a NAMED
+    RuntimeError. Returns an owned int32 copy of the `ng` distinct values.
+    """
+    keys = np.ascontiguousarray(np.asarray(keys))
+    dt = keys.dtype
+    if dt != np.dtype(np.int32):
+        raise RuntimeError(
+            "native_cpu: unique_sorted has no Rust lane for dtype %s" % dt)
+    n = keys.size
+    if n == 0:
+        return keys[:0]
+    lib = _req_unique_sorted()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: unique_sorted backend unavailable (%s)" % _why)
+    uniq, _inv, _perm, t0, t1, _tp = _unique_bufs(n, dt)
+    ng = int(_req_symbol(lib, "nf_unique_sorted_i32")(
+        keys.ctypes.data, n, uniq.ctypes.data, t0.ctypes.data,
+        t1.ctypes.data))
+    if ng < 0:
+        raise RuntimeError("native_cpu: nf_unique_sorted_i32 rc=%d" % ng)
+    return uniq[:ng].copy()
+
+
 def bsearch_positions(sorted_keys, probe, valid=None):
-    """Binary-search positions of `probe` in ascending `sorted_keys`.
+    """Positions of `probe` in ascending `sorted_keys` (rank or -1).
 
     Returns int32 positions: index into `sorted_keys`, or -1 on a miss or an
-    invalid probe row. `valid` is None (all valid) or a bool/u8 mask. No
-    NumPy search alternative: an absent symbol is a NAMED RuntimeError.
+    invalid probe row. `valid` is None (all valid) or a bool/u8 mask. S9
+    dispatch: the hash probe runs when the measured cost model says it wins
+    (`_hash_preferred`), otherwise the serial binary search. Both lanes give
+    the identical public result. No NumPy search alternative: an absent
+    symbol is a NAMED RuntimeError.
     """
     s = np.ascontiguousarray(np.asarray(sorted_keys).ravel())
     q = np.ascontiguousarray(np.asarray(probe).ravel())
@@ -2600,9 +2778,13 @@ def bsearch_positions(sorted_keys, probe, valid=None):
     if q.dtype != s.dtype:
         q = np.ascontiguousarray(q, dtype=s.dtype)  # exact widen/narrow
     n = int(q.size)
-    out = np.full(n, -1, dtype=np.int32)
+    # Every lane is written by the kernel (-1 for a miss or an invalid row),
+    # so no fill is needed.
+    out = np.empty(n, dtype=np.int32)
     if n == 0:
         return out
+    if _hash_preferred(int(s.size), n):
+        return _hash_run(s, q, _valid_u8(valid, n))
     lib = _req_bsearch()
     if lib is None:
         raise RuntimeError(
@@ -2615,6 +2797,248 @@ def bsearch_positions(sorted_keys, probe, valid=None):
     if rc != 0:
         raise RuntimeError("native_cpu: nf_bsearch_%s rc=%d" % (lane, rc))
     return out
+
+
+# ---------------- S9 hash probe (additive; serial bsearch stays) -----------
+# Same observable result as nf_bsearch_*: rank in the ascending build image,
+# -1 on a miss or an invalid probe row. The table is caller-owned scratch:
+# nf_hash_build_* fills it once and nf_hash_probe_* may then run any number
+# of times without touching it. Dispatch is by measured cost (see
+# _hash_preferred); an absent symbol is a NAMED error, never a NumPy result.
+
+_H_LIB_OK = None
+_H_LIB_KEY = None
+_HCACHE = {}  # dtype -> {"cap": int, "table"/"tkeys"/"ranks": ndarray}
+_HASH_MIN_PROBE_LEN = 2048  # below this the bsearch lane wins on every measured size
+_EMPTY_TABLE = None
+
+
+def _req_hash():
+    """Hash probe entry points (nf_hash_build/probe_i32/i64): lib or None.
+
+    Memoized by loaded-object generation (see _abi_key); callers that have no
+    fallback must refuse by name when this returns None.
+    """
+    global _H_LIB_OK, _H_LIB_KEY
+    _probe()
+    key = _abi_key()
+    if _H_LIB_KEY == key:
+        return _lib if _H_LIB_OK else None
+    _H_LIB_KEY = key
+    _H_LIB_OK = False
+    if _lib is None:
+        return None
+    try:
+        _lib.nf_hash_build_i32.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+            ctypes.c_void_p]
+        _lib.nf_hash_build_i32.restype = ctypes.c_int32
+        _lib.nf_hash_probe_i32.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+        _lib.nf_hash_probe_i32.restype = ctypes.c_int32
+        _lib.nf_hash_build_i64.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+            ctypes.c_void_p, ctypes.c_void_p]
+        _lib.nf_hash_build_i64.restype = ctypes.c_int32
+        _lib.nf_hash_probe_i64.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_void_p]
+        _lib.nf_hash_probe_i64.restype = ctypes.c_int32
+        _ = _lib.nf_hash_build_i32  # force Windows lookup now, not mid-query
+        _H_LIB_OK = True
+    except (OSError, AttributeError, ValueError):
+        _H_LIB_OK = False
+    return _lib if _H_LIB_OK else None
+
+
+def _hash_cap(m, mult):
+    """Power-of-two bucket count for `m` keys at load-factor target 1/mult."""
+    if m <= 0:
+        return 1
+    want = max(2, int(m * mult))
+    return 1 << (want - 1).bit_length()
+
+
+def _hash_mult(build_len, probe_len):
+    """Load-factor target: probe-heavy batches amortize a sparser table."""
+    return 4.0 if probe_len >= 4 * max(build_len, 1) else 2.0
+
+
+def _hash_empty(dt):
+    """Zeroed cap=1 table for an empty build (probe then always misses)."""
+    global _EMPTY_TABLE
+    if _EMPTY_TABLE is None:
+        _EMPTY_TABLE = {
+            np.dtype(np.int32): (np.zeros(1, np.uint64),),
+            np.dtype(np.int64): (np.zeros(1, np.int64),
+                                 np.zeros(1, np.int32)),
+        }
+    return _EMPTY_TABLE[dt]
+
+
+def _hash_bufs(m, dt, mult):
+    """Cached one-shot table: allocation grow-only, LOGICAL cap per call.
+
+    The entry keeps the largest allocation seen for the dtype, but every
+    call gets the bucket count the CURRENT batch needs (`_hash_cap(m,
+    mult)`). Clearing, load factor and the probed region then correspond to
+    this operation, never to the largest earlier one: a 1M build must not
+    make a following 100k lookup 2-3x slower. Memory is reused, not freed.
+    """
+    cap = _hash_cap(m, mult)
+    e = _HCACHE.get(dt)
+    if e is None or e["cap"] < cap:
+        if dt == np.dtype(np.int32):
+            e = {"cap": cap, "table": np.empty(cap, np.uint64)}
+        else:
+            e = {"cap": cap, "tkeys": np.empty(cap, np.int64),
+                 "ranks": np.empty(cap, np.int32)}
+        _HCACHE[dt] = e
+    return e, cap
+
+
+def _hash_table(e, cap):
+    """Logical-cap view of the cached table (base pointer unchanged)."""
+    if "table" in e:
+        return (e["table"][:cap],)
+    return (e["tkeys"][:cap], e["ranks"][:cap])
+
+
+def _hash_build(lib, s, table):
+    """Fill `table` from the ascending build keys (Rust, no fallback)."""
+    m = int(s.size)
+    if s.dtype == np.dtype(np.int32):
+        rc = int(_req_symbol(lib, "nf_hash_build_i32")(
+            s.ctypes.data, m, table[0].size, table[0].ctypes.data))
+    else:
+        rc = int(_req_symbol(lib, "nf_hash_build_i64")(
+            s.ctypes.data, m, table[0].size, table[0].ctypes.data,
+            table[1].ctypes.data))
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_hash_build rc=%d" % rc)
+
+
+def _hash_probe(lib, q, v, table, out):
+    """Probe `table` (read-only) into `out` (Rust, no fallback)."""
+    n = int(q.size)
+    cap = table[0].size
+    if q.dtype == np.dtype(np.int32):
+        rc = int(_req_symbol(lib, "nf_hash_probe_i32")(
+            table[0].ctypes.data, cap, q.ctypes.data, v.ctypes.data, n,
+            out.ctypes.data))
+    else:
+        rc = int(_req_symbol(lib, "nf_hash_probe_i64")(
+            table[0].ctypes.data, table[1].ctypes.data, cap,
+            q.ctypes.data, v.ctypes.data, n, out.ctypes.data))
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_hash_probe rc=%d" % rc)
+
+
+def _hash_run(s, q, v, mult=None):
+    """Build + probe one batch over prepared (contiguous, same dtype) arrays."""
+    lib = _req_hash()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: hash probe backend unavailable (%s)" % _why)
+    n = int(q.size)
+    out = np.empty(n, dtype=np.int32)
+    if n == 0:
+        return out
+    m = int(s.size)
+    if m == 0:
+        table = _hash_empty(s.dtype)
+    else:
+        e, cap = _hash_bufs(
+            m, s.dtype, _hash_mult(m, n) if mult is None else mult)
+        table = _hash_table(e, cap)
+        _hash_build(lib, s, table)
+    _hash_probe(lib, q, v, table, out)
+    return out
+
+
+def hash_positions(sorted_keys, probe, valid=None, mult=None):
+    """Hash-probe positions of `probe` in ascending `sorted_keys`.
+
+    Same observable result as `bsearch_positions`: index into
+    `sorted_keys`, or -1 on a miss or an invalid probe row. `valid` is None
+    (all valid) or a bool/u8 mask; `mult` overrides the load-factor target
+    (default: adaptive). No NumPy search alternative: an absent symbol is a
+    NAMED RuntimeError.
+    """
+    s = np.ascontiguousarray(np.asarray(sorted_keys).ravel())
+    q = np.ascontiguousarray(np.asarray(probe).ravel())
+    if s.dtype not in (np.dtype(np.int32), np.dtype(np.int64)):
+        raise RuntimeError(
+            "native_cpu: hash has no Rust lane for dtype %s" % s.dtype)
+    if q.dtype != s.dtype:
+        q = np.ascontiguousarray(q, dtype=s.dtype)  # exact widen/narrow
+    return _hash_run(s, q, _valid_u8(valid, int(q.size)), mult)
+
+
+class HashIndex:
+    """Reusable hash build object: build once, probe many times.
+
+    Owns its table (independent of the one-shot `_HCACHE`), so repeated
+    probes reuse the build cost; `probe` never mutates the table.
+    """
+
+    def __init__(self, sorted_keys, mult=2.0):
+        s = np.ascontiguousarray(np.asarray(sorted_keys).ravel())
+        if s.dtype not in (np.dtype(np.int32), np.dtype(np.int64)):
+            raise RuntimeError(
+                "native_cpu: hash has no Rust lane for dtype %s" % s.dtype)
+        self.dtype = s.dtype
+        self.m = int(s.size)
+        if self.m == 0:
+            self.cap = 1
+            self._table = _hash_empty(self.dtype)
+            return
+        lib = _req_hash()
+        if lib is None:
+            raise RuntimeError(
+                "native_cpu: hash probe backend unavailable (%s)" % _why)
+        self.cap = _hash_cap(self.m, mult)
+        if self.dtype == np.dtype(np.int32):
+            self._table = (np.empty(self.cap, np.uint64),)
+        else:
+            self._table = (np.empty(self.cap, np.int64),
+                           np.empty(self.cap, np.int32))
+        _hash_build(lib, s, self._table)
+
+    def probe(self, probe, valid=None):
+        """Positions of `probe` in the build image (-1 miss / invalid row)."""
+        q = np.ascontiguousarray(np.asarray(probe).ravel())
+        if q.dtype != self.dtype:
+            q = np.ascontiguousarray(q, dtype=self.dtype)
+        lib = _req_hash()
+        if lib is None:
+            raise RuntimeError(
+                "native_cpu: hash probe backend unavailable (%s)" % _why)
+        n = int(q.size)
+        out = np.empty(n, dtype=np.int32)
+        if n == 0:
+            return out
+        _hash_probe(lib, q, _valid_u8(valid, n), self._table, out)
+        return out
+
+
+def _hash_preferred(build_len, probe_len):
+    """Measured dispatch: hash when the probe batch amortizes the build.
+
+    Costs at the measured sizes (seed 42, this host; the full method and
+    per-level numbers are in _specs/numfast/S9_LOOKUP_MATRIX.md): hash build
+    ~10-15 ns per key and hash probe ~6-12 ns (load <= 0.5); the shipped
+    bsearch is ~10-58 ns per probe for int32 (58 at 1M keys, 10 when the
+    build fits cache). On full public lookup calls the measured crossover is
+    probe_len ~ build_len/2, so `2 * probe_len >= build_len` is the owner
+    decision (2026-12-14) and matches the measured crossover. Below 2048
+    probes the FFI/build overhead dominates (two ctypes calls vs one) and
+    bsearch wins everywhere. One algorithm-selection rule, one path: the
+    probe regime (hit ratio) is not an input.
+    """
+    return probe_len >= _HASH_MIN_PROBE_LEN and 2 * probe_len >= build_len
 
 
 # ---------------- RNG (additive): native-or-raise wrappers ----------------
