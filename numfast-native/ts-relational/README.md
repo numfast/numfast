@@ -64,11 +64,12 @@ The v0 rules are the CPU driver's:
 
 - NULL keys are refused (a NULL group would be absent, not wrong);
 - TEXT measures are refused;
-- ONE measure: the row set is the AND of key and measure validity, so a group
-  whose only rows are NULL vanishes;
-- SEVERAL measures: the group set is the key validity and each measure is
-  aggregated over its own valid rows - a measure can have count 0 in an
-  existing group (mean NaN, min/max NaN);
+- the GROUP SET is decided by the grouping KEYS alone, with ONE measure
+  exactly as with several (owner contract 2026-12-15): a group whose measure
+  rows are all NULL still exists and answers sum 0, count 0, mean NaN,
+  min/max NaN - it never disappears;
+- each measure is aggregated over its own valid rows - a measure can have
+  count 0 in an existing group (mean NaN, min/max NaN);
 - keys are sorted ascending with SIGNED lexicographic order for integer
   components; TEXT keys order by their lexicographic text value (codes are
   remapped through the sorted dictionary), not by an arbitrary dictionary
@@ -89,10 +90,11 @@ Owner decisions on the cross-runtime semantics (2026-12-13):
   ordered the non-first int32 component unsigned was fixed);
 - int64 sums are exact two's-complement int64 (the Python CPU f64 accumulator
   was fixed); TS accumulates with `bigint` and returns a signed int64 result;
-- two known CPU defects are NOT reproduced: grouped bool `min`/`max` over
-  int64 keys works, and `nunique` of an existing group with no valid values
-  is 0;
-- the single-measure rule stays: a group whose only rows are NULL vanishes.
+- grouped bool `min`/`max` over int64 keys and `nunique` of an existing
+  group with no valid values (0) are the contract in every runtime; the
+  former Python CPU defects are gone (owner contract 2026-12-15);
+- the group set is the key set for one measure and for several - a group
+  whose only rows are NULL is kept.
 
 ## S5: join & lookup
 

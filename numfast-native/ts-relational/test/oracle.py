@@ -391,9 +391,10 @@ def _valid(col):
 def group(columns, keys, aggs):
     """Python contract of Chain.group, over Column lists.
 
-    Single measure: the row set is AND(key, measure) validity.
-    Several measures: the group set is the key validity, each measure keeps
-    its own valid rows. Keys sort ascending (text by dictionary rank).
+    The group set is the key validity alone, whatever the number of
+    measures (owner contract 2026-12-15); each measure keeps its own valid
+    rows, so an existing group can have count 0 for a measure. Keys sort
+    ascending (text by dictionary rank).
     """
     cols = {c.name: c for c in columns}
     n = columns[0].rows
@@ -405,7 +406,6 @@ def group(columns, keys, aggs):
                 raise ValueError(
                     f"group: key column {kc.name!r} has NULL rows; "
                     "v0 does not group NULL keys")
-    single = len(measures) == 1
     # TEXT keys are ordered by their lexicographic VALUE: codes are normalized
     # to ranks in the sorted dictionary (the engine's dictionaries are
     # already sorted, so this is the identity there).
@@ -422,8 +422,6 @@ def group(columns, keys, aggs):
 
     groups = {}
     for r in range(n):
-        if single and not _valid(measures[0][1])[r]:
-            continue
         tup = tuple(norm(kc, kc.values[r]) for kc in key_cols)
         groups.setdefault(tup, []).append(r)
     tuples = sorted(groups)

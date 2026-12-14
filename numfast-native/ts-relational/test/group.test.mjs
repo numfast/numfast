@@ -50,16 +50,20 @@ test("group is async by contract and returns a Chain", async () => {
   assert.deepEqual([...t.column("k").data], [1n, 3n]);
 });
 
-test("NULL measure rows are skipped; an all-NULL group vanishes", async () => {
+test("an all-NULL measure keeps its group (key set decides)", async () => {
   const tbl = T({
     k: S("k", "int32", new Int32Array([1, 1, 2, 2, 3])),
     v: S("v", "int32", new Int32Array([10, 20, 30, 40, 50]),
       { validity: new Uint8Array([1, 0, 1, 0, 0]) }),
   });
   const t = await (await app.query(tbl).group("k", { v: ["sum", "count", "mean", "min"] })).toTable();
-  assert.deepEqual([...t.column("k").data], [1n, 2n]);
-  assert.deepEqual([...t.column("v.sum").data], [10n, 30n]);
-  assert.deepEqual([...t.column("v.count").data], [1n, 1n]);
+  // owner contract 2026-12-15: the group set is the key validity; a measure's
+  // NULLs decide only what that measure sees (sum 0, count 0, mean/min NaN).
+  assert.deepEqual([...t.column("k").data], [1n, 2n, 3n]);
+  assert.deepEqual([...t.column("v.sum").data], [10n, 30n, 0n]);
+  assert.deepEqual([...t.column("v.count").data], [1n, 1n, 0n]);
+  assert.ok(Number.isNaN(t.column("v.mean").data[2]));
+  assert.ok(Number.isNaN(t.column("v.min").data[2]));
 });
 
 test("multi-measure group keeps the key set and per-measure counts", async () => {
@@ -160,12 +164,13 @@ test("composite group with text key and nullable measure", async () => {
   const t = await (await app.query(tbl).group(["a", "t"], {
     v: ["sum", "count", "mean"],
   })).toTable();
-  // ONE measure: the row set is AND(key, measure), so the (1,y) NULL row is
-  // gone entirely - and with it its group.
-  assert.deepEqual([...t.column("a").data], [1n, 2n]);
-  assert.deepEqual([...t.column("t").data], [0, 0]);
-  assert.deepEqual([...t.column("v.sum").data], [1.5, 3.5]);
-  assert.deepEqual([...t.column("v.count").data], [1n, 1n]);
+  // owner contract 2026-12-15: one measure follows the same key rule as
+  // several, so the (1,y) all-NULL group exists with sum 0 and count 0.
+  assert.deepEqual([...t.column("a").data], [1n, 1n, 2n]);
+  assert.deepEqual([...t.column("t").data], [0, 1, 0]);
+  assert.deepEqual([...t.column("v.sum").data], [1.5, 0, 3.5]);
+  assert.deepEqual([...t.column("v.count").data], [1n, 0n, 1n]);
+  assert.ok(Number.isNaN(t.column("v.mean").data[1]));
 });
 
 test("empty input: empty grouped table with the contract dtypes", async () => {
@@ -333,7 +338,7 @@ test("text keys order lexicographically even with an unsorted dictionary", async
   assert.deepEqual([...t.column("v.sum").data], [2n, 4n]);
 });
 
-test("bool min/max work with int64 keys (CPU defect not reproduced)", async () => {
+test("bool min/max over int64 keys", async () => {
   const tbl = T({
     k: S("k", "int64", new BigInt64Array([2n, 1n, 2n, 1n])),
     b: S("b", "bool", new Uint8Array([1, 0, 0, 1])),

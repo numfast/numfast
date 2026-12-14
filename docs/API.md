@@ -330,11 +330,11 @@ refusals you can rely on. Each is pinned by a named test.
 | a fused GPU indicator plan with a parameter key no operation consumes | `ValueError` naming the output, the key, the op, and that op's accepted keys. |
 | `nf.fused` on a `Series` that carries a validity sidecar | `ValueError` naming the invalid row count. `fused` has no validity channel; an invalid row would come back as a number the caller reads as real. Fix: pass the materialised array, `nf.to_numpy(s)`. |
 
-One known silent case, documented rather than fixed:
-**`group` drops a key whose measure is entirely NULL.** No exception, no warning.
-After a `group`, check that the output row count equals the number of distinct
-keys you expected; `count` alone will not tell you, because it reports the
-surviving rows, not the missing group. See
+**`group` keeps every key group, whatever the measures contain.** The group
+set is decided by the grouping keys alone, with one measure exactly as with
+several (owner contract 2026-12-15): a key whose rows are all NULL for a
+measure still appears, and that measure reports `sum=0`, `count=0`,
+`mean=NaN`, `min/max=NaN` there. `count` can be 0 in a row that exists. See
 [KNOWN_LIMITATIONS.md §8](../KNOWN_LIMITATIONS.md).
 
 ### The group contract, stated so you do not have to guess it
@@ -360,7 +360,8 @@ Fix: use one of sum/count/mean/min/max/nunique.
 ```
 
 `nunique` needs an integer column; over a float column it raises rather than
-guessing.
+guessing. A group that exists but has no valid value for the column answers 0
+(never a missing row), the same in every runtime.
 
 **`group` takes ONE key column, or a list of key columns (composite).**
 `group("k", ...)` and `group(["k"], ...)` are the single-key spellings.

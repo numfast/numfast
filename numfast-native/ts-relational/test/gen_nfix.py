@@ -375,7 +375,8 @@ CASES = [
                                    "nunique"]}},
      [Column("k", "int32", [3, 1, 3, 2, 1, 3]),
       Column("v", "int32", [10, 20, 30, 40, 50, 60])]),
-    # group: NULL measure rows are skipped; an all-NULL group vanishes
+    # group: NULL measure rows are skipped; an all-NULL group is KEPT with
+    # sum 0 / count 0 / mean NaN / min NaN (the group set is the key set)
     ("group", "group_null_measure",
      {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min"]}},
      [Column("k", "int32", [1, 1, 2, 2, 3]),
@@ -439,6 +440,89 @@ CASES = [
     ("group", "group_empty_all_aggs",
      {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min", "max"]}},
      [Column("k", "int32", []), Column("v", "int32", [])]),
+    # ---- group semantics closure (owner contract 2026-12-15): the GROUP SET
+    # is the grouping KEYS alone; a measure's NULLs never remove a group.
+    # group: ONE measure, one all-NULL group kept (sum 0, count 0, NaN mean,
+    # NaN min/max in the promoted f64 lane)
+    ("group", "group_single_all_null_measure",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min", "max"]}},
+     [Column("k", "int32", [1, 1, 2, 2]),
+      Column("v", "int32", [0, 0, 30, 40], validity=[0, 0, 1, 1])]),
+    # group: ONE measure, all-NULL group under a TEXT key (dictionary rank)
+    ("group", "group_single_all_null_measure_text_key",
+     {"keys": ["t"], "aggs": {"v": ["sum", "count", "mean"]}},
+     [Column("t", "text", [0, 1, 0], dictionary=["a", "b"]),
+      Column("v", "int32", [0, 5, 0], validity=[0, 1, 0])]),
+    # group: SEVERAL measures with different NULL patterns - one group is
+    # all-NULL for a, another for b, a third for both
+    ("group", "group_multi_measure_mixed_nulls",
+     {"keys": ["k"], "aggs": {"a": ["sum", "count", "mean", "min"],
+                             "b": ["sum", "count"]}},
+     [Column("k", "int32", [1, 1, 2, 2, 3]),
+      Column("a", "int32", [1, 2, 3, 4, 5], validity=[0, 0, 1, 1, 0]),
+      Column("b", "int32", [10, 20, 30, 40, 50], validity=[1, 1, 0, 0, 0])]),
+    # group: an explicit, all-valid KEY validity sidecar next to an all-NULL
+    # measure - the key decides, the measure only gets count 0
+    ("group", "group_null_key_vs_null_measure",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count"]}},
+     [Column("k", "int32", [1, 1, 2], validity=[1, 1, 1]),
+      Column("v", "int32", [0, 0, 0], validity=[0, 0, 0])]),
+    # group: bool min/max over int64 keys (Python used to be defective here;
+    # TS is the reference)
+    ("group", "group_bool_minmax_i64_keys",
+     {"keys": ["k"], "aggs": {"b": ["min", "max"]}},
+     [Column("k", "int64", [2, 1, 2, 1, 3]),
+      Column("b", "bool", [1, 0, 0, 1, 1])]),
+    # group: nunique ONLY - the all-NULL group still exists and answers 0
+    ("group", "group_nunique_only_all_null",
+     {"keys": ["k"], "aggs": {"v": ["nunique"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("v", "int32", [5, 5, 6], validity=[0, 0, 1])]),
+    # group: nunique next to a measure that keeps the group alive - the
+    # all-NULL group answers 0, not a KeyError
+    ("group", "group_nunique_all_null_with_count",
+     {"keys": ["k"], "aggs": {"v": ["nunique"], "w": ["count"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("v", "int32", [5, 5, 6], validity=[0, 0, 1]),
+      Column("w", "int32", [1, 2, 3])]),
+    # group: ONE measure with a MIX of NULL and valid rows per group
+    ("group", "group_single_partial_null_measure",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count", "mean", "min", "max"]}},
+     [Column("k", "int32", [1, 1, 1, 2, 2]),
+      Column("v", "int32", [10, 20, 30, 40, 50], validity=[1, 0, 1, 1, 0])]),
+    # group: empty input over int64 key + bool measure (empty stays empty)
+    ("group", "group_empty_i64_bool",
+     {"keys": ["k"], "aggs": {"b": ["sum", "count", "min", "max"]}},
+     [Column("k", "int64", []), Column("b", "bool", [])]),
+    # group: SEVERAL measures, every group all-NULL for at least one
+    ("group", "group_multi_all_null_measures",
+     {"keys": ["k"], "aggs": {"a": ["sum", "count"],
+                             "b": ["sum", "count", "mean"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("a", "int32", [1, 2, 3], validity=[0, 0, 1]),
+      Column("b", "int32", [4, 5, 6], validity=[0, 0, 0])]),
+    # group: float64 measure, one group entirely NULL - mean/min/max NaN,
+    # sum 0.0, count 0
+    ("group", "group_float_all_null_measure",
+     {"keys": ["k"], "aggs": {"d": ["sum", "count", "mean", "min", "max"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("d", "float64", [0.0, 0.0, 2.5], validity=[0, 0, 1])]),
+    # group: TEXT key with an UNSORTED dictionary and a partially NULL measure
+    ("group", "group_text_key_mixed_null_measure",
+     {"keys": ["t"], "aggs": {"v": ["sum", "count"]}},
+     [Column("t", "text", [0, 1, 0, 1], dictionary=["y", "x"]),
+      Column("v", "int32", [1, 2, 3, 4], validity=[1, 0, 1, 0])]),
+    # group: int64 measure with an all-NULL group - exact int64 sum lane
+    ("group", "group_i64_measure_all_null",
+     {"keys": ["k"], "aggs": {"v": ["sum", "count"]}},
+     [Column("k", "int64", [2 ** 40, 2 ** 40, 2 ** 40 + 1]),
+      Column("v", "int64", [0, 0, 7], validity=[0, 0, 1])]),
+    # group: bool measure, all-NULL group - sum 0, count 0, mean NaN,
+    # min/max NaN in f64
+    ("group", "group_bool_all_null_measure",
+     {"keys": ["k"], "aggs": {"b": ["sum", "count", "mean", "min", "max"]}},
+     [Column("k", "int32", [1, 1, 2]),
+      Column("b", "bool", [1, 0, 1], validity=[0, 0, 1])]),
     # group: float32 min with an empty group promotes to float64
     ("group", "group_f32_empty_min",
      {"keys": ["k"], "aggs": {"f": ["min"], "w": ["count"]}},

@@ -106,7 +106,7 @@ test("S7: the Worker-backed runtime runs the full NFIX set in Chrome",
         { timeout: 240000 });
       const out = await page.evaluate(() => window.__s7);
       assert.equal(out.fatal, null, `page failed: ${out.fatal}\n${errors.join("\n")}`);
-      assert.ok(out.cases.length >= 112, `only ${out.cases.length} cases ran`);
+      assert.ok(out.cases.length >= 126, `only ${out.cases.length} cases ran`);
       const failed = out.cases.filter((r) => !r.ok);
       assert.deepEqual(failed.map((r) => `${r.file}: ${r.problems.join("; ")}`), []);
       // a missing extra must fail, not vanish from the loop

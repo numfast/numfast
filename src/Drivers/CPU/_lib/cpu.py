@@ -3785,34 +3785,35 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             _tcols = bufs.get(p["inputs"][1] + "#tuple_cols")
             if _tcols is not None:
                 # Generic tuple/composite path (Q36 4-col, CPU-only):
-                # validity AND over values + packed keys (pack validity
-                # already ANDs the 4 columns: NULL excluded), then the native
-                # sorted-tuple ids + dense aggregation. Never an int64 scalar
-                # pack as sole path, never a NumPy lexsort.
+                # the GROUP SET is the packed key's validity (a NULL key is
+                # in no group), then the native sorted-tuple ids + dense
+                # aggregation with each measure's own validity. Never an
+                # int64 scalar pack as sole path, never a NumPy lexsort.
                 gop = params["op"]
                 if gop not in ("sum", "count", "mean"):
                     raise err(
                         f"CPU driver: composite groupby op '{gop}' needs single-col keys",
                         fix="use sum/count/mean on tuple keys (min/max stay single-col)",
                     )
-                m = _valid_mask(bufs, *p["inputs"])
+                m = _valid_mask(bufs, p["inputs"][1])
                 keep = None if m is None else np.nonzero(np.asarray(m, dtype=bool))[0]
                 ccols = [(np.asarray(c) if keep is None else np.asarray(c)[keep])
                          for c in _tcols]
                 vv = np.asarray(v) if keep is None else np.asarray(v)[keep]
+                _pv = _measure_masks(bufs, [p["inputs"][0]], keep)
                 # Chain: tuple keys -> native dense carry -> explicit dict.
                 # Same result contract as the packed lane below; the tuple
                 # ukeys are the key representation, so a carry costs no int64
                 # round trip (see _key_store).
                 _carry, _tdec, gi_ms, agg_ms = _native_group_carry(
-                    ccols, [vv], ["v"], {"v": (gop,)}, [None], err,
+                    ccols, [vv], ["v"], {"v": (gop,)}, _pv, err,
                     tuple_keys=True)
                 _carry_result(p["out"], bufs, _carry, params,
                               lambda ct: _carry.to_dict_flat(gop, threads=ct))
                 bufs[p["out"] + "#strategy"] = "composite"
                 bufs[p["out"] + "#groupindex"] = {
                     "strategy": "composite",
-                    "reason": "tuple path: validity AND + " +
+                    "reason": "tuple path: key validity + " +
                               _tdec.get("reason", ""),
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
@@ -3823,28 +3824,33 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     f"CPU driver: unknown groupby op '{gop}'",
                     fix="use one of sum/count/mean/min/max (or groupby_multi for fused)",
                 )
-            m = _valid_mask(bufs, *p["inputs"])
-            kk = k if m is None else k[np.nonzero(m)[0]]
-            vv = v if m is None else v[np.nonzero(m)[0]]
+            # The GROUP SET is the key's validity alone (owner contract
+            # 2026-12-15): a measure's NULLs decide what that measure sees,
+            # never whether its group exists.
+            m = _valid_mask(bufs, p["inputs"][1])
+            keep = None if m is None else np.nonzero(m)[0]
+            kk = k if keep is None else k[keep]
+            vv = v if keep is None else v[keep]
+            _pv = _measure_masks(bufs, [p["inputs"][0]], keep)
             if not np.issubdtype(kk.dtype, np.integer):
                 raise err(
                     "CPU driver: groupby needs integer keys",
                     fix="encode categoricals to int codes first (encode_pattern/pack_keys)",
                 )
-            if gop in ("min", "max"):
-                # Grouped min/max through the native dense lanes: sorted-tuple
-                # ids + nf_group_accum_*; an empty group promotes to NaN
-                # exactly like _empty_as_nan. Invalid rows already compacted
-                # above (DELTA-3); empty -> empty dict.
+            if gop in ("min", "max") or _pv[0] is not None:
+                # Grouped min/max, or any aggregate over a measure with NULLs,
+                # through the native dense lanes: sorted-tuple ids +
+                # nf_group_accum_* with that measure's own valid mask; an
+                # empty group promotes to NaN exactly like _empty_as_nan.
                 _carry, gi_dec, gi_ms, agg_ms = _native_group_carry(
                     [np.asarray(kk)], [np.asarray(vv)], ["v"], {"v": (gop,)},
-                    [None], err)
+                    _pv, err)
                 _carry_result(p["out"], bufs, _carry, params,
                               lambda ct: _carry.to_dict_flat(gop, threads=ct))
                 bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
                 bufs[p["out"] + "#groupindex"] = {
                     "strategy": gi_dec["strategy"],
-                    "reason": gi_dec.get("reason", "") + "; minmax dense",
+                    "reason": gi_dec.get("reason", "") + "; per-measure valid",
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             # Native dense path (Planner owns selection; native is execution).
@@ -3967,8 +3973,9 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                         "CPU driver: composite groupby_multi needs sum/count/mean",
                         fix="use sum/count/mean on tuple keys (min/max stay single-col)",
                     )
-                m = _valid_mask(bufs, *p["inputs"]) if not multi else \
-                    _valid_mask(bufs, key_name)
+                # GROUP SET = the key's validity: a measure's NULLs decide
+                # what that measure sees, never who is in a group.
+                m = _valid_mask(bufs, key_name)
                 keep = None if m is None else np.nonzero(np.asarray(m, dtype=bool))[0]
                 ccols = [(np.asarray(c) if keep is None else np.asarray(c)[keep])
                          for c in _tcols]
@@ -3998,14 +4005,13 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 continue
             # GROUP SET = the key's validity (3VL: a row with a NULL key is
             # in no group). A measure column says what is MEASURED, not who
-            # is in a group, so it is deliberately NOT in this filter -- that
-            # AND is what made a multi-measure group share ONE row set, and
-            # therefore one count and mutually-losing sums. One measure keeps
-            # the old AND verbatim: there the two rules coincide, and §7 of
-            # KNOWN_LIMITATIONS (a group whose only rows are NULL vanishes)
-            # is pinned behaviour that must not move.
-            m = (_valid_mask(bufs, *p["inputs"]) if not multi
-                 else _valid_mask(bufs, key_name))
+            # is in a group, so it is deliberately NOT in this filter -- for
+            # ONE measure exactly as for SEVERAL (owner contract 2026-12-15).
+            # The AND over measures is what made a group share ONE row set,
+            # and therefore one count and mutually-losing sums; with a single
+            # measure it made an all-NULL group disappear. Each measure's own
+            # validity is applied below, in that measure's aggregate lane.
+            m = _valid_mask(bufs, key_name)
             keep = None if m is None else np.nonzero(m)[0]
             kk = k if keep is None else k[keep]
             vks = [(vv if keep is None else vv[keep]) for vv in vs]

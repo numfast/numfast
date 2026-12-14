@@ -3,10 +3,11 @@
 """ColumnCarry: primary internal groupby result (spec DELTA result-path).
 
 ukeys (int64 sorted) + counts (int64) + sums per column (int64/float64).
-`counts` is the group-set size and is shared; when measure columns carry
-NULLs each one counts its OWN valid rows, so those counts are kept per column
-and read back through counts_of(col). Mean is always derived sum/count
-(vectorized, cached) — never a second pass, never a per-key Python stage.
+`counts` is the group-set size (the key-valid rows of each group) and is
+shared; when measure columns carry NULLs each one counts its OWN valid rows,
+so those counts are kept per column and read back through counts_of(col).
+Mean is always derived sum/count (vectorized, cached) — never a second pass,
+never a per-key Python stage.
 Python dict is explicit compatibility materialization only (to_dict_*),
 never built on the hot path unless the caller asks for result='dict'.
 
@@ -60,14 +61,13 @@ class ColumnCarry:
     def counts_of(self, col):
         """The count lane of ONE measure column, in that column's own terms.
 
-        `counts` is the group-set size: the number of rows that survived the
-        validity AND over every input, and it is therefore ONE array for the
-        whole carry. That is the right answer for a single measure column, and
-        for no others: a multi-measure group where one column has NULLs counts
-        each column over its OWN valid rows, and those counts differ per
-        column. Columns without a per-column lane fall back to the shared
-        array -- same object, so nothing is recomputed and a no-NULL carry
-        behaves exactly as before.
+        `counts` is the group-set size: the number of key-valid rows in each
+        group, and it is therefore ONE array for the whole carry. That is the
+        right answer for a measure column with no NULLs, and for no others: a
+        group where one column has NULLs counts each column over its OWN
+        valid rows, and those counts differ per column. Columns without a
+        per-column lane fall back to the shared array -- same object, so
+        nothing is recomputed and a no-NULL carry behaves exactly as before.
         """
         n = self._counts_d.get(col)
         return self.counts if n is None else n

@@ -1978,7 +1978,12 @@ def sort_perm_impl(keys, descending=False):
 
 
 def _gb_keep(names, bufs):
-    """AND of validity sidecars (DELTA-3 mirror); None if no NA present."""
+    """AND of validity sidecars (DELTA-3 mirror); None if no NA present.
+
+    This is the elementwise row-mask rule (compare/mask). Grouping must pass
+    the KEY names only: the group set is decided by the grouping keys, never
+    by a measure (owner contract 2026-12-15).
+    """
     masks = [bufs[n + "#validity"] for n in names if n + "#validity" in bufs]
     if not masks:
         return None
@@ -2069,7 +2074,9 @@ def _gb_unscale(sums_phys, counts, scale, offset):
     c = _np.ascontiguousarray(counts, dtype=_np.float64)
     s = _np.ascontiguousarray(sums_phys, dtype=_np.float64)
     sums = s * sc + off * c
-    means = _np.ascontiguousarray(s * sc / _np.maximum(c, 1.0) + off)
+    means = _np.full(c.shape, _np.nan, dtype=_np.float64)
+    _np.divide(s * sc, c, out=means, where=c > 0)
+    means = _np.ascontiguousarray(means + off)
     return sums, means
 
 
@@ -2122,13 +2129,31 @@ def _gb_compact(counts, sums_list):
     return uk, counts[nz], [s[nz] for s in sums_list]
 
 
+def _gb_valid_counts(keys, valid, ukeys):
+    """Per-group valid-row count for ONE measure over the shared key set.
+
+    None when the measure has no validity sidecar (the group-set size is then
+    its count). Otherwise the invalid rows stay in the row space but are not
+    counted; a group whose rows are all NULL answers 0, not a missing group.
+    """
+    if valid is None:
+        return None
+    ukeys = _np.asarray(ukeys, dtype=_np.int64)
+    if ukeys.size == 0:
+        return _np.zeros(0, dtype=_np.int64)
+    kk = _np.asarray(keys, dtype=_np.int64)
+    span = int(ukeys[-1]) + 1
+    c = _np.bincount(kk[_np.asarray(valid, dtype=bool)], minlength=span)
+    return _np.ascontiguousarray(c[ukeys].astype(_np.int64))
+
+
 def _gb_flat(ukeys, counts, sums, op):
     """Mirror ColumnCarry.to_dict_flat (threads=1): scalar types identical."""
     kl = ukeys.tolist()
     if op == "count":
         return {k: c for k, c in zip(kl, counts.tolist())}
     if op == "mean":
-        ml = (sums.astype(_np.float64) / counts).tolist()
+        ml = _gb_means(sums, counts, True).tolist()
         return {k: float(m) for k, m in zip(kl, ml)}
     return {k: s for k, s in zip(kl, sums.tolist())}
 
@@ -2156,25 +2181,29 @@ def _gb_single(ukeys, counts, sums, means, ops):
     return {kl[i]: {"mean": ml[i]} for i in range(n)}
 
 
-def _gb_multi(ukeys, counts, cols, sums_list, means_list, ops_map):
-    """Mirror ColumnCarry._dict_multi_from (threads=1 branch shape)."""
+def _gb_multi(ukeys, counts_list, cols, sums_list, means_list, ops_map):
+    """Mirror ColumnCarry._dict_multi_from (threads=1 branch shape).
+
+    counts_list is per MEASURE: each column counts its own valid rows, so a
+    group can exist with count 0 for one column and nonzero for another.
+    """
     kl = ukeys.tolist()
-    cl = counts.tolist()
+    cl = [c.tolist() for c in counts_list]
     col_data = []
-    for c, sums, means in zip(cols, sums_list, means_list):
+    for j, (c, sums, means) in enumerate(zip(cols, sums_list, means_list)):
         ops = ops_map[c]
         sl = sums.tolist() if "sum" in ops else None
         ml = list(means.tolist()) if means is not None else None
-        col_data.append((c, sl, ml, ops))
+        col_data.append((c, sl, ml, cl[j], ops))
     res = {}
     for i in range(len(kl)):
         cell = {}
-        for c, sl, ml, ops in col_data:
+        for c, sl, ml, clj, ops in col_data:
             sub = {}
             if "sum" in ops:
                 sub["sum"] = sl[i]
             if "count" in ops:
-                sub["count"] = cl[i]
+                sub["count"] = clj[i]
             if "mean" in ops:
                 sub["mean"] = ml[i]
             cell[c] = sub
@@ -2183,9 +2212,13 @@ def _gb_multi(ukeys, counts, cols, sums_list, means_list, ops_map):
 
 
 def _gb_means(sums, counts, want):
+    """sums/counts, NaN where count is 0 (an empty mean, never a warning)."""
     if not want:
         return None
-    return _np.ascontiguousarray(sums.astype(_np.float64) / counts)
+    c = _np.asarray(counts, dtype=_np.float64)
+    out = _np.full(c.shape, _np.nan, dtype=_np.float64)
+    _np.divide(_np.asarray(sums, dtype=_np.float64), c, out=out, where=c > 0)
+    return _np.ascontiguousarray(out)
 
 
 # ADR-004 section 3.1: three DIFFERENT limits, each with its own source.
@@ -3236,12 +3269,25 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
                           fix="use one of sum/count/mean "
                               "(or groupby_multi for fused)",
                           doc="")
-            keep = _gb_keep(p["inputs"], bufs)
+            # The GROUP SET is the key's validity alone (owner contract
+            # 2026-12-15): a measure's NULLs decide what that measure sees,
+            # never whether its group exists. Invalid measure rows are kept in
+            # the row space, filled with the aggregate identity, and counted
+            # per measure.
+            keep = _gb_keep([p["inputs"][1]], bufs)
             if keep is not None:
                 ix = _np.flatnonzero(keep)
-                kk, vv = k[ix], v[ix]
+                kk = k[ix]
             else:
-                kk, vv = k, v
+                kk = k
+            mv = bufs.get(p["inputs"][0] + "#validity")
+            if mv is not None:
+                mv = _np.asarray(mv, dtype=bool).ravel()
+                if keep is not None:
+                    mv = mv[keep]
+                vv = _np.where(mv, v[keep] if keep is not None else v, 0)
+            else:
+                vv = v[keep] if keep is not None else v
             _gb_reject_scaled_keys(bufs, [p["inputs"][1]], err,
                                    f"groupby '{p['out']}'")
             vsc = _gb_scaled_sidecar(bufs, p["inputs"][0])
@@ -3249,16 +3295,20 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
                 phys = _np.ascontiguousarray(vv, dtype=_np.int32)
                 counts, (sums_phys,) = groupby_dense_impl(kk, [(phys, "int32")])
                 uk, cc, (ss_phys,) = _gb_compact(counts, [sums_phys])
+                vc = _gb_valid_counts(kk, mv, uk)
+                oc = cc if vc is None else vc
                 if gop == "count":
-                    bufs[p["out"]] = _gb_flat(uk, cc, ss_phys, "count")
+                    bufs[p["out"]] = _gb_flat(uk, oc, ss_phys, "count")
                 else:
-                    sums_log, _ = _gb_unscale(ss_phys, cc, *vsc)
-                    bufs[p["out"]] = _gb_flat(uk, cc, sums_log, gop)
+                    sums_log, _ = _gb_unscale(ss_phys, oc, *vsc)
+                    bufs[p["out"]] = _gb_flat(uk, oc, sums_log, gop)
             else:
                 kind = _gb_vkind(vv, err, f"groupby '{p['out']}'")
                 counts, (sums,) = groupby_dense_impl(kk, [(vv, kind)])
                 uk, cc, (ss,) = _gb_compact(counts, [sums])
-                bufs[p["out"]] = _gb_flat(uk, cc, ss, gop)
+                vc = _gb_valid_counts(kk, mv, uk)
+                bufs[p["out"]] = _gb_flat(uk, cc if vc is None else vc,
+                                         ss, gop)
         elif op == "groupby_multi":
             if params.get("result", "dict") == "carry":
                 raise err("GPU driver: groupby_multi result='carry' CPU-only "
@@ -3284,13 +3334,26 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
                         "GPU driver: groupby_multi values/keys size mismatch",
                         fix="pass equal-length values and keys",
                         doc="")
-            keep = _gb_keep(p["inputs"], bufs)
+            # GROUP SET = key validity alone (owner contract 2026-12-15),
+            # exactly as in the single-measure branch above. Each measure
+            # keeps its own validity: invalid rows stay in the row space,
+            # filled with the aggregate identity, and are counted per measure.
+            keep = _gb_keep([key_name], bufs)
             if keep is not None:
                 ix = _np.flatnonzero(keep)
                 kk = k[ix]
-                vks = [vv[ix] for vv in vs]
             else:
-                kk, vks = k, vs
+                kk = k
+            vks, mvs = [], []
+            for vv, c in zip(vs, cols):
+                mv = bufs.get(c + "#validity")
+                if mv is not None:
+                    mv = _np.asarray(mv, dtype=bool).ravel()
+                    if keep is not None:
+                        mv = mv[keep]
+                vv = vv if keep is None else vv[keep]
+                vks.append(_np.where(mv, vv, 0) if mv is not None else vv)
+                mvs.append(mv)
             _gb_reject_scaled_keys(bufs, [key_name], err,
                                    f"groupby_multi '{p['out']}'")
             scales = [_gb_scaled_sidecar(bufs, c) for c in cols]
@@ -3307,10 +3370,14 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
             counts, sums_list = groupby_dense_impl(
                 kk, [(vv, kd) for vv, kd in zip(phys_cols, kinds)])
             uk, cc, ss_list = _gb_compact(counts, sums_list)
+            vc_list = []
+            for mv in mvs:
+                vc = _gb_valid_counts(kk, mv, uk)
+                vc_list.append(cc if vc is None else vc)
             unscaled_sums, unscaled_means = [], []
-            for ss_phys, vsc, c in zip(ss_list, scales, cols):
+            for ss_phys, vsc, c, vc in zip(ss_list, scales, cols, vc_list):
                 if vsc is not None:
-                    s_log, m_log = _gb_unscale(ss_phys, cc, *vsc)
+                    s_log, m_log = _gb_unscale(ss_phys, vc, *vsc)
                     unscaled_sums.append(s_log)
                     unscaled_means.append(m_log)
                 else:
@@ -3321,14 +3388,14 @@ def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
                 want = ops_map[c]
                 ss = unscaled_sums[0]
                 mm = (unscaled_means[0] if scales[0] is not None
-                      else _gb_means(ss, cc, "mean" in want))
-                bufs[p["out"]] = _gb_single(uk, cc, ss, mm, want)
+                      else _gb_means(ss, vc_list[0], "mean" in want))
+                bufs[p["out"]] = _gb_single(uk, vc_list[0], ss, mm, want)
             else:
                 s_out = unscaled_sums
                 m_out = [(unscaled_means[i] if scales[i] is not None
-                          else _gb_means(ss, cc, "mean" in ops_map[c]))
+                          else _gb_means(ss, vc_list[i], "mean" in ops_map[c]))
                          for i, (ss, c) in enumerate(zip(unscaled_sums, cols))]
-                bufs[p["out"]] = _gb_multi(uk, cc, cols, s_out, m_out,
+                bufs[p["out"]] = _gb_multi(uk, vc_list, cols, s_out, m_out,
                                            ops_map)
         elif op == "sort":
             if len(p["inputs"]) != 1:

@@ -811,6 +811,212 @@
    ]
   },
   {
+   "file": "group_single_all_null_measure.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.sum",
+    "v.count",
+    "v.mean",
+    "v.min",
+    "v.max"
+   ]
+  },
+  {
+   "file": "group_single_all_null_measure_text_key.nfix",
+   "inputs": [
+    "t",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "t",
+    "v.sum",
+    "v.count",
+    "v.mean"
+   ]
+  },
+  {
+   "file": "group_multi_measure_mixed_nulls.nfix",
+   "inputs": [
+    "k",
+    "a",
+    "b"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "a.sum",
+    "a.count",
+    "a.mean",
+    "a.min",
+    "b.sum",
+    "b.count"
+   ]
+  },
+  {
+   "file": "group_null_key_vs_null_measure.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.sum",
+    "v.count"
+   ]
+  },
+  {
+   "file": "group_bool_minmax_i64_keys.nfix",
+   "inputs": [
+    "k",
+    "b"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "b.min",
+    "b.max"
+   ]
+  },
+  {
+   "file": "group_nunique_only_all_null.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.nunique"
+   ]
+  },
+  {
+   "file": "group_nunique_all_null_with_count.nfix",
+   "inputs": [
+    "k",
+    "v",
+    "w"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.nunique",
+    "w.count"
+   ]
+  },
+  {
+   "file": "group_single_partial_null_measure.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.sum",
+    "v.count",
+    "v.mean",
+    "v.min",
+    "v.max"
+   ]
+  },
+  {
+   "file": "group_empty_i64_bool.nfix",
+   "inputs": [
+    "k",
+    "b"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "b.sum",
+    "b.count",
+    "b.min",
+    "b.max"
+   ]
+  },
+  {
+   "file": "group_multi_all_null_measures.nfix",
+   "inputs": [
+    "k",
+    "a",
+    "b"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "a.sum",
+    "a.count",
+    "b.sum",
+    "b.count",
+    "b.mean"
+   ]
+  },
+  {
+   "file": "group_float_all_null_measure.nfix",
+   "inputs": [
+    "k",
+    "d"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "d.sum",
+    "d.count",
+    "d.mean",
+    "d.min",
+    "d.max"
+   ]
+  },
+  {
+   "file": "group_text_key_mixed_null_measure.nfix",
+   "inputs": [
+    "t",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "t",
+    "v.sum",
+    "v.count"
+   ]
+  },
+  {
+   "file": "group_i64_measure_all_null.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.sum",
+    "v.count"
+   ]
+  },
+  {
+   "file": "group_bool_all_null_measure.nfix",
+   "inputs": [
+    "k",
+    "b"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "b.sum",
+    "b.count",
+    "b.mean",
+    "b.min",
+    "b.max"
+   ]
+  },
+  {
    "file": "group_f32_empty_min.nfix",
    "inputs": [
     "k",

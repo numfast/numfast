@@ -244,7 +244,7 @@ buffer plus a scalar, so there is no lowering that would have been correct.
 On a `Series`, decode with `to_numpy()` first; `* 2` then means what pandas
 says it means.
 
-## 8. `group` silently drops a key whose measure is entirely NULL — **PROVEN, and it is silent**
+## 8. `group` dropped a key whose measure is entirely NULL — **FIXED**
 
 **MEASURED** 2026-10-04. `k = [1, 1, 2]` (no NULLs in the key, so the §5 guard
 does not fire), `v = [NULL, NULL, 5.0]`:
@@ -253,22 +253,30 @@ does not fire), `v = [NULL, NULL, 5.0]`:
 group('k', {'v': ('sum', 'count')})  ->  k=[2],  v.sum=[5.0],  v.count=[1]
 ```
 
-Key `1` is **gone**. Its measure was NULL on every one of its rows, and the
-group vanished with no exception and no warning. `count` reports 1, not 0, so
-the surviving row's own numbers are right; what is missing is the group.
+Key `1` was **gone**. Its measure was NULL on every one of its rows, and the
+group vanished with no exception and no warning. `count` reported 1, not 0.
 
-**Consequence for you.** After a `group`, check that the number of output rows
-equals the number of distinct keys you expected. `count` alone will not tell
-you — compare the key set.
+**FIXED 2026-12-15 (owner contract).** The GROUP SET is decided by the grouping
+KEYS alone, in Python, Node and the Browser, on CPU and GPU, for ONE measure
+exactly as for several. A measure's NULLs decide what that measure sees, never
+whether a group exists. The same input now answers:
 
-**Scope: ONE measure column.** §8b records the multi-measure case, where this
-does **not** happen: with two or more measures the group set comes from the KEY
-alone, so a key whose measures are all NULL is still a group — each measure
-reports `count=0`, `sum=0`, `mean=NaN` there. The single-measure behaviour is
-the pinned one and is unchanged.
+```
+group('k', {'v': ('sum', 'count')})  ->  k=[1, 2],  v.sum=[0.0, 5.0],  v.count=[0, 1]
+```
 
-**Not fixed here.** Same reason as §7: the fix is in the grouping path, outside
-the publication gate's write scope. Recorded, not fixed.
+A key whose rows are all NULL for a measure reports `sum=0`, `count=0`,
+`mean=NaN`, `min/max=NaN` for that measure - an existing group with an empty
+aggregate, never a missing row. The multi-measure rule §8b records is now the
+one rule; the old single-measure AND of key and measure validity is gone.
+
+**Unchanged.** What an aggregate computes over a measure's own valid rows
+(`sum`/`count`/`mean`/`min`/`max`/`nunique`) is exactly as before, including
+`nunique` counting distinct valid values. A NULL KEY is still refused (§5).
+
+**Consequence for you.** The number of output rows equals the number of
+distinct non-NULL key values, whatever the measures contain. `count` can be 0
+in a row that exists.
 
 ## 8b. Multi-measure `group` with NULLs — **FIXED (was silent corruption)**
 
@@ -297,7 +305,8 @@ different row sets collapsed into their intersection. `count` then read
 `ColumnCarry.counts`, a single per-group array that was never keyed by column,
 so every measure reported the same number; `sums` read `carry.sums[node]`, which
 *is* keyed, and lost the rows that were NULL only in a sibling column. One
-column per call hid it: the AND over a single measure is exactly right.
+column per call hid it: with a single measure the AND is the same row set
+unless a whole group is NULL, so it only showed as the vanished group of §8.
 
 **FIXED 2026-10-09.** The GROUP SET is the key's validity alone (3VL: a NULL key
 is in no group); a measure column's NULLs decide what *that measure sees*, not
@@ -315,8 +324,9 @@ equivalent, where the suite cannot run (`framework-builder/` absent), is
 
 **Not changed.** Multi-measure `group` no longer raises — the `ValueError` this
 section used to record is gone, because the lowering works and the numbers were
-the problem, not the shape. Single-measure `group` keeps its §8 behaviour, and a
-multi-measure `group` with no NULLs is byte-identical to before.
+the problem, not the shape. A multi-measure `group` with no NULLs is
+byte-identical to before. The single-measure rule that used to differ is now the
+same rule (§8, owner contract 2026-12-15).
 
 **Release state: this fix is UNCOMMITTED and UNRELEASED.** Released 0.2.1
 raises on every multi-measure `group` and has no `counts_of` at all, so
@@ -326,12 +336,13 @@ everything above describes this tree only.
 `carry.counts_of(col)`. `carry.counts` is the group-set size and is one array
 for the whole carry.
 
-**GPU. Still open, and not reachable from the facade today.** The same
-validity-AND is at `src/Drivers/GPU/_lib/gpu.py:3067` (`_gb_keep` at `:1921`).
-`groupby_multi` with `result='carry'` is CPU-only and the GPU driver refuses it
-loudly (`gpu.py:3044`), so the facade cannot reach a silent answer there — but a
-hand-built `result='dict'` GPU node still ANDs every input's validity. Fixing
-the CPU side does not fix this.
+**GPU. Fixed for the dict lane (owner contract 2026-12-15).** The GPU group
+nodes used to AND every input's validity through `_gb_keep`; they now keep rows
+by the KEY's validity and give each measure its own valid mask and count
+(`src/Drivers/GPU/_lib/gpu.py`). `groupby_multi` with `result='carry'` stays
+CPU-only and the GPU driver refuses it loudly, so the facade still routes
+grouping to the CPU; a hand-built `result='dict'` GPU node now returns the same
+groups and values as the CPU. Pinned by `tests/fast/test_ops_gpu_groupby.py`.
 
 ## 9. `sort` is stable, but a tie is not broken by anything — **PROVEN (FROZEN)**
 

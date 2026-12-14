@@ -93,10 +93,10 @@ the current API does **not** provide a GPU-resident Table/Series; operation
 results are returned to host memory. **No GPU speedup is claimed.** Asking for
 `backend='gpu'` on a CPU-only operation raises rather than falling back.
 
-**One known silent case.** `group` drops a key whose measure is entirely NULL: no
-exception, no warning, one group missing. Check the output row count against the
-distinct key count. Also: `to_numpy()` reads an integer NULL as `0` — use
-`to_pandas()`.
+**Group semantics.** The grouping keys decide the group set, in every runtime:
+a key whose measure is entirely NULL is still a group, and that measure answers
+`sum=0`, `count=0`, `mean=NaN`, `min/max=NaN`. Also: `to_numpy()` reads an
+integer NULL as `0` — use `to_pandas()`.
 
 The complete register, with a certainty tag and a reproduction on every entry, is
 [`KNOWN_LIMITATIONS.md`](https://github.com/numfast/numfast/blob/main/KNOWN_LIMITATIONS.md).

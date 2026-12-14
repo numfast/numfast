@@ -166,6 +166,68 @@ def test_gpu_groupby_evaluate_runtime_path(kernel):
     assert res["execution_info"]["requested"] == "gpu"
 
 
+def _same_dict(got, want, path="result"):
+    """NaN-aware equality for the grouped dict shapes (NaN == NaN here)."""
+    assert type(got) is type(want), f"{path}: {type(got)} != {type(want)}"
+    if isinstance(got, dict):
+        assert list(got) == list(want), f"{path}: keys/order differ"
+        for k in want:
+            _same_dict(got[k], want[k], f"{path}[{k!r}]")
+        return
+    if isinstance(got, float) and got != got:
+        assert want != want, f"{path}: NaN != {want!r}"
+        return
+    assert got == want, f"{path}: {got!r} != {want!r}"
+
+
+@pytest.mark.fast
+def test_gpu_groupby_dict_with_nulls_keeps_the_key_set(kernel):
+    """The hand-built result='dict' node follows the GROUP rule: a measure's
+    NULLs never remove a group (owner contract 2026-12-15). GPU and CPU must
+    agree on data AND on which keys exist."""
+    a = kernel.alias
+    K = np.array([1, 1, 2, 2, 3], dtype=np.int32)
+    V = np.array([10, 20, 30, 40, 50], dtype=np.int32)
+    v = np.array([1, 0, 1, 0, 0], dtype=bool)  # group 3 is all-NULL
+    for op in ("sum", "count", "mean"):
+        jobs = [a["ir_series"]("v", V, "int32", validity=v),
+                a["ir_series"]("k", K),
+                a["ir_groupby"]("g", "v", "k", op)]
+        want = _cpu(a, jobs)["g"]
+        got = _gpu(a, jobs)["g"]
+        assert list(got) == [1, 2, 3], f"op={op}: group 3 is missing"
+        if op == "mean":
+            assert got[3] != got[3], "the all-NULL group mean is not NaN"
+        else:
+            assert got[3] == 0, f"op={op}: the all-NULL group is not 0"
+        _same_dict(got, want, f"single.{op}")
+
+
+@pytest.mark.fast
+def test_gpu_groupby_multi_dict_with_nulls_keeps_the_key_set(kernel):
+    """Multi-measure result='dict': one measure all-NULL in a group, another
+    all-NULL in a different group; the key set stays and each column keeps
+    its own count."""
+    a = kernel.alias
+    K = np.array([1, 1, 2, 2, 3], dtype=np.int32)
+    V1 = np.array([10, 20, 30, 40, 50], dtype=np.int32)
+    v1 = np.array([1, 0, 1, 0, 0], dtype=bool)  # group 3 all-NULL
+    V2 = np.array([5, 6, 7, 8, 9], dtype=np.int32)
+    v2 = np.array([1, 1, 0, 0, 0], dtype=bool)  # groups 2, 3 all-NULL
+    ops = {"v1": ("sum", "count", "mean"), "v2": ("sum", "count", "mean")}
+    jobs = [a["ir_series"]("v1", V1, "int32", validity=v1),
+            a["ir_series"]("v2", V2, "int32", validity=v2),
+            a["ir_series"]("k", K),
+            a["ir_groupby_multi"]("g", ["v1", "v2"], "k", ops)]
+    want = _cpu(a, jobs)["g"]
+    got = _gpu(a, jobs)["g"]
+    assert list(got) == [1, 2, 3], "a NULL measure deleted a group"
+    _same_dict(got, want, "multi")
+    assert got[3]["v1"]["count"] == 0 and got[3]["v1"]["sum"] == 0
+    assert got[2]["v2"]["count"] == 0 and got[3]["v2"]["count"] == 0
+    assert got[1]["v2"]["count"] == 2
+
+
 @pytest.mark.fast
 def test_gpu_groupby_explicit_errors(kernel):
     a = kernel.alias

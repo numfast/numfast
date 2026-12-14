@@ -169,13 +169,13 @@ def test_multi_measure_equals_the_same_column_measured_alone(kernel):
 
 @pytest.mark.fast
 def test_group_set_comes_from_the_key_not_from_the_measures(kernel):
-    """A NULL in a measure must not delete a group from a multi-measure
-    group. With `a` NULL on every row of the last key, that key is still a
-    group: `a` reports count 0, sum 0, mean NaN, and `b` is unaffected.
+    """A NULL in a measure must not delete a group, with ONE measure exactly
+    as with several. With `a` NULL on every row of the last key, that key is
+    still a group: `a` reports count 0, sum 0, mean NaN, and `b` is unaffected.
 
-    Single-measure keeps the documented §7 behaviour (KNOWN_LIMITATIONS):
-    there the group still vanishes. That difference is the point -- measure
-    validity and group membership are two different questions."""
+    The single-measure call follows the same rule (owner contract
+    2026-12-15): measure validity and group membership are two different
+    questions."""
     a = kernel.alias
     import numpy as np                                            # noqa: PLC0415
 
@@ -198,8 +198,12 @@ def test_group_set_comes_from_the_key_not_from_the_measures(kernel):
             a["ir_series"]("k", k, "int32"),
             a["ir_groupby_multi"]("g", "a", "k", OPS, result="carry")]
     solo = _bufs(a, jobs)["g"]
-    assert dead not in set(np.asarray(solo.ukeys,
-                                      dtype=np.int64).tolist())
+    skeys = np.asarray(solo.ukeys, dtype=np.int64)
+    assert dead in set(skeys.tolist()), "a NULL measure deleted the group"
+    j = int(np.flatnonzero(skeys == dead)[0])
+    assert int(np.asarray(solo.counts_of("a"))[j]) == 0
+    assert float(np.asarray(solo.sums["a"])[j]) == 0.0
+    assert np.isnan(float(np.asarray(solo.means("a"))[j]))
 
 
 @pytest.mark.fast

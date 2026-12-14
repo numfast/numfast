@@ -347,7 +347,7 @@ reproduction; a tag without a reproduction is not a claim. The short version:
 | Absent | the `window` verb, `replace`, `fill_null` — reasons above (rolling aggregates are `Expr.rolling`) |
 | Refused | `group` on a NULL key — a NULL group is *absent*, not wrong, and cannot be told apart from an answer |
 | Refused | arithmetic on a TEXT column — it computed on dictionary codes (ranks, not values); all six operators now refuse, and `str_len()` is the honest route |
-| Silent | `group` drops a key whose measure is entirely NULL. Documented, not fixed: fixing it means changing the grouping path. |
+| Kept | `group` keeps a key whose measure is entirely NULL: that measure answers `sum=0`, `count=0`, `mean=NaN`, `min/max=NaN`. The grouping keys decide the group set, in every runtime. |
 | Mismatch | `to_numpy()` reads an integer NULL as `0`; use `to_pandas()` |
 | Refused | `group` with more than one measure column raises |
 | Driver | GPU sort needs a power-of-two valid-row count, and refuses `int64`/`float64` keys |

@@ -1067,11 +1067,11 @@ export class WasmExecutor implements Executor {
    *
    * Semantics copied from the CPU driver:
    * - NULL keys are refused by the facade;
-   * - with ONE measure the row set is the AND of key and measure validity
-   *   (a group whose only rows are NULL vanishes - pinned v0 behaviour);
-   * - with SEVERAL measures the group set is the key validity alone and each
-   *   measure is aggregated over its own valid rows (`counts_of`), so a
-   *   measure can have count 0 in an existing group;
+   * - the GROUP SET is the key validity alone, whatever the number of
+   *   measures (owner contract 2026-12-15): a measure's validity decides what
+   *   that measure sees, never whether a group exists. A measure can have
+   *   count 0 in an existing group (sum 0, mean NaN, min/max NaN);
+   * - each measure is aggregated over its own valid rows (`counts_of`);
    * - keys are sorted ascending (TEXT by dictionary rank);
    * - integer sums wrap int64; means are f64 `sum/count` (NaN at count 0);
    * - an int min/max column with any empty group becomes f64 with NaN there
@@ -1136,11 +1136,10 @@ export class WasmExecutor implements Executor {
       return this._groupedEmpty(keys, measures, composite);
     }
 
-    // --- group-set row mask (single measure: AND key+measure; else keys)
-    const single = measures.length === 1;
-    const keep = single
-      ? this._andAllValidity([...keys, measures[0].series])
-      : this._andAllValidity(keys);
+    // --- group-set row mask: the KEYS decide who is in a group, never a
+    // measure. One and several measures follow the same rule; a measure's
+    // validity is applied inside its own aggregate lane below.
+    const keep = this._andAllValidity(keys);
 
     // --- compact every key and measure by that mask (same row space)
     const keyBufs = keys.map((k) => this._maybeFilter(this._seriesBuf(k), keep));
@@ -1434,8 +1433,9 @@ export class WasmExecutor implements Executor {
   /** Distinct values per group: sort by value, then count run starts. */
   private _nunique(series: Buf, gid: Buf, ng: number): BigInt64Array {
     // Per-measure validity: a NULL row is not a distinct value (the CPU's
-    // count_distinct receives the validity mask). The single-measure path is
-    // already compacted, so this filter is a no-op there.
+    // count_distinct receives the validity mask). Rows are already compacted
+    // by the key validity, so this only drops the measure's own NULLs:
+    // a group that exists with no valid value answers 0.
     let vals = series;
     let groups = gid;
     if (series.validity !== null) {

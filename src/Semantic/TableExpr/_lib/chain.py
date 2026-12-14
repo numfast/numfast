@@ -1537,6 +1537,17 @@ class Chain:
             # chain below would otherwise drop it (D3). Read-only surface,
             # no strategy/numerics change.
             ginfo = self._buffers().get(gnode + "#groupindex")
+        elif nuniq:
+            # A nunique-only call still needs the KEY group set: an existing
+            # group whose values are all NULL must answer 0, not vanish
+            # (owner contract 2026-12-15). One internal count aggregation
+            # materialises the carry the group set is read from; its values
+            # are never exposed.
+            node = self._need(self._col(nuniq[0], "group"))
+            gnode = self._emit("groupby_multi", self._next("G"), [node], knode,
+                              {node: ("count",)}, result="carry")
+            carry = self._buffers()[gnode + "#carry"]
+            ginfo = self._buffers().get(gnode + "#groupindex")
 
         distinct = {}
         for col_name in nuniq:
@@ -1591,10 +1602,14 @@ class Chain:
             for agg in ops_t:
                 field = f"{col_name}.{agg}"
                 if agg == "nunique":
+                    # A group that exists but has no valid value for this
+                    # measure is absent from the count_distinct dict; its
+                    # nunique is 0, exactly like TS (owner contract
+                    # 2026-12-15), never a KeyError.
                     lut = distinct[col_name]
                     cols[field] = Col(field, "int64", None, values=(
                         np.ascontiguousarray(np.asarray(
-                            [lut[int(k)] for k in ukeys.tolist()],
+                            [lut.get(int(k), 0) for k in ukeys.tolist()],
                             dtype=np.int64))))
                     continue
                 if agg == "count":
