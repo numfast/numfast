@@ -10,8 +10,10 @@ manifest wiring (alias/mods/setup) happens only after proof.
 Contract: every wrapper has identical outputs with backend available or
 not (available=False never breaks correctness, only speed). Backend
 absence (missing DLL, NUMFAST_NATIVE_DISABLE=1) -> numpy fallback.
-EXCEPTION: the Window `rolling_agg` wrappers have NO fallback - the CPU
-driver refuses loudly when the rolling symbols are absent (WINDOW_CONTRACT).
+EXCEPTIONS (NO fallback, a NAMED RuntimeError instead): the Window
+`rolling_agg` wrappers (WINDOW_CONTRACT) and the S8 relational wrappers
+compare/where/gather/mask/select/cumsum/shift/reduce -- the Rust kernels
+are their only production compute path.
 """
 
 # ONE documented exception to the NO-INTERNAL-IMPORTS rule above:
@@ -67,6 +69,10 @@ _shift_ok = None  # memoized shift entry points (same optional-ABI discipline)
 _map_ok = None  # memoized map entry points (same optional-ABI discipline)
 _cumsum_ok = None  # memoized cumsum entry points (same optional-ABI discipline)
 _rolling_ok = None  # memoized rolling entry points (Window: NO fallback)
+_compare_ok = None  # memoized compare entry points (S8: NO fallback)
+_where_ok = None  # memoized where entry points (S8: NO fallback)
+_gather_ok = None  # memoized gather entry points (S8: NO fallback)
+_reduce_ok = None  # memoized reduce entry points (S8: NO fallback)
 
 
 def _abi_key():
@@ -96,7 +102,8 @@ def _abi_key():
 def _probe():
     global _lib, _why, _probe_env, _lib_gen
     global _select_ok, _shift_ok, _map_ok, _cumsum_ok
-    global _rolling_ok, _rng_ok
+    global _rolling_ok, _rng_ok, _compare_ok, _where_ok, _gather_ok
+    global _reduce_ok
     key = (os.environ.get("NUMFAST_NATIVE_DISABLE"),
            os.environ.get("NUMFAST_NATIVE_DLL", _DLL_DEFAULT))
     if key == _probe_env and _why != "unprobed":
@@ -111,6 +118,10 @@ def _probe():
     _map_ok = None  # DLL identity changed -> re-probe map entry points
     _cumsum_ok = None  # DLL identity changed -> re-probe cumsum entry points
     _rolling_ok = None  # DLL identity changed -> re-probe rolling entry points
+    _compare_ok = None  # DLL identity changed -> re-probe compare entry points
+    _where_ok = None  # DLL identity changed -> re-probe where entry points
+    _gather_ok = None  # DLL identity changed -> re-probe gather entry points
+    _reduce_ok = None  # DLL identity changed -> re-probe reduce entry points
     # argtypes are set on the CDLL OBJECT, so a new CDLL has none. Without
     # this reset `_rng_ok` stays True and `_req_rng()` hands out the fresh
     # un-argtyped lib: every RNG call then raises ctypes.ArgumentError
@@ -180,16 +191,15 @@ def _req_select():
         try:
             _lib.nf_select_count.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
             _lib.nf_select_count.restype = ctypes.c_int64
-            _lib.nf_select_scatter_i32.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_select_scatter_i32.restype = ctypes.c_int32
-            _lib.nf_select_scatter_f32.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_select_scatter_f32.restype = ctypes.c_int32
-            _lib.nf_select_scatter_f64.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_select_scatter_f64.restype = ctypes.c_int32
-            _lib.nf_select_scatter_i64.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_select_scatter_i64.restype = ctypes.c_int32
-            _lib.nf_select_scatter_u8.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_select_scatter_u8.restype = ctypes.c_int32
+            # The scatter lanes return i64 (rows written), matching
+            # nf_select_count -- abi/census.json is the ABI authority.
+            for _name in ("nf_select_scatter_i32", "nf_select_scatter_f32",
+                          "nf_select_scatter_f64", "nf_select_scatter_i64",
+                          "nf_select_scatter_u8"):
+                _fn = getattr(_lib, _name)
+                _fn.argtypes = [ctypes.c_void_p] * 2 + [
+                    ctypes.c_size_t, ctypes.c_void_p]
+                _fn.restype = ctypes.c_int64
             _lib.nf_mask_and.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
             _lib.nf_mask_and.restype = ctypes.c_int32
             _lib.nf_mask_or.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t, ctypes.c_void_p]
@@ -796,7 +806,8 @@ def fused_sum_count(keys, vals, g):
     keys = np.ascontiguousarray(keys, dtype=np.int32)
     vals = np.ascontiguousarray(vals, dtype=np.float64)
     if not available():
-        return _fb_sum_count(keys, vals, g)
+        raise RuntimeError(
+            "native_cpu: group aggregation backend unavailable (%s)" % _why)
     lib = _req_native()
     sums = np.zeros(g)
     counts = np.zeros(g, dtype=np.int64)
@@ -811,7 +822,8 @@ def multi_sum_count(keys, cols, g):
     cols = [np.ascontiguousarray(c, dtype=np.float64) for c in cols]
     ncols = len(cols)
     if not available():
-        return _fb_multi(keys, cols, g)
+        raise RuntimeError(
+            "native_cpu: group aggregation backend unavailable (%s)" % _why)
     lib = _req_native()
     vflat = np.ascontiguousarray(np.stack(cols).reshape(-1))
     sums = np.zeros(ncols * g)
@@ -822,6 +834,209 @@ def multi_sum_count(keys, cols, g):
     return [sums[i * g:(i + 1) * g] for i in range(ncols)], counts
 
 
+# ---------------- relational S4: sorted group ids + dense aggregation ----------
+# The CPU driver's grouped path has NO NumPy sort/unique/bincount alternative
+# for the migrated shapes: a missing DLL symbol is a NAMED RuntimeError, never
+# a silent reference result. These are the same kernels the Node executor
+# drives (numfast-native/src/series/group.rs), reached through nf_group_*.
+
+_G_LIB_OK = None
+_G_LIB_KEY = None
+
+
+def _req_group_rel():
+    """Group kernels (nf_group_* ids + dense accum): lib or None (must refuse)."""
+    global _G_LIB_OK, _G_LIB_KEY
+    _probe()
+    key = _abi_key()
+    if _G_LIB_KEY == key:
+        return _lib if _G_LIB_OK else None
+    _G_LIB_KEY = key
+    _G_LIB_OK = False
+    if _lib is None:
+        return None
+    try:
+        v, z = ctypes.c_void_p, ctypes.c_size_t
+        _lib.nf_group_id_sorted_i64.argtypes = [v, z, z, v, v, v]
+        _lib.nf_group_id_sorted_i64.restype = ctypes.c_int32
+        for lane in ("i64", "f64", "f32"):
+            fn = getattr(_lib, "nf_group_accum_" + lane)
+            fn.argtypes = [v, v, v, z, z, v, v, v, v, v, v]
+            fn.restype = ctypes.c_int32
+        _lib.nf_group_minmax_to_f64.argtypes = [v, v, v, z, v, v]
+        _lib.nf_group_minmax_to_f64.restype = ctypes.c_int32
+        _lib.nf_group_minmax_f32_to_f64.argtypes = [v, v, v, z, v, v]
+        _lib.nf_group_minmax_f32_to_f64.restype = ctypes.c_int32
+        for lane in ("i32", "i64", "f64"):
+            fn = getattr(_lib, "nf_group_run_count_" + lane)
+            fn.argtypes = [v, v, z, z, v]
+            fn.restype = ctypes.c_int32
+        _ = _lib.nf_group_id_sorted_i64  # force Windows lookup now
+        _G_LIB_OK = True
+    except (OSError, AttributeError, ValueError):
+        _G_LIB_OK = False
+    return _lib if _G_LIB_OK else None
+
+
+def _group_lib():
+    lib = _req_group_rel()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: group backend unavailable (%s)" % _why)
+    return lib
+
+
+def group_ids_sorted(keys_i64, n, nkeys):
+    """Dense group ids from a sorted i64 key tuple: (gid, ukeys[G,ng], ng).
+
+    keys_i64 is the SoA block (nkeys*n, column-major) already sorted
+    lexicographically by (c0, c1, ...). gid is non-decreasing int32.
+    """
+    lib = _group_lib()
+    n, nkeys = int(n), int(nkeys)
+    keys_i64 = np.ascontiguousarray(keys_i64, dtype=np.int64)
+    if keys_i64.size != nkeys * n:
+        raise ValueError(
+            f"group keys block {keys_i64.size} != nkeys*n {nkeys * n}")
+    gid = np.empty(n, dtype=np.int32)
+    ukeys = np.empty(max(nkeys * n, 1), dtype=np.int64)
+    ng = np.zeros(1, dtype=np.int64)
+    rc = _req_symbol(lib, "nf_group_id_sorted_i64")(
+        keys_i64.ctypes.data, n, nkeys, gid.ctypes.data, ukeys.ctypes.data,
+        ng.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_group_id_sorted_i64 rc=%d" % rc)
+    g = int(ng[0])
+    return gid, ukeys[:nkeys * g].reshape(nkeys, g), g
+
+
+def group_accum(gid, values, valid, g, lane):
+    """Dense per-group accumulation in one Rust pass.
+
+    Returns {sums, counts, mins, maxs, found, empty}: sums/mins/maxs in the
+    lane dtype, counts int64, found u8, empty = number of groups with no
+    valid row (the CPU turns an empty min/max into NaN).
+    """
+    lib = _group_lib()
+    gid = np.ascontiguousarray(gid, dtype=np.int32)
+    values = _as_lane(values, lane)
+    n = int(values.size)
+    valid = _valid_u8(valid, n)
+    g = int(g)
+    sums = np.zeros(g, dtype=_LANE_NP[lane])
+    counts = np.zeros(g, dtype=np.int64)
+    mins = np.zeros(g, dtype=_LANE_NP[lane])
+    maxs = np.zeros(g, dtype=_LANE_NP[lane])
+    found = np.zeros(g, dtype=np.uint8)
+    empty = np.zeros(1, dtype=np.int64)
+    rc = _req_symbol(lib, "nf_group_accum_" + lane)(
+        gid.ctypes.data, values.ctypes.data, valid.ctypes.data, n, g,
+        sums.ctypes.data, counts.ctypes.data, mins.ctypes.data,
+        maxs.ctypes.data, found.ctypes.data, empty.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_group_accum_%s rc=%d" % (lane, rc))
+    return {"sums": sums, "counts": counts, "mins": mins, "maxs": maxs,
+            "found": found, "empty": int(empty[0])}
+
+
+def group_minmax_to_f64(mins, maxs, found):
+    """int64 min/max -> f64 with NaN for empty groups (CPU _empty_as_nan)."""
+    lib = _group_lib()
+    mins = np.ascontiguousarray(mins, dtype=np.int64)
+    maxs = np.ascontiguousarray(maxs, dtype=np.int64)
+    found = np.ascontiguousarray(found, dtype=np.uint8)
+    g = int(found.size)
+    min_out = np.empty(g, dtype=np.float64)
+    max_out = np.empty(g, dtype=np.float64)
+    rc = _req_symbol(lib, "nf_group_minmax_to_f64")(
+        mins.ctypes.data, maxs.ctypes.data, found.ctypes.data, g,
+        min_out.ctypes.data, max_out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_group_minmax_to_f64 rc=%d" % rc)
+    return min_out, max_out
+
+
+def group_minmax_f32_to_f64(mins, maxs, found):
+    """float32 min/max -> f64 with NaN for empty groups."""
+    lib = _group_lib()
+    mins = np.ascontiguousarray(mins, dtype=np.float32)
+    maxs = np.ascontiguousarray(maxs, dtype=np.float32)
+    found = np.ascontiguousarray(found, dtype=np.uint8)
+    g = int(found.size)
+    min_out = np.empty(g, dtype=np.float64)
+    max_out = np.empty(g, dtype=np.float64)
+    rc = _req_symbol(lib, "nf_group_minmax_f32_to_f64")(
+        mins.ctypes.data, maxs.ctypes.data, found.ctypes.data, g,
+        min_out.ctypes.data, max_out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError(
+            "native_cpu: nf_group_minmax_f32_to_f64 rc=%d" % rc)
+    return min_out, max_out
+
+
+def group_run_count(gid, values, g, lane):
+    """Distinct-value run counts per group from rows sorted by value."""
+    lib = _group_lib()
+    gid = np.ascontiguousarray(gid, dtype=np.int32)
+    values = _as_lane(values, lane)
+    out = np.zeros(int(g), dtype=np.int64)
+    rc = _req_symbol(lib, "nf_group_run_count_" + lane)(
+        gid.ctypes.data, values.ctypes.data, values.size, int(g),
+        out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError(
+            "native_cpu: nf_group_run_count_%s rc=%d" % (lane, rc))
+    return out
+
+
+_LANE_NP = {"i32": np.int32, "i64": np.int64, "f32": np.float32,
+            "f64": np.float64, "u8": np.uint8}
+
+
+def _lane_of(dtype):
+    """Array dtype -> native lane name; None when no Rust lane exists."""
+    dt = np.dtype(dtype)
+    if dt == np.dtype(bool) or dt == np.dtype(np.uint8):
+        return "u8"
+    if dt == np.dtype(np.int32):
+        return "i32"
+    if dt == np.dtype(np.int64):
+        return "i64"
+    if dt == np.dtype(np.float32):
+        return "f32"
+    if dt == np.dtype(np.float64):
+        return "f64"
+    return None
+
+
+def _as_lane(values, lane):
+    """Contiguous array in the lane's storage dtype (bool -> u8 0/1)."""
+    a = np.asarray(values)
+    if lane == "u8" and a.dtype == np.dtype(bool):
+        return np.ascontiguousarray(a.view(np.uint8))
+    return np.ascontiguousarray(a, dtype=_LANE_NP[lane])
+
+
+def _valid_u8(sidecar, n):
+    """Validity sidecar -> contiguous u8 (None means all valid)."""
+    if sidecar is None:
+        return np.ones(int(n), dtype=np.uint8)
+    a = np.ascontiguousarray(np.asarray(sidecar, dtype=bool).ravel())
+    if a.size != int(n):
+        raise ValueError(f"validity size {a.size} != values {n}")
+    return a.view(np.uint8)
+
+
+def _req_symbol(lib, name):
+    """One symbol from the DLL, or a NAMED RuntimeError when it is absent."""
+    try:
+        return getattr(lib, name)
+    except (AttributeError, OSError) as e:
+        raise RuntimeError(
+            "native_cpu: required symbol %s is unavailable (%s)" % (name, e)
+        ) from None
+
+
 def select_scatter(values, eff):
     values = np.asarray(values)
     eff = np.ascontiguousarray(np.asarray(eff, dtype=bool))
@@ -830,33 +1045,22 @@ def select_scatter(values, eff):
             f"filter values/mask size mismatch {values.size} != {eff.size}")
     lib = _req_select()
     if lib is None:
-        return _fb_select(values, eff)
-    dt = values.dtype
-    if dt == np.dtype(np.int32):
-        fn, out = lib.nf_select_scatter_i32, np.empty(values.size, dtype=np.int32)
-        vptr = np.ascontiguousarray(values).ctypes.data
-    elif dt == np.dtype(np.int64):
-        fn, out = lib.nf_select_scatter_i64, np.empty(values.size, dtype=np.int64)
-        vptr = np.ascontiguousarray(values).ctypes.data
-    elif dt == np.dtype(np.float32):
-        fn, out = lib.nf_select_scatter_f32, np.empty(values.size, dtype=np.float32)
-        vptr = np.ascontiguousarray(values).ctypes.data
-    elif dt == np.dtype(np.float64):
-        fn, out = lib.nf_select_scatter_f64, np.empty(values.size, dtype=np.float64)
-        vptr = np.ascontiguousarray(values).ctypes.data
-    elif dt == np.dtype(bool):
-        fn, out = lib.nf_select_scatter_u8, np.empty(values.size, dtype=np.uint8)
-        vptr = np.ascontiguousarray(values.view(np.uint8)).ctypes.data
-    else:
-        # No native lane for this dtype (exactness first): reference owns it.
-        return _fb_select(values, eff)
+        raise RuntimeError(
+            "native_cpu: select/mask backend unavailable (%s)" % _why)
+    lane = _lane_of(values.dtype)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: filter has no Rust lane for dtype %s" % values.dtype)
+    src = _as_lane(values, lane)
+    out = np.empty(values.size, dtype=_LANE_NP[lane])
     m8 = eff.view(np.uint8)
-    m = int(lib.nf_select_count(m8.ctypes.data, m8.size))
+    m = int(_req_symbol(lib, "nf_select_count")(m8.ctypes.data, m8.size))
     assert m >= 0, m
-    rc = fn(vptr, m8.ctypes.data, values.size, out.ctypes.data)
+    fn = _req_symbol(lib, "nf_select_scatter_" + lane)
+    rc = int(fn(src.ctypes.data, m8.ctypes.data, values.size, out.ctypes.data))
     assert rc == m, (rc, m)
     got = out[:m]
-    return got.view(np.bool_) if dt == np.dtype(bool) else got
+    return got.view(np.bool_) if values.dtype == np.dtype(bool) else got
 
 
 def mask_and(a, b):
@@ -868,9 +1072,11 @@ def mask_and(a, b):
         raise ValueError(f"mask size mismatch {a.size} != {b.size}")
     lib = _req_select()
     if lib is None:
-        return _fb_mask_and(a.view(np.bool_), b.view(np.bool_))
+        raise RuntimeError(
+            "native_cpu: select/mask backend unavailable (%s)" % _why)
     out = np.empty(a.size, dtype=np.uint8)
-    rc = lib.nf_mask_and(a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
+    rc = _req_symbol(lib, "nf_mask_and")(
+        a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
     assert rc == 0, rc
     return out.view(np.bool_)
 
@@ -884,9 +1090,11 @@ def mask_or(a, b):
         raise ValueError(f"mask size mismatch {a.size} != {b.size}")
     lib = _req_select()
     if lib is None:
-        return _fb_mask_or(a.view(np.bool_), b.view(np.bool_))
+        raise RuntimeError(
+            "native_cpu: select/mask backend unavailable (%s)" % _why)
     out = np.empty(a.size, dtype=np.uint8)
-    rc = lib.nf_mask_or(a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
+    rc = _req_symbol(lib, "nf_mask_or")(
+        a.ctypes.data, b.ctypes.data, a.size, out.ctypes.data)
     assert rc == 0, rc
     return out.view(np.bool_)
 
@@ -897,19 +1105,326 @@ def mask_not(a):
     a = np.ascontiguousarray(a, dtype=bool).view(np.uint8)
     lib = _req_select()
     if lib is None:
-        return _fb_mask_not(a.view(np.bool_))
+        raise RuntimeError(
+            "native_cpu: select/mask backend unavailable (%s)" % _why)
     out = np.empty(a.size, dtype=np.uint8)
-    rc = lib.nf_mask_not(a.ctypes.data, a.size, out.ctypes.data)
+    rc = _req_symbol(lib, "nf_mask_not")(
+        a.ctypes.data, a.size, out.ctypes.data)
     assert rc == 0, rc
     return out.view(np.bool_)
 
 
-def _req_shift():
-    """Shift entry points (nf_shift_i32/f32/f64): lib or None (fallback owns it).
 
-    Same optional-ABI discipline as _req_select: missing symbols
-    disable only the shift native path, never the proven select/mask
-    or groupby/pack paths (no whole-backend unavailable cascade).
+# ---------------- relational elementwise: compare / where / gather ----------------
+# S8 slice: the CPU driver's compare/where/gather branches have NO NumPy
+# compute fallback. A missing DLL symbol is a NAMED RuntimeError, never a
+# silent reference result. Every lane mirrors the shared relational contract
+# (numfast-native/src/series/relational.rs).
+
+_CMP_OPS = {"==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5}
+_REL_LANES = ("i32", "i64", "f32", "f64", "u8")
+
+
+def _is_scalar(x):
+    return np.isscalar(x) or (isinstance(x, np.ndarray) and x.ndim == 0)
+
+
+def _scalar_value(x):
+    return x.item() if isinstance(x, np.ndarray) else x
+
+
+def _req_compare():
+    """Compare entry points (nf_compare_*): lib or None (caller must refuse)."""
+    global _compare_ok
+    _probe()
+    if _lib is None:
+        return None
+    if _compare_ok is None:
+        try:
+            v, z, u = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32
+            scalars = {"i32": ctypes.c_int32, "i64": ctypes.c_int64,
+                       "f32": ctypes.c_double, "f64": ctypes.c_double,
+                       "u8": ctypes.c_uint8}
+            for lane in _REL_LANES:
+                arr = getattr(_lib, "nf_compare_" + lane)
+                arr.argtypes = [v, v, v, v, z, u, v, v]
+                arr.restype = ctypes.c_int32
+                sca = getattr(_lib, "nf_compare_scalar_" + lane)
+                sca.argtypes = [v, v, z, scalars[lane], u, v, v]
+                sca.restype = ctypes.c_int32
+            _ = _lib.nf_compare_i32  # force Windows lookup now
+            _compare_ok = True
+        except (OSError, AttributeError, ValueError):
+            _compare_ok = False
+    return _lib if _compare_ok else None
+
+
+def compare_available():
+    """True when compare native entry points are present (env-aware)."""
+    return _req_compare() is not None
+
+
+def _req_where():
+    """Where entry points (nf_where_*): lib or None (caller must refuse)."""
+    global _where_ok
+    _probe()
+    if _lib is None:
+        return None
+    if _where_ok is None:
+        try:
+            v, z = ctypes.c_void_p, ctypes.c_size_t
+            for lane in _REL_LANES:
+                fn = getattr(_lib, "nf_where_" + lane)
+                fn.argtypes = [v] * 6 + [z, v, v]
+                fn.restype = ctypes.c_int32
+            _ = _lib.nf_where_i32  # force Windows lookup now
+            _where_ok = True
+        except (OSError, AttributeError, ValueError):
+            _where_ok = False
+    return _lib if _where_ok else None
+
+
+def where_available():
+    """True when where native entry points are present (env-aware)."""
+    return _req_where() is not None
+
+
+def _req_gather():
+    """Gather entry points (nf_gather_*): lib or None (caller must refuse)."""
+    global _gather_ok
+    _probe()
+    if _lib is None:
+        return None
+    if _gather_ok is None:
+        try:
+            v, z = ctypes.c_void_p, ctypes.c_size_t
+            for lane in _REL_LANES:
+                fn = getattr(_lib, "nf_gather_" + lane)
+                fn.argtypes = [v, v, z, v, z, v, v]
+                fn.restype = ctypes.c_int32
+            _ = _lib.nf_gather_i32  # force Windows lookup now
+            _gather_ok = True
+        except (OSError, AttributeError, ValueError):
+            _gather_ok = False
+    return _lib if _gather_ok else None
+
+
+def gather_available():
+    """True when gather native entry points are present (env-aware)."""
+    return _req_gather() is not None
+
+
+def _cmp_outside_i64(a, s, op):
+    """Exact compare when the integer scalar is outside int64.
+
+    Every value of `a` is an int64-range value, so the answer depends only
+    on the scalar's sign and never on the data.
+    """
+    n = a.size
+    if op == "==":
+        return np.zeros(n, dtype=bool)
+    if op == "!=":
+        return np.ones(n, dtype=bool)
+    keep = op in (("<", "<=") if int(s) > 0 else (">", ">="))
+    return np.full(n, keep, dtype=bool)
+
+
+def _as_double(s):
+    """Python/NumPy number -> f64 (a huge int becomes +-inf, like NumPy)."""
+    try:
+        return float(s)
+    except OverflowError:
+        return np.inf if s > 0 else -np.inf
+
+
+def _compare_scalar_arg(dt, s):
+    """(lane, ctypes scalar) for `a <op> s`; (None, None) = outside int64.
+
+    Dtype promotion follows NumPy: a Python int is weak for float lanes and
+    exact for integer lanes (widened to i64 when it does not fit i32); a
+    float promotes to the np.result_type lane. The comparison itself runs
+    in Rust; this only decides which lane can represent the operands.
+    """
+    if isinstance(s, (bool, np.bool_)):
+        s = int(s)
+    if isinstance(s, (int, np.integer)):
+        s = int(s)
+        dt = np.dtype(dt)
+        if dt == np.dtype(np.int32):
+            if -(2 ** 31) <= s <= 2 ** 31 - 1:
+                return "i32", ctypes.c_int32(s)
+            if -(2 ** 63) <= s <= 2 ** 63 - 1:
+                return "i64", ctypes.c_int64(s)
+            return None, None
+        if dt == np.dtype(np.int64):
+            if -(2 ** 63) <= s <= 2 ** 63 - 1:
+                return "i64", ctypes.c_int64(s)
+            return None, None
+        if dt == np.dtype(np.float32):
+            return "f32", ctypes.c_double(_as_double(s))
+        if dt == np.dtype(np.float64):
+            return "f64", ctypes.c_double(_as_double(s))
+        # bool / uint8: any int64 scalar compares exactly in i64.
+        if -(2 ** 63) <= s <= 2 ** 63 - 1:
+            return "i64", ctypes.c_int64(s)
+        return None, None
+    if isinstance(s, (float, np.floating)):
+        lane = _lane_of(np.result_type(np.dtype(dt), s))
+        if lane not in ("f32", "f64"):
+            raise RuntimeError(
+                "native_cpu: compare has no Rust lane for %s vs %r"
+                % (np.dtype(dt), s))
+        return lane, ctypes.c_double(_as_double(s))
+    raise RuntimeError(
+        "native_cpu: compare scalar type %r has no Rust lane" % type(s))
+
+
+def compare_scatter(a, b, op, a_valid=None, b_valid=None):
+    """Elementwise compare through the Rust lanes: (out_bool, out_valid_bool).
+
+    a: 1-D values; b: equal-length values or a scalar; op: ==/!=/</<=/>/>=.
+    The comparison runs in Rust; Python only promotes dtypes and passes
+    buffers. No NumPy compute fallback: an unsupported dtype or an absent
+    symbol raises a named RuntimeError.
+    """
+    if op not in _CMP_OPS:
+        raise ValueError("unknown compare op %r" % (op,))
+    a = np.ascontiguousarray(np.asarray(a).ravel())
+    n = int(a.size)
+    va = _valid_u8(a_valid, n)
+    out = np.empty(n, dtype=np.uint8)
+    ov = np.empty(n, dtype=np.uint8)
+    if n == 0:
+        return out.view(np.bool_), ov.view(np.bool_)
+    lib = _req_compare()
+    if lib is None:
+        raise RuntimeError("native_cpu: compare backend unavailable (%s)" % _why)
+    code = _CMP_OPS[op]
+    if _is_scalar(b):
+        lane, arg = _compare_scalar_arg(a.dtype, _scalar_value(b))
+        if lane is None:
+            return _cmp_outside_i64(a, _scalar_value(b), op), va.view(np.bool_)
+        aa = _as_lane(a, lane)
+        rc = _req_symbol(lib, "nf_compare_scalar_" + lane)(
+            aa.ctypes.data, va.ctypes.data, n, arg, code,
+            out.ctypes.data, ov.ctypes.data)
+    else:
+        bb = np.ascontiguousarray(np.asarray(b).ravel())
+        if bb.size != n:
+            raise ValueError(f"compare length mismatch {n} != {bb.size}")
+        vb = _valid_u8(b_valid, n)
+        rd = np.result_type(a.dtype, bb.dtype)
+        lane = _lane_of(rd)
+        if lane is None:
+            raise RuntimeError(
+                "native_cpu: compare has no Rust lane for promoted dtype %s"
+                % rd)
+        aa = _as_lane(a, lane)
+        bbb = _as_lane(bb, lane)
+        rc = _req_symbol(lib, "nf_compare_" + lane)(
+            aa.ctypes.data, bbb.ctypes.data, va.ctypes.data, vb.ctypes.data,
+            n, code, out.ctypes.data, ov.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_compare rc=%d" % rc)
+    return out.view(np.bool_), ov.view(np.bool_)
+
+
+def where_scatter(mask, t, f, mask_valid=None, t_valid=None, f_valid=None):
+    """Row-wise select through the Rust lanes: (out, out_valid_bool).
+
+    An invalid mask row takes the false branch (SQL 3VL); the output
+    validity is the CHOSEN branch's validity. Dtype promotion is
+    np.result_type (the NumPy `where` rule). No NumPy compute fallback.
+    """
+    raw_m = np.asarray(mask)
+    if raw_m.dtype != np.dtype(bool):
+        raise TypeError(f"where mask must be bool, got {raw_m.dtype}")
+    m = np.ascontiguousarray(raw_m).ravel()
+    n = int(m.size)
+    if mask_valid is not None:
+        mv = np.asarray(mask_valid, dtype=bool).ravel()
+        if mv.size != n:
+            raise ValueError(f"where mask validity size {mv.size} != mask {n}")
+        # Rust mask kernel, not a NumPy logical AND.
+        m = mask_and(m, mv)
+    t = np.asarray(t)
+    f = np.asarray(f)
+    if t.size != n or f.size != n:
+        raise ValueError(
+            f"where values/mask size mismatch {t.size}/{f.size} != {n}")
+    rd = np.result_type(t.dtype, f.dtype)
+    lane = _lane_of(rd)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: where has no Rust lane for promoted dtype %s" % rd)
+    lib = _req_where()
+    if lib is None:
+        raise RuntimeError("native_cpu: where backend unavailable (%s)" % _why)
+    tt = _as_lane(t, lane)
+    ff = _as_lane(f, lane)
+    tv = _valid_u8(t_valid, n)
+    fv = _valid_u8(f_valid, n)
+    # mm is already the EFFECTIVE mask (mask_valid folded in), so it can
+    # serve as its own validity vector: pick_t iff mm != 0 && mm != 0.
+    # Two immutable borrows of one buffer are legal, and this saves an
+    # n-byte ones allocation per call.
+    mm = np.ascontiguousarray(m).view(np.uint8)
+    out = np.empty(n, dtype=_LANE_NP[lane])
+    ov = np.empty(n, dtype=np.uint8)
+    rc = _req_symbol(lib, "nf_where_" + lane)(
+        mm.ctypes.data, mm.ctypes.data, tt.ctypes.data, tv.ctypes.data,
+        ff.ctypes.data, fv.ctypes.data, n, out.ctypes.data, ov.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_where rc=%d" % rc)
+    return (out.view(np.bool_) if rd == np.dtype(bool) else out,
+            ov.view(np.bool_))
+
+
+def gather_take(values, indices, values_valid=None):
+    """Positional take through the Rust lanes: (out, out_valid_bool).
+
+    Indices are 0-based int32/int64; out of range is refused (never a
+    wrap). Dtype is preserved. No NumPy compute fallback.
+    """
+    values = np.asarray(values)
+    idx = np.asarray(indices)
+    if idx.dtype.kind not in "iu":
+        raise TypeError(f"gather needs integer indices, got {idx.dtype}")
+    idx = idx.ravel()
+    nv = int(values.size)
+    n = int(idx.size)
+    if n and (int(idx.min()) < 0 or int(idx.max()) >= nv):
+        raise ValueError("gather index out of range")
+    lane = _lane_of(values.dtype)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: gather has no Rust lane for dtype %s" % values.dtype)
+    lib = _req_gather()
+    if lib is None:
+        raise RuntimeError("native_cpu: gather backend unavailable (%s)" % _why)
+    src = _as_lane(values.ravel(), lane)
+    i32 = np.ascontiguousarray(idx, dtype=np.int32)
+    vv = _valid_u8(values_valid, nv)
+    out = np.empty(n, dtype=_LANE_NP[lane])
+    ov = np.empty(n, dtype=np.uint8)
+    rc = _req_symbol(lib, "nf_gather_" + lane)(
+        src.ctypes.data, vv.ctypes.data, nv, i32.ctypes.data, n,
+        out.ctypes.data, ov.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_gather rc=%d" % rc)
+    return (out.view(np.bool_) if values.dtype == np.dtype(bool) else out,
+            ov.view(np.bool_))
+
+
+_SHIFT_LANES = ("i32", "i64", "f32", "f64")
+
+
+def _req_shift():
+    """Shift entry points (nf_shift_*): lib or None (caller must refuse).
+
+    S8: the CPU driver's shift branch has NO NumPy fallback. A missing
+    symbol is a NAMED RuntimeError in the wrapper, never a silent
+    reference result. `nf_shift_u8` carries the validity sidecar.
     """
     global _shift_ok
     _probe()
@@ -917,15 +1432,11 @@ def _req_shift():
         return None
     if _shift_ok is None:
         try:
-            _lib.nf_shift_i32.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                                          ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_shift_i32.restype = ctypes.c_int32
-            _lib.nf_shift_f32.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                                          ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_shift_f32.restype = ctypes.c_int32
-            _lib.nf_shift_f64.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                                          ctypes.c_size_t, ctypes.c_void_p]
-            _lib.nf_shift_f64.restype = ctypes.c_int32
+            v, z = ctypes.c_void_p, ctypes.c_size_t
+            for lane in _SHIFT_LANES + ("u8",):
+                fn = getattr(_lib, "nf_shift_" + lane)
+                fn.argtypes = [v, z, z, v]
+                fn.restype = ctypes.c_int32
             # Touch one symbol to force lazy Windows lookup now, not mid-query.
             _ = _lib.nf_shift_i32
             _shift_ok = True
@@ -939,56 +1450,62 @@ def shift_available():
     return _req_shift() is not None
 
 
-def _fb_shift(values, periods):
-    values = np.ascontiguousarray(np.asarray(values))
-    n = values.size
-    out = np.zeros(n, dtype=values.dtype)
-    if periods < n:
-        out[periods:] = values[:n - periods]
-    return out
-
-
 def shift_scatter(values, periods):
-    """Data-only positional right-shift (IR `shift` kernel contract).
+    """Positional right-shift through the Rust lanes (IR `shift` kernel).
 
-    Validity sidecar travels host-side (same carry rule as CPU
-    `_shift_ref` / GPU `shift_take`); this wrapper never sees validity.
-    periods == 0 copies, periods >= n zero-fills, empty -> empty.
-    int32/float32/float64 native, other dtypes -> reference owns them.
+    periods == 0 copies, periods >= n zero-fills, empty -> empty. Bool
+    rides the u8 lane. NO NumPy compute fallback: an unsupported dtype
+    or an absent symbol raises a named RuntimeError.
     """
     values = np.asarray(values)
     periods = int(periods)
     if periods < 0:
         raise ValueError(f"shift periods must be >= 0, got {periods}")
-    dt = values.dtype
-    if dt == np.dtype(np.int32):
-        cdt, fn_name = np.int32, "nf_shift_i32"
-    elif dt == np.dtype(np.float32):
-        cdt, fn_name = np.float32, "nf_shift_f32"
-    elif dt == np.dtype(np.float64):
-        cdt, fn_name = np.float64, "nf_shift_f64"
-    else:
-        # No native lane for this dtype (exactness first): reference owns it.
-        return _fb_shift(values, periods)
-    src = np.ascontiguousarray(values, dtype=cdt)
-    out = np.empty(src.size, dtype=cdt)
+    lane = _lane_of(values.dtype)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: shift has no Rust lane for dtype %s" % values.dtype)
+    src = _as_lane(values, lane)
+    out = np.empty(src.size, dtype=_LANE_NP[lane])
     if src.size == 0:
-        return out
+        return out.view(np.bool_) if values.dtype == np.dtype(bool) else out
     lib = _req_shift()
     if lib is None:
-        return _fb_shift(src, periods)
-    rc = getattr(lib, fn_name)(src.ctypes.data, src.size, periods, out.ctypes.data)
-    assert rc == 0, rc
-    return out
+        raise RuntimeError("native_cpu: shift backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_shift_" + lane)(
+        src.ctypes.data, src.size, periods, out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_shift rc=%d" % rc)
+    return out.view(np.bool_) if values.dtype == np.dtype(bool) else out
+
+
+def shift_validity(validity, periods):
+    """Carry a bool validity sidecar right by `periods` (nf_shift_u8)."""
+    m = np.ascontiguousarray(np.asarray(validity, dtype=bool).ravel())
+    n = int(m.size)
+    out = np.zeros(n, dtype=np.uint8)
+    if n == 0:
+        return out.view(np.bool_)
+    lib = _req_shift()
+    if lib is None:
+        raise RuntimeError("native_cpu: shift backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_shift_u8")(
+        m.view(np.uint8).ctypes.data, n, int(periods), out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_shift rc=%d" % rc)
+    return out.view(np.bool_)
+
+
+_CUMSUM_LANES = ("i32", "f32", "f64")
 
 
 def _req_cumsum():
-    """Cumsum entry points (nf_cumsum_i32/f32/f64): lib or None (fallback owns it).
+    """Cumsum entry points (nf_cumsum_*, nf_zero_invalid_*): lib or None.
 
-    Same optional-ABI discipline as _req_select/_req_shift/_req_map:
-    missing symbols disable only the cumsum native path, never the
-    proven select/mask/shift/map or groupby/pack paths (no
-    whole-backend unavailable cascade).
+    S8: the CPU driver's cumsum branch has NO NumPy fallback. A missing
+    symbol is a NAMED RuntimeError in the wrapper, never a silent
+    reference result. `nf_zero_invalid_*` is the crate's 0-fill glue for
+    the validity path (invalid rows contribute 0 to the running sum).
     """
     global _cumsum_ok
     _probe()
@@ -996,15 +1513,14 @@ def _req_cumsum():
         return None
     if _cumsum_ok is None:
         try:
-            _lib.nf_cumsum_i32.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                                           ctypes.c_void_p]
-            _lib.nf_cumsum_i32.restype = ctypes.c_int32
-            _lib.nf_cumsum_f32.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                                           ctypes.c_void_p]
-            _lib.nf_cumsum_f32.restype = ctypes.c_int32
-            _lib.nf_cumsum_f64.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                                           ctypes.c_void_p]
-            _lib.nf_cumsum_f64.restype = ctypes.c_int32
+            v, z = ctypes.c_void_p, ctypes.c_size_t
+            for lane in _CUMSUM_LANES:
+                fn = getattr(_lib, "nf_cumsum_" + lane)
+                fn.argtypes = [v, z, v]
+                fn.restype = ctypes.c_int32
+                fn = getattr(_lib, "nf_zero_invalid_" + lane)
+                fn.argtypes = [v, v, z, v]
+                fn.restype = ctypes.c_int32
             # Touch one symbol to force lazy Windows lookup now, not mid-query.
             _ = _lib.nf_cumsum_i32
             _cumsum_ok = True
@@ -1018,53 +1534,192 @@ def cumsum_available():
     return _req_cumsum() is not None
 
 
-def _fb_cumsum(values):
-    """NumPy reference for IR `cumsum` (mirrors the CPU driver branch exactly).
-
-    Data plane only; validity travels host-side (0-fill before the
-    call, same as CPU `_cumsum_ref`). int32 wraps mod 2**32 via an
-    int64 accumulator; floats accumulate in their own dtype.
-    """
-    values = np.ascontiguousarray(np.asarray(values))
-    if values.dtype == np.dtype(np.int32):
-        acc = np.cumsum(values.astype(np.int64, copy=False), dtype=np.int64)
-        w = acc % np.int64(2 ** 32)
-        return np.ascontiguousarray(np.where(
-            w >= np.int64(2 ** 31), w - np.int64(2 ** 32), w).astype(np.int32))
-    return np.ascontiguousarray(np.cumsum(values, dtype=values.dtype))
-
-
-def cumsum_scatter(values):
-    """Data-only inclusive prefix sum (IR `cumsum` kernel contract).
-
-    Validity sidecar travels host-side (0-fill invalid rows before
-    the call + per-row carry, same rule as CPU `_cumsum_ref`); this
-    wrapper never sees validity. int32 wraps mod 2**32 (never
-    saturate/trap); floats accumulate in their own dtype (existing
-    numerical contract). Empty -> empty. int32/float32/float64
-    native, other dtypes -> reference owns them.
-    """
+def zero_invalid_scatter(values, valid):
+    """`valid ? value : 0` through the Rust lane (cumsum/shift 0-fill glue)."""
     values = np.asarray(values)
-    dt = values.dtype
-    if dt == np.dtype(np.int32):
-        cdt, fn_name = np.int32, "nf_cumsum_i32"
-    elif dt == np.dtype(np.float32):
-        cdt, fn_name = np.float32, "nf_cumsum_f32"
-    elif dt == np.dtype(np.float64):
-        cdt, fn_name = np.float64, "nf_cumsum_f64"
-    else:
-        # No native lane for this dtype (exactness first): reference owns it.
-        return _fb_cumsum(values)
-    src = np.ascontiguousarray(values, dtype=cdt)
-    out = np.empty(src.size, dtype=cdt)
+    lane = _lane_of(values.dtype)
+    if lane not in _CUMSUM_LANES:
+        raise RuntimeError(
+            "native_cpu: zero_invalid has no Rust lane for dtype %s"
+            % values.dtype)
+    src = np.ascontiguousarray(values, dtype=_LANE_NP[lane])
+    vu = _valid_u8(valid, src.size)
+    out = np.empty(src.size, dtype=src.dtype)
     if src.size == 0:
         return out
     lib = _req_cumsum()
     if lib is None:
-        return _fb_cumsum(src)
-    rc = getattr(lib, fn_name)(src.ctypes.data, src.size, out.ctypes.data)
-    assert rc == 0, rc
+        raise RuntimeError("native_cpu: cumsum backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_zero_invalid_" + lane)(
+        src.ctypes.data, vu.ctypes.data, src.size, out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_zero_invalid rc=%d" % rc)
     return out
+
+
+def cumsum_scatter(values):
+    """Inclusive prefix sum through the Rust lanes (IR `cumsum` kernel).
+
+    int32 wraps mod 2**32 (never saturate/trap); floats accumulate
+    sequentially in their own dtype. Empty -> empty. NO NumPy compute
+    fallback: an unsupported dtype or an absent symbol raises a named
+    RuntimeError.
+    """
+    values = np.asarray(values)
+    lane = _lane_of(values.dtype)
+    if lane not in _CUMSUM_LANES:
+        raise RuntimeError(
+            "native_cpu: cumsum has no Rust lane for dtype %s" % values.dtype)
+    src = np.ascontiguousarray(values, dtype=_LANE_NP[lane])
+    out = np.empty(src.size, dtype=src.dtype)
+    if src.size == 0:
+        return out
+    lib = _req_cumsum()
+    if lib is None:
+        raise RuntimeError("native_cpu: cumsum backend unavailable (%s)" % _why)
+    rc = _req_symbol(lib, "nf_cumsum_" + lane)(
+        src.ctypes.data, src.size, out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_cumsum rc=%d" % rc)
+    return out
+
+
+# ---------------- relational reduce: scalar aggregates --------------------
+# S8 slice: the CPU driver's reduce branch has NO NumPy compute fallback.
+# The shared contract is numfast-native/src/series/relational.rs: NaN is
+# skipped, int sums are exact i64 with wrapping, var/std take ddof, and a
+# measure with no observation answers NaN.
+
+_REDUCE_LANES = ("i32", "i64", "f32", "f64")
+_MM_OP = {"min": 1, "max": 2}
+
+
+def _req_reduce():
+    """Reduce entry points (nf_reduce_*): lib or None (caller must refuse)."""
+    global _reduce_ok
+    _probe()
+    if _lib is None:
+        return None
+    if _reduce_ok is None:
+        try:
+            v, z = ctypes.c_void_p, ctypes.c_size_t
+            for lane in _REDUCE_LANES:
+                fn = getattr(_lib, "nf_reduce_sum_" + lane)
+                fn.argtypes = [v, v, z, v]
+                fn.restype = ctypes.c_int32
+                fn = getattr(_lib, "nf_reduce_mean_" + lane)
+                fn.argtypes = [v, v, z, v]
+                fn.restype = ctypes.c_int32
+                fn = getattr(_lib, "nf_reduce_minmax_" + lane)
+                fn.argtypes = [v, v, z, ctypes.c_uint32, v, v]
+                fn.restype = ctypes.c_int32
+                fn = getattr(_lib, "nf_reduce_var_" + lane)
+                fn.argtypes = [v, v, z, ctypes.c_uint32, ctypes.c_uint32, v]
+                fn.restype = ctypes.c_int32
+            _lib.nf_reduce_count.argtypes = [v, z, v]
+            _lib.nf_reduce_count.restype = ctypes.c_int32
+            for lane in ("f32", "f64"):
+                fn = getattr(_lib, "nf_reduce_count_" + lane)
+                fn.argtypes = [v, v, z, v]
+                fn.restype = ctypes.c_int32
+            # Touch one symbol to force lazy Windows lookup now, not mid-query.
+            _ = _lib.nf_reduce_sum_i32
+            _reduce_ok = True
+        except (OSError, AttributeError, ValueError):
+            _reduce_ok = False
+    return _lib if _reduce_ok else None
+
+
+def reduce_available():
+    """True when reduce native entry points are present (env-aware)."""
+    return _req_reduce() is not None
+
+
+def reduce_scalar(values, op, valid=None, ddof=0, skipna=True):
+    """One scalar reduce through the Rust lanes (IR `reduce`).
+
+    values: 1-D lane array (bool included); valid: bool sidecar or None;
+    op: sum/count/mean/min/max/var/std; ddof: var/std denominator offset;
+    skipna=False only changes `count` (the driver's non-skipna count is the
+    row count, NaN included). Bool measures are promoted to i32/f64 before
+    the call, exactly like the TS runtime. NO NumPy compute fallback: an
+    unsupported dtype or an absent symbol raises a named RuntimeError.
+    """
+    values = np.asarray(values).ravel()
+    n = int(values.size)
+    vu = _valid_u8(valid, n)
+    lane = _lane_of(values.dtype)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: reduce has no Rust lane for dtype %s" % values.dtype)
+    lib = _req_reduce()
+    if lib is None:
+        raise RuntimeError("native_cpu: reduce backend unavailable (%s)" % _why)
+    if op == "count":
+        if skipna and lane in ("f32", "f64"):
+            out = np.empty(1, dtype=np.int64)
+            rc = _req_symbol(lib, "nf_reduce_count_" + lane)(
+                _as_lane(values, lane).ctypes.data, vu.ctypes.data, n,
+                out.ctypes.data)
+            if rc != 0:
+                raise RuntimeError("native_cpu: nf_reduce_count rc=%d" % rc)
+            return int(out[0])
+        out = np.empty(1, dtype=np.int64)
+        rc = _req_symbol(lib, "nf_reduce_count")(
+            vu.ctypes.data, n, out.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_reduce_count rc=%d" % rc)
+        return int(out[0])
+    if op == "sum":
+        if lane in ("f32", "f64"):
+            out = np.empty(1, dtype=np.float64)
+            rc = _req_symbol(lib, "nf_reduce_sum_" + lane)(
+                _as_lane(values, lane).ctypes.data, vu.ctypes.data, n,
+                out.ctypes.data)
+            if rc != 0:
+                raise RuntimeError("native_cpu: nf_reduce_sum rc=%d" % rc)
+            return float(out[0])
+        src = _as_lane(values, "i32") if lane == "u8" else _as_lane(values, lane)
+        out = np.empty(1, dtype=np.int64)
+        rc = _req_symbol(lib, "nf_reduce_sum_i32" if lane == "u8"
+                         else "nf_reduce_sum_" + lane)(
+            src.ctypes.data, vu.ctypes.data, n, out.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_reduce_sum rc=%d" % rc)
+        return int(out[0])
+    if op == "mean":
+        src = _as_lane(values, "f64") if lane == "u8" else _as_lane(values, lane)
+        out = np.empty(1, dtype=np.float64)
+        rc = _req_symbol(lib, "nf_reduce_mean_" + ("f64" if lane == "u8" else lane))(
+            src.ctypes.data, vu.ctypes.data, n, out.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_reduce_mean rc=%d" % rc)
+        return float(out[0])
+    if op in ("min", "max"):
+        src = _as_lane(values, "i32") if lane == "u8" else _as_lane(values, lane)
+        src_lane = "i32" if lane == "u8" else lane
+        out = np.empty(1, dtype=_LANE_NP[src_lane])
+        found = np.empty(1, dtype=np.uint8)
+        rc = _req_symbol(lib, "nf_reduce_minmax_" + src_lane)(
+            src.ctypes.data, vu.ctypes.data, n, _MM_OP[op],
+            out.ctypes.data, found.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_reduce_minmax rc=%d" % rc)
+        if int(found[0]) == 0:
+            return float("nan")
+        if lane == "u8":
+            return bool(out[0])
+        return out[0].item()
+    if op in ("var", "std"):
+        src = _as_lane(values, "f64") if lane == "u8" else _as_lane(values, lane)
+        out = np.empty(1, dtype=np.float64)
+        rc = _req_symbol(lib, "nf_reduce_var_" + ("f64" if lane == "u8" else lane))(
+            src.ctypes.data, vu.ctypes.data, n, int(ddof),
+            1 if op == "std" else 0, out.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_reduce_var rc=%d" % rc)
+        return float(out[0])
+    raise ValueError("native_cpu: unknown reduce op %r" % (op,))
 
 
 _MAP_OPS = {"add": 0, "sub": 1, "mul": 2, "div": 3, "pow": 4,
@@ -1072,7 +1727,8 @@ _MAP_OPS = {"add": 0, "sub": 1, "mul": 2, "div": 3, "pow": 4,
 _MAP_SYMBOLS = ("nf_map_i32", "nf_map_scalar_i32", "nf_map_fscalar_i32",
                 "nf_map_f32", "nf_map_scalar_f32",
                 "nf_map_f32_divpow", "nf_map_scalar_f32_divpow",
-                "nf_map_f64", "nf_map_scalar_f64")
+                "nf_map_f64", "nf_map_scalar_f64",
+                "nf_map_i64", "nf_map_scalar_i64", "nf_map_fscalar_i64")
 
 
 # Window `rolling_agg` entry points: additive ABI v2 in the same DLL.
@@ -1236,6 +1892,12 @@ def _req_map():
             _lib.nf_map_f64.restype = ctypes.c_int32
             _lib.nf_map_scalar_f64.argtypes = [v, z, d, u, v]
             _lib.nf_map_scalar_f64.restype = ctypes.c_int32
+            _lib.nf_map_i64.argtypes = [v, v, z, u, v]
+            _lib.nf_map_i64.restype = ctypes.c_int32
+            _lib.nf_map_scalar_i64.argtypes = [v, z, ctypes.c_int64, u, v]
+            _lib.nf_map_scalar_i64.restype = ctypes.c_int32
+            _lib.nf_map_fscalar_i64.argtypes = [v, z, d, u, v]
+            _lib.nf_map_fscalar_i64.restype = ctypes.c_int32
             # Touch one symbol to force lazy Windows lookup now, not mid-query.
             _ = _lib.nf_map_i32
             _map_ok = True
@@ -1288,16 +1950,19 @@ def _fb_map(a, fn, b):
 
 
 def map_scatter(values, fn, other):
-    """Data-only elementwise IR `map` (native when available, else reference).
+    """Elementwise IR `map` through the Rust lanes (NO NumPy fallback).
 
     Validity sidecar travels host-side (AND of inputs, same as CPU
-    `_valid_mask`); this wrapper never sees validity. Array-array lanes
-    require both inputs in the lane dtype (mixed dtypes -> reference
-    owns them, never a silent cast). int lane + int scalar stays
-    in-lane (wrapping); int lane + float scalar rides float64 (NumPy
-    value-based casting). f32 div/pow widen to float64 output (CPU
-    round-trip contract). Empty -> empty (same out dtype as the CPU
-    branch). Other dtypes (int64/bool/...) -> reference owns them.
+    `_valid_mask`); this wrapper never sees validity. Dtype promotion is
+    the CPU driver's NumPy rule (np.result_type); the operation itself
+    runs in Rust. add/sub/mul return the PROMOTED lane -- the CPU driver
+    casts them back to the source lane (documented contract); div/pow
+    return the source-lane dtype for int sources (rint+astype inside the
+    Rust lane) and float64 for float/bool sources; floor_div/mod return
+    the promoted lane (bool -> int8, NumPy's own rule).
+
+    A missing backend/symbol or an unsupported dtype raises a NAMED
+    RuntimeError -- never a silent reference result.
     """
     if fn not in _MAP_OPS:
         raise ValueError(f"CPU driver: unknown map fn '{fn}'. "
@@ -1305,114 +1970,159 @@ def map_scatter(values, fn, other):
                          "")
     op = _MAP_OPS[fn]
     a = np.asarray(values)
-    dt = a.dtype
-    if dt == np.dtype(np.int32):
-        # div/pow on int lanes stay int32 (rint+astype, x86 cvttsd2si rule).
-        cdt, out_dt = np.int32, np.int32
-    elif dt == np.dtype(np.float32):
-        cdt = np.float32
-        out_dt = np.float64 if fn in ("div", "pow") else np.float32
-    elif dt == np.dtype(np.float64):
-        cdt, out_dt = np.float64, np.float64
-    else:
-        # No native lane for this dtype (exactness first): reference owns it.
-        return _fb_map(a, fn, other)
+    if a.ndim != 1:
+        a = a.ravel()
+    is_scalar = _is_scalar(other)
     if isinstance(other, str):
-        return _fb_map(a, fn, other)  # array name resolved by caller (IR exec)
-    if np.isscalar(other) or (isinstance(other, np.ndarray) and other.ndim == 0):
-        scalar = other.item() if isinstance(other, np.ndarray) else other
-        if isinstance(scalar, (bool, np.bool_)):
-            scalar = int(scalar)
-        is_int_scalar = isinstance(scalar, (int, np.integer)) and not isinstance(
-            scalar, (float, np.floating))
-        if not is_int_scalar:
-            try:
-                float(scalar)
-            except (TypeError, ValueError, OverflowError):
-                # Non-real scalar (complex/...): NumPy promotion owns it.
-                return _fb_map(a, fn, scalar)
-        if is_int_scalar and dt == np.dtype(np.int32) and not (
-                -2 ** 31 <= int(scalar) <= 2 ** 31 - 1):
-            # Out-of-lane int scalar (NumPy promotion lives here): reference.
-            return _fb_map(a, fn, scalar)
-        if dt == np.dtype(np.int32) and not is_int_scalar and fn in (
-                "floor_div", "mod"):
-            # Int lane + float scalar floor/mod widen to float64 (NumPy
-            # promotion): exact i32->f64 conversion, then the f64 lane.
-            aa = np.ascontiguousarray(a, dtype=np.float64)
-            out = np.empty(aa.size, dtype=np.float64)
-            if aa.size == 0:
-                return out
-            lib = _req_map()
-            if lib is None:
-                return _fb_map(a, fn, scalar)
-            rc = lib.nf_map_scalar_f64(aa.ctypes.data, aa.size,
-                                       float(scalar), op, out.ctypes.data)
-            assert rc == 0, rc
-            return out
-        aa = np.ascontiguousarray(a, dtype=cdt)
-        out = np.empty(aa.size, dtype=out_dt)
-        if aa.size == 0:
-            return out
-        lib = _req_map()
-        if lib is None:
-            return _fb_map(aa, fn, scalar)
-        if dt == np.dtype(np.int32):
-            if is_int_scalar:
-                rc = lib.nf_map_scalar_i32(aa.ctypes.data, aa.size,
-                                           int(scalar), op, out.ctypes.data)
-            else:
-                rc = lib.nf_map_fscalar_i32(aa.ctypes.data, aa.size,
-                                            float(scalar), op, out.ctypes.data)
-        elif dt == np.dtype(np.float32):
-            if fn in ("div", "pow"):
-                rc = lib.nf_map_scalar_f32_divpow(aa.ctypes.data, aa.size,
-                                                  float(scalar), op,
-                                                  out.ctypes.data)
-            else:
-                rc = lib.nf_map_scalar_f32(aa.ctypes.data, aa.size,
-                                           float(scalar), op, out.ctypes.data)
-        else:
-            rc = lib.nf_map_scalar_f64(aa.ctypes.data, aa.size,
-                                       float(scalar), op, out.ctypes.data)
-        assert rc == 0, rc
-        return out
-    b = np.asarray(other)
-    if b.dtype != dt:
-        # Mixed array dtypes (promotion+truncate lives in NumPy): reference.
-        return _fb_map(a, fn, b)
-    if fn == "pow":
-        # Scalar-exp only (spec 01): same rejection as the CPU driver.
+        raise RuntimeError(
+            "native_cpu: map second operand must be a buffer or a scalar")
+    b = None if is_scalar else np.asarray(other).ravel()
+    if b is not None and b.size != a.size:
+        raise ValueError(f"map length mismatch {a.size} != {b.size}. "
+                         "Fix: align lengths before elementwise ops.")
+    if fn == "pow" and not is_scalar:
         raise ValueError("CPU driver: map pow with array exponent: '**' scalar-exp only "
                          "(spec 01). Fix: pass a scalar exponent. "
                          "")
-    aa = np.ascontiguousarray(a, dtype=cdt)
-    bb = np.ascontiguousarray(b, dtype=cdt)
-    if aa.size != bb.size:
-        raise ValueError(f"map length mismatch {aa.size} != {bb.size}. "
-                         "Fix: align lengths before elementwise ops.")
-    out = np.empty(aa.size, dtype=out_dt)
-    if aa.size == 0:
-        return out
+    s = _scalar_value(other) if is_scalar else None
+    rd = np.result_type(a.dtype, s if is_scalar else b.dtype)
+    if (fn == "sub" and a.dtype == np.dtype(bool)
+            and np.dtype(rd) == np.dtype(bool)):
+        raise TypeError(
+            "numpy boolean subtract, the `-` operator, is not supported, "
+            "use the bitwise_xor, the `^` operator, or the logical_xor "
+            "function instead.")
+    lane = _map_lane_of(rd)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: map has no Rust lane for promoted dtype %s" % rd)
     lib = _req_map()
     if lib is None:
-        return _fb_map(aa, fn, bb)
-    if dt == np.dtype(np.int32):
-        rc = lib.nf_map_i32(aa.ctypes.data, bb.ctypes.data, aa.size,
-                            op, out.ctypes.data)
-    elif dt == np.dtype(np.float32):
-        if fn in ("div", "pow"):
-            rc = lib.nf_map_f32_divpow(aa.ctypes.data, bb.ctypes.data,
-                                       aa.size, op, out.ctypes.data)
+        raise RuntimeError("native_cpu: map backend unavailable (%s)" % _why)
+    if fn in ("div", "pow"):
+        return _map_divpow(lib, a, op, s, is_scalar, b)
+    aa = _as_lane(a, lane)
+    out = np.empty(a.size, dtype=_LANE_NP[lane])
+    if is_scalar:
+        if isinstance(s, (bool, np.bool_)):
+            s = int(s)
+        if isinstance(s, (int, np.integer)):
+            si = int(s)
+            lo, hi = ((-(2 ** 31), 2 ** 31 - 1) if lane == "i32"
+                      else (-(2 ** 63), 2 ** 63 - 1))
+            if not lo <= si <= hi:
+                raise OverflowError(
+                    "Python int too large to convert to C long")
+            fnp = _req_symbol(lib, "nf_map_scalar_" + lane)
+            rc = fnp(aa.ctypes.data, aa.size, si, op, out.ctypes.data)
+        elif isinstance(s, (float, np.floating)):
+            name = ("fscalar_" if lane in ("i32", "i64") else "scalar_") + lane
+            fnp = _req_symbol(lib, "nf_map_" + name)
+            rc = fnp(aa.ctypes.data, aa.size, float(s), op, out.ctypes.data)
         else:
-            rc = lib.nf_map_f32(aa.ctypes.data, bb.ctypes.data, aa.size,
-                                op, out.ctypes.data)
+            raise TypeError(
+                "native_cpu: map scalar type %r has no Rust lane" % type(s))
     else:
-        rc = lib.nf_map_f64(aa.ctypes.data, bb.ctypes.data, aa.size,
-                            op, out.ctypes.data)
-    assert rc == 0, rc
+        bb = _as_lane(b, lane)
+        fnp = _req_symbol(lib, "nf_map_" + lane)
+        rc = fnp(aa.ctypes.data, bb.ctypes.data, aa.size, op, out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_map rc=%d" % rc)
+    if fn in ("floor_div", "mod"):
+        want = _map_out_dtype(rd)
+        if out.dtype != want:
+            out = out.astype(want)
     return out
 
+
+def _map_lane_of(dtype):
+    """Map compute lane for a NumPy dtype (bool/u8 ride the i32 lane)."""
+    dt = np.dtype(dtype)
+    if dt in (np.dtype(bool), np.dtype(np.uint8), np.dtype(np.int32)):
+        return "i32"
+    if dt == np.dtype(np.int64):
+        return "i64"
+    if dt == np.dtype(np.float32):
+        return "f32"
+    if dt == np.dtype(np.float64):
+        return "f64"
+    return None
+
+
+def _map_out_dtype(op_dtype):
+    """NumPy output dtype of floor_div/mod (bool // bool -> int8, measured)."""
+    dt = np.dtype(op_dtype)
+    return np.dtype(np.int8) if dt == np.dtype(bool) else dt
+
+
+def _map_divpow(lib, a, op, s, is_scalar, b):
+    """div/pow: source-int lanes keep rint+astype; float sources answer f64."""
+    if not np.issubdtype(a.dtype, np.integer):
+        # bool is not an integer subtype: NumPy answers float64.
+        aa = np.ascontiguousarray(a, dtype=np.float64)
+        out = np.empty(aa.size, dtype=np.float64)
+        if is_scalar:
+            rc = _req_symbol(lib, "nf_map_scalar_f64")(
+                aa.ctypes.data, aa.size, float(s), op, out.ctypes.data)
+        else:
+            bb = np.ascontiguousarray(b, dtype=np.float64)
+            rc = _req_symbol(lib, "nf_map_f64")(
+                aa.ctypes.data, bb.ctypes.data, aa.size, op, out.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_map rc=%d" % rc)
+        return out
+    lane = _map_lane_of(a.dtype)
+    if lane is None:
+        raise RuntimeError(
+            "native_cpu: map has no Rust lane for source dtype %s" % a.dtype)
+    aa = _as_lane(a, lane)
+    out = np.empty(a.size, dtype=_LANE_NP[lane])
+    if is_scalar:
+        if isinstance(s, (bool, np.bool_)):
+            s = int(s)
+        if isinstance(s, (int, np.integer)):
+            si = int(s)
+            lo, hi = ((-(2 ** 31), 2 ** 31 - 1) if lane == "i32"
+                      else (-(2 ** 63), 2 ** 63 - 1))
+            if lo <= si <= hi:
+                rc = _req_symbol(lib, "nf_map_scalar_" + lane)(
+                    aa.ctypes.data, aa.size, si, op, out.ctypes.data)
+                return _map_finish_int(out, a.dtype, rc)
+        elif isinstance(s, (float, np.floating)):
+            rc = _req_symbol(lib, "nf_map_fscalar_" + lane)(
+                aa.ctypes.data, aa.size, float(s), op, out.ctypes.data)
+            return _map_finish_int(out, a.dtype, rc)
+        else:
+            raise TypeError(
+                "native_cpu: map scalar type %r has no Rust lane" % type(s))
+    else:
+        bl = _map_lane_of(b.dtype)
+        if bl == lane:
+            bb = _as_lane(b, lane)
+            rc = _req_symbol(lib, "nf_map_" + lane)(
+                aa.ctypes.data, bb.ctypes.data, aa.size, op, out.ctypes.data)
+            return _map_finish_int(out, a.dtype, rc)
+    # Mixed widths: exact float64 compute, then the documented rint+astype.
+    aa64 = np.ascontiguousarray(a, dtype=np.float64)
+    out64 = np.empty(aa64.size, dtype=np.float64)
+    if is_scalar:
+        rc = _req_symbol(lib, "nf_map_scalar_f64")(
+            aa64.ctypes.data, aa64.size, float(s), op, out64.ctypes.data)
+    else:
+        bb64 = np.ascontiguousarray(b, dtype=np.float64)
+        rc = _req_symbol(lib, "nf_map_f64")(
+            aa64.ctypes.data, bb64.ctypes.data, aa64.size, op,
+            out64.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_map rc=%d" % rc)
+    return np.rint(out64).astype(a.dtype)
+
+
+def _map_finish_int(out, dtype, rc):
+    """rc check + the source-lane dtype rule for one int-lane result."""
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_map rc=%d" % rc)
+    return out if out.dtype == np.dtype(dtype) else out.astype(dtype)
 
 def pack_i32_direct(k1, k2, m2):
     k1 = np.ascontiguousarray(k1, dtype=np.int32)
@@ -1625,15 +2335,15 @@ def unique_inverse(keys):
         return _fb_unique(keys) + ("numpy",)
 
 
-# Sort M1 production candidate (additive, explicit-call only).
-# Wraps nf_sort_perm_i32/i64 (stable LSD radix argsort perm, M1-proven)
-# with the guard-dispatch M2 (per key-step, requested direction first):
+# Sort production lane.
+# Wraps nf_sort_perm_i32/i64/f64 (stable LSD radix argsort perm) with the
+# guard-dispatch M2 (per key-step, requested direction first):
 # same-dir monotonic -> identity arange (exact stable perm, no DLL call);
-# strict cross-monotonic -> reversed arange; non-strict cross, other
-# dtypes, n==0 / n>i32max, backend absent, rc!=0 -> (None, "numpy"):
-# caller runs the proven base path verbatim (np.argsort stable /
-# _stable_desc_idx). cpu._sort_perm wires this per key-step (stage 3);
-# scratch/sort_s2.py calls it explicitly for parity/perf proof.
+# strict cross-monotonic -> reversed arange; everything else takes the
+# radix lane. f32 widens exactly to f64 and bool to i32 (adaptation only).
+# There is NO NumPy argsort alternative: a missing symbol raises a NAMED
+# RuntimeError and an unsupported dtype returns (None, "unsupported") for
+# the caller to refuse by name. cpu._sort_perm wires this per key-step.
 # NATIVE-ALL: legacy JIT probes deleted (target zero). The numpy-vectorized
 # monotonic checks below are canonical (C-speed, exact).
 
@@ -1673,10 +2383,11 @@ _SCACHE = {}
 
 
 def _req_sort():
-    """Sort perm kernels (additive ABI): lib or None (fallback owns it).
+    """Sort perm kernels (nf_sort_perm_*): lib or None (caller must refuse).
 
-    Never disables the proven paths: missing symbols only disable the
-    sort candidate lane. Memoized by loaded-object generation (see _abi_key).
+    No NumPy sort alternative exists in the production path: a missing
+    symbol is a named error. Memoized by loaded-object generation (see
+    _abi_key).
     """
     global _S_LIB_OK, _S_LIB_KEY
     _probe()
@@ -1698,6 +2409,11 @@ def _req_sort():
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
             ctypes.c_void_p]
         _lib.nf_sort_perm_i64.restype = ctypes.c_int32
+        _lib.nf_sort_perm_f64.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint8,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_void_p]
+        _lib.nf_sort_perm_f64.restype = ctypes.c_int32
         _ = _lib.nf_sort_perm_i32  # force Windows lookup now
         _S_LIB_OK = True
     except (OSError, AttributeError, ValueError):
@@ -1729,56 +2445,176 @@ def _sort_bufs(n, dt):
 
 
 def sort_perm_step(keys, descending):
-    """One key-step stable permutation candidate: (step, backend).
+    """One key-step stable permutation: (step, backend) or a named error.
 
-    step is int32 positions (== np.argsort(kind="stable") / cpu
-    _stable_desc_idx bit-for-bit) or None when the caller must run the
-    proven base path verbatim. backend is "native" only when the DLL
-    symbol actually executed (rc==0), else "numpy"/"ident"/"rev"
-    (no native call: monotonic fast paths, base fallback, disabled /
-    missing / failed backend -> proven oracle owns correctness).
+    Every supported lane runs in Rust: int32 -> nf_sort_perm_i32,
+    int64 -> nf_sort_perm_i64, float64 -> nf_sort_perm_f64,
+    float32 through an exact f64 widening, bool through int32. The
+    monotonic fast paths ("ident"/"rev") are exact stable permutations
+    computed without a DLL call. step is int32 positions, bit-for-bit
+    np.argsort(kind="stable") / _stable_desc_idx.
+
+    No NumPy sort fallback: an unsupported dtype returns (None,
+    "unsupported") for the caller to refuse by name, while a supported
+    lane whose symbol is missing raises a NAMED RuntimeError.
     Native steps are transient cache views (consume synchronously).
     """
-    k = np.ascontiguousarray(np.asarray(keys))
-    dt = k.dtype
+    k = np.asarray(keys)
     n = k.size
-    if (dt not in (np.dtype(np.int32), np.dtype(np.int64))
-            or n == 0 or n > 2 ** 31 - 1):
-        return None, "numpy"
+    if n == 0:
+        return np.zeros(0, dtype=np.int32), "ident"
+    dt = k.dtype
+    src = k
+    if dt == np.dtype(np.int32):
+        lane = "i32"
+    elif dt == np.dtype(np.int64):
+        lane = "i64"
+    elif dt == np.dtype(np.float64):
+        lane = "f64"
+    elif dt == np.dtype(np.float32):
+        lane, src = "f64", np.ascontiguousarray(k, dtype=np.float64)
+    elif dt == np.dtype(bool):
+        lane, src = "i32", np.ascontiguousarray(k, dtype=np.int32)
+    else:
+        return None, "unsupported"
+    if n > 2 ** 31 - 1:
+        return None, "too-large"
+    k = np.ascontiguousarray(k)
     if bool(descending):
         ok_d, _ = _g_sort_desc(k)
         if ok_d:
             return np.arange(n, dtype=np.int32), "ident"
         ok_a, st_a = _g_sort_asc(k)
-        if ok_a:
-            if st_a:
-                return np.arange(n - 1, -1, -1, dtype=np.int32), "rev"
-            return None, "numpy"
+        if ok_a and st_a:
+            return np.arange(n - 1, -1, -1, dtype=np.int32), "rev"
     else:
         ok_a, _ = _g_sort_asc(k)
         if ok_a:
             return np.arange(n, dtype=np.int32), "ident"
         ok_d, st_d = _g_sort_desc(k)
-        if ok_d:
-            if st_d:
-                return np.arange(n - 1, -1, -1, dtype=np.int32), "rev"
-            return None, "numpy"
+        if ok_d and st_d:
+            return np.arange(n - 1, -1, -1, dtype=np.int32), "rev"
     lib = _req_sort()
     if lib is None:
-        return None, "numpy"
+        raise RuntimeError(
+            "native_cpu: sort backend unavailable (%s)" % _why)
+    kd = np.dtype(np.int32) if lane == "i32" else np.dtype(np.int64)
+    perm, t0, t1, tp = _sort_bufs(n, kd)
+    fn = _req_symbol(lib, "nf_sort_perm_" + lane)
+    rc = int(fn(src.ctypes.data, n, 1 if bool(descending) else 0,
+                perm.ctypes.data, t0.ctypes.data,
+                t1.ctypes.data, tp.ctypes.data))
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_sort_perm_%s rc=%d" % (lane, rc))
+    return perm[:n], "native"
+
+
+# ---------------- relational lookup probe (nf_bsearch_*) ----------------
+# S8 slice 6: the IR `lookup` branch probes the sorted-unique build keys with
+# the serial binary search (`nf_bsearch_i32/i64`). The sorted unique side is
+# the existing radix lane (`nf_unique_inverse_*`). There is NO NumPy
+# searchsorted alternative: an absent symbol or an unsupported key dtype is a
+# NAMED RuntimeError, never a silent NumPy result.
+
+_B_LIB_OK = None
+_B_LIB_KEY = None
+
+
+def _req_bsearch():
+    """Binary-search entry points (nf_bsearch_i32/i64): lib or None.
+
+    Memoized by loaded-object generation (see _abi_key); callers that have no
+    fallback must refuse by name when this returns None.
+    """
+    global _B_LIB_OK, _B_LIB_KEY
+    _probe()
+    key = _abi_key()
+    if _B_LIB_KEY == key:
+        return _lib if _B_LIB_OK else None
+    _B_LIB_KEY = key
+    _B_LIB_OK = False
+    if _lib is None:
+        return None
     try:
-        perm, t0, t1, tp = _sort_bufs(n, dt)
-        fn = (lib.nf_sort_perm_i32
-              if dt == np.dtype(np.int32) else lib.nf_sort_perm_i64)
-        rc = int(fn(k.ctypes.data, n, 1 if bool(descending) else 0,
-                    perm.ctypes.data, t0.ctypes.data,
-                    t1.ctypes.data, tp.ctypes.data))
-        if rc != 0:
-            return None, "numpy"
-        return perm[:n], "native"
-    except (OSError, RuntimeError, ValueError, AttributeError,
-            MemoryError):
-        return None, "numpy"
+        _lib.nf_bsearch_i32.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+        _lib.nf_bsearch_i32.restype = ctypes.c_int32
+        _lib.nf_bsearch_i64.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+        _lib.nf_bsearch_i64.restype = ctypes.c_int32
+        _ = _lib.nf_bsearch_i32  # force Windows lookup now, not mid-query
+        _B_LIB_OK = True
+    except (OSError, AttributeError, ValueError):
+        _B_LIB_OK = False
+    return _lib if _B_LIB_OK else None
+
+
+def bsearch_available():
+    """True when the binary-search probe is present (env-aware)."""
+    return _req_bsearch() is not None
+
+
+def unique_inverse_required(keys):
+    """(sorted unique, inverse int64) through Rust -- no NumPy fallback.
+
+    Same values as np.unique(keys, return_inverse=True); unlike
+    unique_inverse(), a missing symbol or unsupported dtype raises a NAMED
+    RuntimeError instead of returning the NumPy oracle.
+    """
+    keys = np.ascontiguousarray(np.asarray(keys))
+    dt = keys.dtype
+    if dt not in (np.dtype(np.int32), np.dtype(np.int64)):
+        raise RuntimeError(
+            "native_cpu: unique has no Rust lane for dtype %s" % dt)
+    n = keys.size
+    if n == 0:
+        return keys[:0], np.zeros(0, dtype=np.int64)
+    lib = _req_unique()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: unique backend unavailable (%s)" % _why)
+    uniq, inv, perm, t0, t1, tp = _unique_bufs(n, dt)
+    lane = "i32" if dt == np.dtype(np.int32) else "i64"
+    ng = int(_req_symbol(lib, "nf_unique_inverse_" + lane)(
+        keys.ctypes.data, n, uniq.ctypes.data, inv.ctypes.data,
+        perm.ctypes.data, t0.ctypes.data, t1.ctypes.data, tp.ctypes.data))
+    if ng < 0:
+        raise RuntimeError("native_cpu: nf_unique_inverse_%s rc=%d" % (lane, ng))
+    return uniq[:ng].copy(), inv[:n].copy().astype(np.int64)
+
+
+def bsearch_positions(sorted_keys, probe, valid=None):
+    """Binary-search positions of `probe` in ascending `sorted_keys`.
+
+    Returns int32 positions: index into `sorted_keys`, or -1 on a miss or an
+    invalid probe row. `valid` is None (all valid) or a bool/u8 mask. No
+    NumPy search alternative: an absent symbol is a NAMED RuntimeError.
+    """
+    s = np.ascontiguousarray(np.asarray(sorted_keys).ravel())
+    q = np.ascontiguousarray(np.asarray(probe).ravel())
+    if s.dtype not in (np.dtype(np.int32), np.dtype(np.int64)):
+        raise RuntimeError(
+            "native_cpu: bsearch has no Rust lane for dtype %s" % s.dtype)
+    if q.dtype != s.dtype:
+        q = np.ascontiguousarray(q, dtype=s.dtype)  # exact widen/narrow
+    n = int(q.size)
+    out = np.full(n, -1, dtype=np.int32)
+    if n == 0:
+        return out
+    lib = _req_bsearch()
+    if lib is None:
+        raise RuntimeError(
+            "native_cpu: bsearch backend unavailable (%s)" % _why)
+    v = _valid_u8(valid, n)
+    lane = "i32" if s.dtype == np.dtype(np.int32) else "i64"
+    rc = int(_req_symbol(lib, "nf_bsearch_" + lane)(
+        s.ctypes.data, s.size, q.ctypes.data, v.ctypes.data, n,
+        out.ctypes.data))
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_bsearch_%s rc=%d" % (lane, rc))
+    return out
 
 
 # ---------------- RNG (additive): native-or-raise wrappers ----------------

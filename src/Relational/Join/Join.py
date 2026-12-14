@@ -1,12 +1,9 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
 from _lib.join import JoinBuild as JoinBuild
-from _lib.join import build_timed as _oj_build
 from _lib.join import chk_inner as _chk_inner
 from _lib.native_i64 import chk_inner as _chk_i64_inner
 from _lib.join import chk_left as _chk_left
-from _lib.join import join_inner as _oj_inner
-from _lib.join import join_left as _oj_left
 from _lib.join import make_pair as join_pair
 from _lib.native import prod_build as _prod_build
 from _lib.native import prod_inner as _prod_inner
@@ -19,37 +16,28 @@ _box = {}
 
 
 def join_build(right_keys, right_v2):
-    """Production build: native when available, else proven NumPy.
+    """Production build: native only (S8 removed the silent NumPy lane).
 
-    Same API/contracts/errors as _lib.join (ValueError on size/dupe).
-    Backend-absence (OSError/RuntimeError) -> proven path, never loud.
+    Same API/contracts/errors as _lib.join (ValueError on size/dupe). A
+    missing DLL/symbol propagates as the NAMED RuntimeError from the
+    native lane -- never a quiet fallback.
     """
-    try:
-        return _prod_build(right_keys, right_v2)
-    except (OSError, RuntimeError):
-        return _oj_build(right_keys, right_v2)
+    return _prod_build(right_keys, right_v2)
 
 
 def join_inner(x_keys, x_v1, build, threads=16):
-    """Production INNER: fused -> probe+gather -> proven NumPy."""
-    try:
-        return _prod_inner(x_keys, x_v1, build, threads=threads)
-    except (OSError, RuntimeError):
-        return _oj_inner(x_keys, x_v1, build, threads=threads)
+    """Production INNER: fused -> probe+gather-native -> serial bsearch."""
+    return _prod_inner(x_keys, x_v1, build, threads=threads)
 
 
 def join_left(x_keys, x_v1, build, threads=16):
-    """Production LEFT: fused -> probe+gather -> proven NumPy."""
-    try:
-        return _prod_left(x_keys, x_v1, build, threads=threads)
-    except (OSError, RuntimeError):
-        return _oj_left(x_keys, x_v1, build, threads=threads)
+    """Production LEFT: fused -> probe+gather-native -> serial bsearch."""
+    return _prod_left(x_keys, x_v1, build, threads=threads)
 
 
 def _i64_backend(build):
-    """Which i64 lane actually served the build: native or proven NumPy."""
-    return ("native_i64" if type(build).__name__ == "NativeJoinBuildI64"
-            else "numpy_i64")
+    """Which i64 lane served the build: only the native lane exists (S8)."""
+    return "native_i64"
 
 
 def join_build_i64(right_keys, right_v2):

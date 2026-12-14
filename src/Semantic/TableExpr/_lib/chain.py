@@ -522,7 +522,7 @@ class Chain:
     def _text_key_lex(self, kcol):
         """TEXT key with codes remapped to the rank in the SORTED dictionary.
 
-        Group order for text keys is the lexicographic order of the text
+        Group/sort order for text keys is the lexicographic order of the text
         VALUES (owner decision 2026-12-13), not of whatever code numbers a
         caller-supplied dictionary happens to use. The engine's own
         dictionaries are already sorted, so this returns the same column
@@ -1422,8 +1422,12 @@ class Chain:
         perm = self._next("perm")
         # descending MUST be a keyword: ir_sort(out, *keys, descending=) -- a
         # third positional is another KEY, not a flag (L5 -> GAP-7).
+        # TEXT keys order by the text VALUE: codes are remapped to the rank
+        # in the SORTED dictionary first (the same adaptation group() does),
+        # because dictionary codes are only ranks of the caller's dictionary.
         self._emit("sort", perm,
-                   *[self._need(self._col(k, "sort")) for k in keys],
+                   *[self._need(self._text_key_lex(self._col(k, "sort")))
+                     for k in keys],
                    descending=bool(desc))
         cols = {}
         for name, col in self._cols.items():

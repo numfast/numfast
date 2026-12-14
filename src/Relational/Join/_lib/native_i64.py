@@ -1,21 +1,19 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Join int64 native lane: Rust hash build+probe over int64 keys, NumPy fallback.
+"""Join int64 native lane: Rust hash build+probe over int64 keys, no NumPy lane.
 
-Additive (existing join.py / native.py int32 lane untouched):
 - Rust (production DLL, capability-probed symbols):
   nf_join_build_i64 (right int64 keys -> open-addressing table,
   unique-checked) + nf_join_probe_i64 (left int64 keys -> right-row
-  pos int64 + hit u8, MT, input order).
+  pos int64 + hit u8, MT, input order), and the serial nf_bsearch_i64
+  when the threaded probe cannot run.
 - Python maps the raw right-row pos through a rank array to
-  SORTED-UNIQUE positions, so native and fallback share one contract:
+  SORTED-UNIQUE positions, so native and serial share one contract:
   positions index the sorted-unique build order (miss -> -1) + hit
   bool mask + k. That is the ir_lookup contract, and join
   materialize (gather pu[pos] at hits) is bit-exact on both paths.
-- Fallback (here, local sorted-searchsorted oracle copy): stable
-  argsort build -> U[K] sorted-unique + aligned payloads Pu[K]
-  (unique-checked) -> vectorized searchsorted probe. Used when the
-  DLL/symbols are absent or NUMFAST_NATIVE_DISABLE=1.
+- S8 removed the NumPy build/probe lane: a missing DLL/symbol is a
+  NAMED RuntimeError.
 Dtypes: int64/int32 keys widened caller-side (uint64 past i64::MAX
 rejected, float/bool/text rejected); int32 payloads; int64 pos/chk
 accumulators; u8/bool hits. Contiguous caller-owned buffers; inputs
@@ -161,13 +159,15 @@ def _lib():
         b.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
                       _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
         b.restype = _ct.c_int32
-        p = lib.nf_join_probe_i64
-        p.argtypes = [_ct.c_void_p, _ct.c_void_p, _ct.c_void_p,
-                      _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
-                      _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
-        p.restype = _ct.c_int32
+        # The threaded probe is OPTIONAL since S8: the serial nf_bsearch_i64
+        # lane serves the same contract when it cannot run.
+        p = getattr(lib, "nf_join_probe_i64", None)
+        if p is not None:
+            p.argtypes = [_ct.c_void_p, _ct.c_void_p, _ct.c_void_p,
+                          _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
+                          _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
+            p.restype = _ct.c_int32
         _ = lib.nf_join_build_i64  # force Windows lookup now
-        _ = lib.nf_join_probe_i64
         _dll, _loaded_path = lib, _DLL_PATH
         _why = "loaded:" + _DLL_PATH
     except (OSError, AttributeError) as e:
@@ -238,7 +238,8 @@ class NativeJoinBuildI64:
     table. u (int64 sorted keys) + pu (int32 aligned payloads) +
     rank (int64 right-pos -> sorted-pos) + k: shared sorted images
     (native probe maps raw right-pos through rank, so probe output
-    indexes the sorted-unique order on every path).
+    indexes the sorted-unique order on every path; the serial
+    nf_bsearch_i64 lane reads u directly).
     """
 
     def __init__(self, right_keys, right_v2):
@@ -253,7 +254,13 @@ class NativeJoinBuildI64:
         self.t_keys = _np.zeros(cap, dtype=_np.int64)
         self.t_pos = _np.zeros(cap, dtype=_np.int32)
         self.t_occ = _np.zeros(cap, dtype=_np.uint8)
-        rc = lib.nf_join_build_i64(
+        try:
+            build_fn = lib.nf_join_build_i64
+        except (AttributeError, OSError) as e:
+            raise RuntimeError(
+                "join-i64 native: required symbol nf_join_build_i64 is "
+                f"unavailable ({e})") from None
+        rc = build_fn(
             rk.ctypes.data, s, self.t_keys.ctypes.data,
             self.t_pos.ctypes.data, self.t_occ.ctypes.data, cap)
         if rc == -2:
@@ -270,40 +277,48 @@ class NativeJoinBuildI64:
         self._join_backend = "native-i64"
 
 
-class NumpyJoinBuildI64:
-    """Fallback right side: U[K] sorted keys + Pu[K] payloads."""
-
-    def __init__(self, right_keys, right_v2):
-        rk = _as_i64_keys(right_keys, "build keys")
-        rv = _as_i32_payload(right_v2, "build payload")
-        if rk.size != rv.size:
-            raise ValueError(
-                f"I64Join build keys/payload {rk.size}!={rv.size}")
-        order = _np.argsort(rk, kind="stable")
-        u = rk[order]
-        if u.size > 1 and bool((u[1:] == u[:-1]).any()):
-            raise ValueError("I64Join build keys not unique: dupes collapse")
-        self.u = _np.ascontiguousarray(u)
-        self.pu = _np.ascontiguousarray(rv[order])
-        self.k = int(u.size)
-        self._join_backend = "numpy"
-
-
 def build(right_keys, right_v2):
-    """Build the resident right side (native when present, else NumPy)."""
+    """Build the resident right side on the native lane (S8: no NumPy lane).
+
+    A missing DLL/symbol raises the NAMED RuntimeError from `_lib()`; the
+    caller never gets a silent NumPy build.
+    """
     rk = _as_i64_keys(right_keys, "build keys")
     rv = _as_i32_payload(right_v2, "build payload")
     if rk.size != rv.size:
         raise ValueError(
             f"I64Join build keys/payload {rk.size}!={rv.size}")
     if not available():
-        return NumpyJoinBuildI64(rk, rv)
+        raise RuntimeError(
+            "join-i64 native backend unavailable (%s)" % why())
+    return NativeJoinBuildI64(rk, rv)
+
+
+def _bsearch_sorted(build_obj, xk):
+    """Serial nf_bsearch_i64 probe over the sorted-unique build keys."""
+    lib = _lib()
+    n = int(xk.size)
+    if n == 0:
+        return (_np.zeros(0, dtype=_np.int64),
+                _np.zeros(0, dtype=bool))
+    out = _np.full(n, -1, dtype=_np.int32)
+    valid = _np.ones(n, dtype=_np.uint8)
     try:
-        return NativeJoinBuildI64(rk, rv)
-    except ValueError:
-        raise
-    except (OSError, RuntimeError):
-        return NumpyJoinBuildI64(rk, rv)
+        fn = getattr(lib, "nf_bsearch_i64")
+    except (AttributeError, OSError) as e:
+        raise RuntimeError(
+            f"join-i64 native: required symbol nf_bsearch_i64 is unavailable ({e})"
+        ) from None
+    fn.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                   _ct.c_void_p, _ct.c_size_t, _ct.c_void_p]
+    fn.restype = _ct.c_int32
+    rc = int(fn(build_obj.u.ctypes.data, int(build_obj.k), xk.ctypes.data,
+                valid.ctypes.data, n, out.ctypes.data))
+    if rc != 0:
+        raise RuntimeError(f"nf_bsearch_i64 rc={rc}")
+    hit = out >= 0
+    return (_np.ascontiguousarray(out.astype(_np.int64)),
+            _np.ascontiguousarray(hit))
 
 
 def _probe_sorted(build_obj, x_keys, threads=16):
@@ -316,9 +331,13 @@ def _probe_sorted(build_obj, x_keys, threads=16):
                 _np.zeros(0, dtype=bool))
     if getattr(build_obj, "_join_backend", None) == "native-i64":
         lib = _lib()
+        fn = getattr(lib, "nf_join_probe_i64", None)
+        if fn is None:
+            # The threaded probe cannot run: serial binary-search lane.
+            return _bsearch_sorted(build_obj, xk)
         pos_raw = _np.zeros(n, dtype=_np.int64)
         hit8 = _np.zeros(n, dtype=_np.uint8)
-        rc = lib.nf_join_probe_i64(
+        rc = fn(
             build_obj.t_keys.ctypes.data, build_obj.t_pos.ctypes.data,
             build_obj.t_occ.ctypes.data, build_obj.cap, xk.ctypes.data, n,
             pos_raw.ctypes.data, hit8.ctypes.data, int(threads))
@@ -328,14 +347,9 @@ def _probe_sorted(build_obj, x_keys, threads=16):
         pos = _np.where(hit, build_obj.rank[pos_raw], -1).astype(_np.int64)
         return (_np.ascontiguousarray(pos),
                 _np.ascontiguousarray(hit))
-    u = build_obj.u
-    pos = _np.searchsorted(u, xk)
-    in_range = pos < k
-    hit = _np.zeros(n, dtype=bool)
-    if k:
-        hit = in_range & (u[_np.where(in_range, pos, 0)] == xk)
-    return (_np.ascontiguousarray(_np.where(hit, pos, -1).astype(_np.int64)),
-            _np.ascontiguousarray(hit))
+    raise RuntimeError(
+        "join-i64 native: a foreign build object cannot be served; the "
+        "NumPy i64 lane was removed in S8 (rebuild with join_build_i64)")
 
 
 def lookup_positions(build_obj, x_keys, threads=16):

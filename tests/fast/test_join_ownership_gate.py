@@ -50,7 +50,8 @@ import _join_own_gate as G
 CELLS = G.cells()
 
 #: Spec section 2.7 arithmetic, restated here so a grid change fails loudly.
-EXPECTED_COUNT = 160
+#: S8: 112 (160 minus the removed NumPy paths P4=24 and P6p=24).
+EXPECTED_COUNT = 112
 
 
 @pytest.fixture(scope="module")
@@ -78,19 +79,19 @@ def _param(cid):
 #: than one anonymous cell out of a hundred and sixty.
 GROUPS = {
     p: [c for c in CELLS if c[0] == p]
-    for p in ("P1", "P2", "P3", "P4", "P6n", "P6p", "P5", "P5i")
+    for p in ("P1", "P2", "P3", "P6n", "P5", "P5i")
 }
 
 
 def test_grid_matches_the_specified_count():
-    """The grid IS the matrix. Spec 2.7: 96 + 48 + 16 = 160."""
+    """The grid IS the matrix. S8: 72 + 24 + 16 = 112."""
     assert len(CELLS) == EXPECTED_COUNT
     assert sum(len(v) for v in GROUPS.values()) == EXPECTED_COUNT
-    # 96 int32 engine cells: 2 how x 4 paths x 6 shapes x 2 states
+    # 72 int32 engine cells: 2 how x 3 paths x 6 shapes x 2 states
     assert len(GROUPS["P1"]) + len(GROUPS["P2"]) \
-        + len(GROUPS["P3"]) + len(GROUPS["P4"]) == 96
-    # 48 int64 engine cells: 2 how x 2 paths x 6 shapes x 2 states
-    assert len(GROUPS["P6n"]) + len(GROUPS["P6p"]) == 48
+        + len(GROUPS["P3"]) == 72
+    # 24 int64 engine cells: 2 how x 1 path x 6 shapes x 2 states
+    assert len(GROUPS["P6n"]) == 24
     # 16 empty-family cells: 2 shapes x 2 lanes x 2 how x 2 states
     assert len(GROUPS["P5"]) + len(GROUPS["P5i"]) == 16
     # the empty family is NOT part of the six shapes

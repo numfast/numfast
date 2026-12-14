@@ -98,13 +98,13 @@ INFORMATIONAL = ("C4", "C7")
 # --------------------------------------------------------------------------
 
 #: path id -> the backend string nf.join MUST report on that path.
+#: S8 removed P4 (pure NumPy join) and P6p (pure NumPy i64): with no NumPy
+#: fallback there is no backend to force, so neither path exists any more.
 EXPECTED_BACKEND = {
     "P1": "fused",
     "P2": "probe+gather-native",
     "P3": "probe+gather-numpy",
-    "P4": "numpy",
     "P6n": "native_i64",
-    "P6p": "numpy_i64",
     "P5": "none (empty input, no engine call)",
     "P5i": "none (empty input, no engine call)",
 }
@@ -189,8 +189,6 @@ A cell that fails to land on the expected backend is caught by the
     elif path_id == "P3":
         ng["_fused_ok"] = False
         ng["_gather_ok"] = False
-    elif path_id in ("P4", "P6p"):
-        os.environ["NUMFAST_NATIVE_DISABLE"] = "1"
     elif path_id in ("P5", "P5i"):
         pass
     else:
@@ -598,14 +596,18 @@ def windowed_left(n_overlap):
 
 
 def cells():
-    """The full 160-cell grid, as (path, lane, shape, state, how)."""
+    """The full 112-cell grid, as (path, lane, shape, state, how).
+
+    S8 removed P4 (NumPy join) and P6p (NumPy i64): the no-fallback join has
+    no such backends, so their cells are gone (160 -> 112).
+    """
     out = []
-    for path in ("P1", "P2", "P3", "P4"):
+    for path in ("P1", "P2", "P3"):
         for how in ("inner", "left"):
             for shape in SHAPES:
                 for state in STATES:
                     out.append((path, np.int32, shape, state, how))
-    for path in ("P6n", "P6p"):
+    for path in ("P6n",):
         for how in ("inner", "left"):
             for shape in SHAPES:
                 for state in STATES:

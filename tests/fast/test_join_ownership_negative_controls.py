@@ -42,11 +42,10 @@ ID   Control                      Question                                Expect
 NC1  native.fused_inner          is P1's INNER guarantee detected?        RED
 NC2  native.join_inner_g         is P2's INNER guarantee detected?        RED
 NC3  native.join_inner           is P3's INNER guarantee detected?        RED
-NC4  native._oj (slot 2)         is P4's INNER guarantee detected?        RED
 NC5  Join._i64_inner             is P6's INNER guarantee detected?        RED
 NC6  fused_left + `_own` revert  is P1's LEFT guarantee detectable AT ALL? RED
 NC7  C6b: same array twice       is output<->output overlap detected?    RED
-NC8  `_own` revert, P2/3/4/P5    is the LEFT guard load-bearing there?    RED
+NC8  `_own` revert, P2/3/P5    is the LEFT guard load-bearing there?    RED
 NC9  `_own` revert, P6           does it cover `left` as well as `keys`?  keys only
 NC10 `_own` revert, P1           is the LEFT guard load-bearing on P1?    SILENT
 NC11 `_own` revert, INNER        is the ownership half load-bearing there? SILENT
@@ -72,17 +71,15 @@ The converse half is NC12-NC18.
 
 Patch sites, and why each one is where it is
 --------------------------------------------
-Two patches that look correct and are INERT, both verified against this tree:
+One patch that looks correct and is INERT, verified against this tree:
 
-* `native._oj()` re-imports `join.py` **on every call**, and under Builder
-  mount the relative import raises, so the `except ImportError` arm
-  `exec_module`s a **fresh throwaway module** per call (`native.py:551-560`).
-  Patching `join.py`'s globals therefore patches a dict nobody reads. The
-  lever that works is `native._oj` itself, substituting the returned tuple.
 * `Join.py` binds `_i64_inner = _lib.native_i64.join_inner` **at import time**
   (`Join.py:16`). Patching `native_i64.join_inner` after that is inert. The
   lever is `Join._i64_inner`, reachable through
   `nf.get_kernel().alias["join_inner_i64"].__globals__`.
+
+S8 removed the NumPy join lane, so its control (NC4, patching `native._oj`)
+is gone with it: there is no NumPy engine left to break.
 
 Every patch is restored in a `finally`. No production file is modified and no
 binary is built.
@@ -117,7 +114,7 @@ def nf():
 # --------------------------------------------------------------------------
 
 def join_mod_globals(nf):
-    """`Join.py` module globals -- the dict holding `_oj_inner`/`_i64_inner`.
+    """`Join.py` module globals -- the dict holding `_i64_inner`.
 
     Reached through the REGISTERED alias, not by importing the file: under
     Builder mount the alias is the only handle to the object `join_api`
@@ -140,26 +137,6 @@ def patched(target, name, value):
             moddict[name] = old
         else:
             moddict.pop(name, None)
-
-
-@contextlib.contextmanager
-def numpy_engine_inner_broken():
-    """Break the proven NumPy INNER engine that `_oj()` hands to `prod_inner`.
-
-    `native._oj` is replaced, not `join.py`'s globals: `_oj()` re-execs a
-    throwaway copy of `join.py` per call under Builder mount, so a patch on
-    the imported module is never read. Substituting the RETURNED tuple is the
-    only site that is actually on the call path.
-    """
-    ng = G.native_globals()
-    real_oj = ng["_oj"]
-
-    def broken():
-        b, bt, _ji, jl = real_oj()
-        return b, bt, _bad_inner, jl
-
-    with patched(ng, "_oj", broken):
-        yield
 
 
 @contextlib.contextmanager
@@ -340,21 +317,6 @@ def test_nc_inner_native_engines(nf, fname, path, lane):
             % (fname, clause, _clauses(violations)))
 
 
-def test_nc_inner_numpy_engine(nf):
-    """NC4: the proven NumPy lane (P4) gathers, and must be caught dropping it."""
-    with numpy_engine_inner_broken():
-        absorbed, _ = _run(nf, "P4", np.int32, "inner")
-        with own_reverted():
-            violations, record = _run(nf, "P4", np.int32, "inner")
-    assert record["backend"] == "numpy"
-    assert _absorbed(absorbed), (
-        "NC4: the shipped boundary did NOT absorb the broken NumPy inner "
-        "engine (got %s)" % G.describe(absorbed))
-    for clause in ("C1", "C2", "C3"):
-        assert clause in _clauses(violations), (
-            "NC4: %s did not fire (got %s)" % (clause, _clauses(violations)))
-
-
 def test_nc_inner_i64_engine(nf):
     """NC5: the int64 lane gathers, and must be caught dropping it.
 
@@ -365,7 +327,7 @@ def test_nc_inner_i64_engine(nf):
     mg = join_mod_globals(nf)
     orig = mg["_i64_inner"]
     with patched(mg, "_i64_inner", _bad_inner_i64):
-        for path in ("P6n", "P6p"):
+        for path in ("P6n",):
             absorbed, _ = _run(nf, path, np.int64, "inner")
             assert _absorbed(absorbed), (
                 "NC5: the shipped boundary did NOT absorb the broken i64 "
@@ -624,8 +586,7 @@ def test_p1_does_not_re_copy_two_distinct_private_outputs(nf):
             "copied lanes %s" % _copied_lanes(call))
 
 
-@pytest.mark.parametrize("path,backend", [("P6n", "native_i64"),
-                                          ("P6p", "numpy_i64")])
+@pytest.mark.parametrize("path,backend", [("P6n", "native_i64")])
 def test_p6_still_avoids_copying_its_private_left(nf, path, backend):
     """P6's `keys` must still be copied and its `left` must not.
 
@@ -667,8 +628,8 @@ def test_nc_own_revert_is_silent_on_inner(nf):
     """
     with own_reverted():
         for path, lane in (("P1", np.int32), ("P2", np.int32),
-                           ("P3", np.int32), ("P4", np.int32),
-                           ("P6n", np.int64), ("P6p", np.int64)):
+                           ("P3", np.int32),
+                           ("P6n", np.int64)):
             violations, record = _run(nf, path, lane, "inner")
             assert not violations, (
                 "NC11: reverting `_own` changed INNER on %s (%s) -- some "
@@ -830,13 +791,13 @@ def test_nc_inner_c6b_is_falsifiable_for_different_type_windows(nf):
 
     The int32 lane has no equivalent construction: all three inner lanes are
     int32 and there is no `valid` lane to pair against, which is why this one
-    runs on P6n/P6p.
+    runs on P6n.
     """
     mg = join_mod_globals(nf)
     orig = mg["_i64_inner"]
     n = 64
     with patched(mg, "_i64_inner", G.dtyped_windowed_inner(n // 4)):
-        for path in ("P6n", "P6p"):
+        for path in ("P6n",):
             protected, rec_ok = _run(nf, path, np.int64, "inner")
             with disjoint_check_disabled():
                 exposed, rec_bad = _run(nf, path, np.int64, "inner")
@@ -872,9 +833,7 @@ def _inner_calls(log):
     ("P1", "fused", np.int32),
     ("P2", "probe+gather-native", np.int32),
     ("P3", "probe+gather-numpy", np.int32),
-    ("P4", "numpy", np.int32),
     ("P6n", "native_i64", np.int64),
-    ("P6p", "numpy_i64", np.int64),
 ])
 def test_shipped_inner_paths_do_not_copy(nf, path, backend, lane):
     """NC16: widening the boundary to INNER must cost ZERO bytes.
@@ -952,10 +911,10 @@ def test_same_base_non_overlapping_dtyped_inner_windows_are_not_copied(nf):
 
 
 @pytest.mark.parametrize("path,shape", [
-    ("P2", HIT), ("P3", HIT), ("P4", HIT), ("P5", "E1-empty-build"),
+    ("P2", HIT), ("P3", HIT), ("P5", "E1-empty-build"),
 ])
 def test_nc_own_revert_is_load_bearing(nf, path, shape):
-    """NC8: on P2/P3/P4/P5 the engine DOES hand back a probe lane, so the
+    """NC8: on P2/P3/P5 the engine DOES hand back a probe lane, so the
     LEFT guard is load-bearing and removing it must go red.
 
     T1-conforming ONLY. T2 makes ingest copy, so the engine's buffer is
@@ -983,7 +942,7 @@ def test_nc_own_revert_on_i64_covers_keys_only(nf):
     A passing `left` here is NOT a weaker test: it is the recorded reason the
     guard is unconditional rather than per-backend.
     """
-    for path in ("P6n", "P6p"):
+    for path in ("P6n",):
         with own_reverted():
             violations, record = _run(nf, path, np.int64, "left")
         assert record["backend"] == record["want_backend"]
@@ -1020,7 +979,7 @@ def test_nc_restores_every_patch(nf):
     assert join_api._own is not np.ascontiguousarray
     assert hasattr(join_api._own, "__doc__")
     for name in ("fused_inner", "fused_left", "join_inner_g", "join_left",
-                 "join_inner", "_oj"):
+                 "join_inner"):
         assert getattr(ng[name], "__doc__", None) != _bad_inner.__doc__, \
             "%s was left patched" % name
     assert mg["_i64_inner"].__doc__ != _bad_inner_i64.__doc__, \
@@ -1052,9 +1011,7 @@ def test_no_engine_path_is_left_unverified(nf):
     fired = {"P1": ("NC1", "NC6", "NC12", "NC14"),
              "P2": ("NC2", "NC8", "NC16"),
              "P3": ("NC3", "NC8", "NC16"),
-             "P4": ("NC4", "NC8", "NC16"),
              "P6n": ("NC5", "NC9", "NC15", "NC16"),
-             "P6p": ("NC5", "NC9", "NC15", "NC16"),
              "P5": ("NC8",)}
     for path, controls in fired.items():
         assert controls, "%s has NO firing negative control" % path
@@ -1067,4 +1024,4 @@ def test_unverified_cells_are_not_counted_as_passing(nf):
     n = sum(1 for c in G.cells() if c[0] in UNVERIFIED)
     assert n == 8, "P5i should account for 8 cells, found %d" % n
     verified = len(G.cells()) - n
-    assert verified == 152
+    assert verified == 104

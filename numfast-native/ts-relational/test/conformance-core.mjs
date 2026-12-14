@@ -136,6 +136,24 @@ async function runOp(nf, app, rec) {
     case "filter":
       return q.filter(cmpExpr(app, p.predicate.op, p.predicate.source,
         param(p.predicate.value))).toTable();
+    case "gather": {
+      // No public take verb: replay the driver IR directly (the same level
+      // the Python parity test uses with ir_gather), through the executor.
+      const dictionaries = new Map();
+      const nodes = [];
+      for (const c of rec.inputs) {
+        nodes.push(nf.ir.irSeries(c.name, TYPED[c.dtype](c.values), c.dtype,
+          c.validity === null ? null : Uint8Array.from(c.validity)));
+        if (c.dtype === "text") dictionaries.set(c.name, c.dictionary);
+      }
+      const outputs = {};
+      for (const o of rec.outputs) {
+        nodes.push(nf.ir.irGather(o.name, o.name, p.indices));
+        outputs[o.name] = { node: o.name, dtype: o.dtype };
+      }
+      const bufs = await app.executor.execute(nodes, outputs, { dictionaries });
+      return new nf.Table(bufs);
+    }
     case "sort":
       return q.sort(p.key, { desc: p.desc ?? false }).toTable();
     case "cumsum":

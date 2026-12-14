@@ -26,16 +26,11 @@ pub fn bsearch_i32(
             continue;
         }
         let x = probe[i];
-        let mut lo = 0usize;
-        let mut hi = sorted.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if sorted[mid] < x {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        // `partition_point` is std's branchless lower-bound: the loop body
+        // is a conditional move, not a mispredicting branch. The hand-rolled
+        // version measured ~3x slower than numpy.searchsorted on the same
+        // data; this is the hot loop of the serial join lane.
+        let lo = sorted.partition_point(|&v| v < x);
         out[i] = if lo < sorted.len() && sorted[lo] == x {
             lo as i32
         } else {
@@ -59,16 +54,7 @@ pub fn bsearch_i64(
             continue;
         }
         let x = probe[i];
-        let mut lo = 0usize;
-        let mut hi = sorted.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if sorted[mid] < x {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = sorted.partition_point(|&v| v < x);
         out[i] = if lo < sorted.len() && sorted[lo] == x {
             lo as i32
         } else {

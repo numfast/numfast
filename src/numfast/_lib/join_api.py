@@ -6,9 +6,9 @@ Keys are int32 (original lane) or int64 (native_i64 lane); payloads stay
 int32-only. Inner and left join with fixed semantics. The hash table is
 built and probed through the existing Join Extension (kernel.alias only:
 join_build / join_inner / join_left plus the `_i64` lane) -- no new
-algorithm, no composite keys, no np.isin substitution. Native backend when
-available, proven NumPy otherwise; the backend that ran is reported,
-never hidden.
+algorithm, no composite keys, no np.isin substitution. S8 removed the
+NumPy fallback: a missing native symbol is a NAMED RuntimeError, and the
+backend that ran is reported, never hidden.
 
 Historical: this module was int32-keys-only (`_need_int32` refused int64).
 Superseded by ADR-007 option A -- the `native_i64` lane
@@ -313,10 +313,11 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
 
     Returns {"keys", "left", "right"} (+ {"valid"} bool
     Series for how="left") plus "backend" (the engine that ran:
-    "fused" / "probe+gather-native" / "probe+gather-numpy" / "numpy")
-    and "ms" (per-stage milliseconds). Output keys follow the key lane
-    dtype (int32 or int64); payloads are int32. No composite keys: pass
-    one key column (pack it yourself when the grain is multi-column).
+    "fused" / "probe+gather-native" / "probe+gather-numpy" /
+    "probe+bsearch") and "ms" (per-stage milliseconds). Output keys follow
+    the key lane dtype (int32 or int64); payloads are int32. No composite
+    keys: pass one key column (pack it yourself when the grain is
+    multi-column).
 
     Result ownership, on every backend and both key lanes: every array in
     the returned dict is OWNED by the caller. Writing to the input buffers
@@ -404,9 +405,9 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     kdt = "int64" if lane else "int32"
     if xk.size == 0 or rk_arr.size == 0:
         # Defined empty-input contract, no engine call: the native fused
-        # lane refuses an empty table (rc=-3) and the engine's own
-        # native->numpy fallback expects a NumPy build object, so neither
-        # path can serve an empty side. Short-circuit here instead.
+        # lane refuses an empty table (rc=-3) and the serial lane has
+        # nothing to probe, so neither engine can serve an empty side.
+        # Short-circuit here instead.
         t0 = _time.perf_counter()
         if how == "inner":
             result = {

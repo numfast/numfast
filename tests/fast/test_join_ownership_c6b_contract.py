@@ -493,8 +493,8 @@ def test_nc_own_revert_is_silent_on_inner(nf):
     """
     with own_reverted():
         for path, lane in (("P1", np.int32), ("P2", np.int32),
-                           ("P3", np.int32), ("P4", np.int32),
-                           ("P6n", np.int64), ("P6p", np.int64)):
+                           ("P3", np.int32),
+                           ("P6n", np.int64)):
             violations, record = _run(nf, path, lane, "inner")
             assert not violations, (
                 "NC11: reverting `_own` changed INNER on %s (%s) -- some "
@@ -656,13 +656,13 @@ def test_nc_inner_c6b_is_falsifiable_for_different_type_windows(nf):
 
     The int32 lane has no equivalent construction: all three inner lanes are
     int32 and there is no `valid` lane to pair against, which is why this one
-    runs on P6n/P6p.
+    runs on P6n.
     """
     mg = join_mod_globals(nf)
     orig = mg["_i64_inner"]
     n = 64
     with patched(mg, "_i64_inner", G.dtyped_windowed_inner(n // 4)):
-        for path in ("P6n", "P6p"):
+        for path in ("P6n",):
             protected, rec_ok = _run(nf, path, np.int64, "inner")
             with disjoint_check_disabled():
                 exposed, rec_bad = _run(nf, path, np.int64, "inner")
@@ -698,9 +698,7 @@ def _inner_calls(log):
     ("P1", "fused", np.int32),
     ("P2", "probe+gather-native", np.int32),
     ("P3", "probe+gather-numpy", np.int32),
-    ("P4", "numpy", np.int32),
     ("P6n", "native_i64", np.int64),
-    ("P6p", "numpy_i64", np.int64),
 ])
 def test_shipped_inner_paths_do_not_copy(nf, path, backend, lane):
     """NC16: widening the boundary to INNER must cost ZERO bytes.
@@ -778,10 +776,10 @@ def test_same_base_non_overlapping_dtyped_inner_windows_are_not_copied(nf):
 
 
 @pytest.mark.parametrize("path,shape", [
-    ("P2", HIT), ("P3", HIT), ("P4", HIT), ("P5", "E1-empty-build"),
+    ("P2", HIT), ("P3", HIT), ("P5", "E1-empty-build"),
 ])
 def test_nc_own_revert_is_load_bearing(nf, path, shape):
-    """NC8: on P2/P3/P4/P5 the engine DOES hand back a probe lane, so the
+    """NC8: on P2/P3/P5 the engine DOES hand back a probe lane, so the
     LEFT guard is load-bearing and removing it must go red.
 
     T1-conforming ONLY. T2 makes ingest copy, so the engine's buffer is
@@ -809,7 +807,7 @@ def test_nc_own_revert_on_i64_covers_keys_only(nf):
     A passing `left` here is NOT a weaker test: it is the recorded reason the
     guard is unconditional rather than per-backend.
     """
-    for path in ("P6n", "P6p"):
+    for path in ("P6n",):
         with own_reverted():
             violations, record = _run(nf, path, np.int64, "left")
         assert record["backend"] == record["want_backend"]
@@ -846,7 +844,7 @@ def test_nc_restores_every_patch(nf):
     assert join_api._own is not np.ascontiguousarray
     assert hasattr(join_api._own, "__doc__")
     for name in ("fused_inner", "fused_left", "join_inner_g", "join_left",
-                 "join_inner", "_oj"):
+                 "join_inner"):
         assert getattr(ng[name], "__doc__", None) != _bad_inner.__doc__, \
             "%s was left patched" % name
     assert mg["_i64_inner"].__doc__ != _bad_inner_i64.__doc__, \
@@ -878,9 +876,7 @@ def test_no_engine_path_is_left_unverified(nf):
     fired = {"P1": ("NC6", "NC7", "NC12", "NC14"),
              "P2": ("NC8", "NC16"),
              "P3": ("NC8", "NC16"),
-             "P4": ("NC8", "NC16"),
              "P6n": ("NC9", "NC15", "NC16", "NC18"),
-             "P6p": ("NC9", "NC15", "NC16"),
              "P5": ("NC8",)}
     for path, controls in fired.items():
         assert controls, "%s has NO firing negative control" % path
@@ -893,4 +889,4 @@ def test_unverified_cells_are_not_counted_as_passing(nf):
     n = sum(1 for c in G.cells() if c[0] in UNVERIFIED)
     assert n == 8, "P5i should account for 8 cells, found %d" % n
     verified = len(G.cells()) - n
-    assert verified == 152
+    assert verified == 104

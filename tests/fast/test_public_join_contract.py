@@ -236,7 +236,8 @@ def test_join_validity_never_matches(nf):
     assert nf.to_numpy(r2["keys"]).tolist() == [10, 30]
 
 
-def test_join_native_and_disabled_parity(nf, monkeypatch):
+def test_join_native_disabled_is_a_named_error(nf, monkeypatch):
+    """S8: NUMFAST_NATIVE_DISABLE leaves no NumPy join lane to fall back to."""
     t0 = time.perf_counter()
     lk = np.array([1, 2, 3, 2, 7], dtype=np.int32)
     lv = np.array([10, 20, 30, 40, 70], dtype=np.int32)
@@ -247,20 +248,14 @@ def test_join_native_and_disabled_parity(nf, monkeypatch):
     native_inner = nf.join(*args, how="inner")
     native_left = nf.join(*args, how="left")
     assert native_inner["backend"] != "numpy"
+    assert native_left["backend"] != "numpy"
     monkeypatch.setenv("NUMFAST_NATIVE_DISABLE", "1")
     assert nf.native_info()["disabled"] is True
-    dis_inner = nf.join(*args, how="inner")
-    dis_left = nf.join(*args, how="left")
-    assert dis_inner["backend"] == "numpy"
-    assert dis_left["backend"] == "numpy"
-    for key in ("keys", "left", "right"):
-        assert np.array_equal(nf.to_numpy(dis_inner[key]),
-                              nf.to_numpy(native_inner[key]))
-        assert np.array_equal(nf.to_numpy(dis_left[key]),
-                              nf.to_numpy(native_left[key]))
-    assert np.array_equal(nf.to_numpy(dis_left["valid"]),
-                          nf.to_numpy(native_left["valid"]))
-    print(f"\njoin parity stages ms: total={(time.perf_counter()-t0)*1000:.2f}")
+    with pytest.raises(RuntimeError, match="join native backend unavailable"):
+        nf.join(*args, how="inner")
+    with pytest.raises(RuntimeError, match="join native backend unavailable"):
+        nf.join(*args, how="left")
+    print(f"\njoin disabled-error stages ms: total={(time.perf_counter()-t0)*1000:.2f}")
 
 
 # ---------------------------------------------------------------------------

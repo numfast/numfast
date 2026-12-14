@@ -157,3 +157,181 @@ def test_python_rolling_matches_the_shared_nfix_goldens():
         for expected in rec["outputs"]:
             tol = 1e-6 if expected.dtype == "float32" else 1e-12
             _check_column(expected, result.column(expected.name), tol)
+
+
+#: S8 elementwise records: the ops migrated to the Rust relational lanes.
+_REL_OPS = ("compare_scalar", "compare_array", "map_scalar", "map_array",
+            "mask", "where", "filter", "gather")
+
+#: S8 sort records: single-key stable sort + gather of every output column.
+_SORT_OPS = ("sort",)
+
+
+def _nfix_series(a, col):
+    """NFIX column -> ir_series (text rides its int32 dictionary codes)."""
+    if col.dtype == "text":
+        dtype = "int32"
+        data = np.array(col.values, dtype=np.int32)
+    else:
+        dtype = col.dtype
+        data = np.array(col.values, dtype=_NP[col.dtype])
+    validity = (None if col.validity is None
+                else [int(v) for v in col.validity])
+    return a["ir_series"](col.name, data, dtype, validity)
+
+
+def _nfix_value(col, value):
+    """Encode a scalar against a text column's dictionary (missing -> -1)."""
+    if col.dtype == "text":
+        return col.dictionary.index(value) if value in col.dictionary else -1
+    return value
+
+
+def _nfix_jobs(a, rec):
+    """One NFIX relational record -> IR jobs on the real CPU driver."""
+    by_name = {c.name: c for c in rec["inputs"]}
+    p = rec["params"]
+    jobs = [_nfix_series(a, c) for c in rec["inputs"]]
+    op = rec["op"]
+    if op == "map_scalar":
+        jobs.append(a["ir_map"](p["out"], p["source"], p["fn"], p["value"]))
+    elif op == "map_array":
+        jobs.append(a["ir_map"](p["out"], p["left"], p["fn"], p["right"]))
+    elif op == "compare_scalar":
+        jobs.append(a["ir_compare"](p["out"], p["source"],
+                                    _nfix_value(by_name[p["source"]],
+                                                p["value"]), p["op"]))
+    elif op == "compare_array":
+        jobs.append(a["ir_compare"](p["out"], p["left"], p["right"], p["op"]))
+    elif op == "mask":
+        if p["op"] == "not":
+            jobs.append(a["ir_mask"](p["out"], p["left"], op="not"))
+        else:
+            jobs.append(a["ir_mask"](p["out"], p["left"], p["right"], p["op"]))
+    elif op == "where":
+        jobs.append(a["ir_where"](p["out"], p["mask"], p["then"], p["else"]))
+    elif op == "filter":
+        pr = p["predicate"]
+        jobs.append(a["ir_compare"]("__pred", pr["source"],
+                                    _nfix_value(by_name[pr["source"]],
+                                                pr["value"]), pr["op"]))
+        for expected in rec["outputs"]:
+            jobs.append(a["ir_filter"](expected.name, expected.name, "__pred"))
+    elif op == "gather":
+        for expected in rec["outputs"]:
+            jobs.append(a["ir_gather"](expected.name, expected.name,
+                                       p["indices"]))
+    elif op == "sort":
+        jobs.append(a["ir_sort"]("__perm", p["key"],
+                                 descending=bool(p.get("desc", False))))
+        for expected in rec["outputs"]:
+            jobs.append(a["ir_gather"](expected.name, expected.name, "__perm"))
+    elif op == "cumsum":
+        jobs.append(a["ir_cumsum"](p["out"], p["source"]))
+    elif op == "shift":
+        jobs.append(a["ir_shift"](p["out"], p["source"], p["periods"]))
+    elif op == "reduce":
+        # The shared reduce records follow the TS contract: skipna=True
+        # (the public Chain.reduce rule), NaN skipped, ddof for var/std.
+        jobs.append(a["ir_reduce"](rec["outputs"][0].name, p["source"],
+                                   p["op"], skipna=True))
+    else:  # pragma: no cover - guarded by the caller
+        raise AssertionError(op)
+    return jobs
+
+
+def _check_nfix_buffer(expected, actual, validity, tol=0.0):
+    """Same dtype/validity/values contract as _check_column, buffers in."""
+    got = np.asarray(actual.to_array() if hasattr(actual, "to_array")
+                     else actual)
+    n = len(expected.values)
+    assert got.size == n, f"{expected.name}: rows {got.size} != {n}"
+    if expected.dtype == "text":
+        assert got.dtype == np.dtype(np.int32), (
+            f"{expected.name}: text codes {got.dtype} != int32")
+    else:
+        assert got.dtype == np.dtype(_NP[expected.dtype]), (
+            f"{expected.name}: dtype {got.dtype} != {expected.dtype}")
+    assert _logical_valid(validity, n) == _logical_valid(
+        expected.validity, n), f"{expected.name}: validity differs"
+    want_v = _logical_valid(expected.validity, n)
+    for i, (g, w) in enumerate(zip(got.tolist(), expected.values)):
+        if want_v[i] == 0:
+            continue
+        if expected.dtype in ("float32", "float64"):
+            assert _same_float(float(g), float(w), expected.dtype, tol,
+                               strict_zero=True), (
+                f"{expected.name}[{i}]: {g!r} != {w!r}")
+        else:
+            assert g == w, f"{expected.name}[{i}]: {g!r} != {w!r}"
+
+
+def _check_nfix_scalar(expected, actual):
+    """A 1-row reduce output: value AND scalar kind (never a dtype-cast pass)."""
+    want = expected.values[0]
+    if expected.dtype in ("float32", "float64"):
+        assert isinstance(actual, float), (expected.name, type(actual))
+        assert _same_float(actual, float(want), expected.dtype, 1e-12,
+                           strict_zero=True), f"{expected.name}: {actual!r} != {want!r}"
+    elif expected.dtype == "int64":
+        assert isinstance(actual, int) and not isinstance(actual, bool), (
+            expected.name, type(actual))
+        assert actual == int(want), f"{expected.name}: {actual!r} != {want!r}"
+    elif expected.dtype == "bool":
+        assert isinstance(actual, (bool, np.bool_)), (
+            expected.name, type(actual))
+        assert bool(actual) == bool(want), f"{expected.name}: {actual!r}"
+    else:  # pragma: no cover - the reduce records cover the kinds above
+        assert actual == want, f"{expected.name}: {actual!r} != {want!r}"
+
+
+@pytest.mark.fast
+def test_python_relational_matches_the_shared_nfix_goldens():
+    """The S8 elementwise records through the real CPU driver.
+
+    compare / map / mask / where / filter are replayed from the shared NFIX
+    files (the same ones Node reads) and must reproduce values, dtypes and
+    validity exactly.
+    """
+    import numfast as nf
+    a = nf.get_kernel().alias
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] in _REL_OPS + _SORT_OPS]
+    assert cases, "no relational fixtures in the manifest"
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        bufs = a["cpu_execute"](a["compile"](_nfix_jobs(a, rec))["nodes"])
+        for expected in rec["outputs"]:
+            _check_nfix_buffer(expected, bufs[expected.name],
+                               bufs.get(expected.name + "#validity"))
+
+
+#: S8 scanner/reduce records (Slice 2 + 3).
+_SCAN_REDUCE_OPS = ("cumsum", "shift", "reduce")
+
+
+@pytest.mark.fast
+def test_python_scanner_and_reduce_match_the_shared_nfix_goldens():
+    """cumsum / shift / reduce through the real CPU driver on NFIX.
+
+    The same records Node reads: cumsum and shift must reproduce values,
+    dtype and validity exactly; reduce is a scalar with the shared contract
+    (exact i64 wrapping sum, NaN skipped, ddof for var/std, bool measures).
+    """
+    import numfast as nf
+    a = nf.get_kernel().alias
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] in _SCAN_REDUCE_OPS]
+    assert cases, "no scanner/reduce fixtures in the manifest"
+    seen = set()
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        bufs = a["cpu_execute"](a["compile"](_nfix_jobs(a, rec))["nodes"])
+        for expected in rec["outputs"]:
+            if rec["op"] == "reduce":
+                _check_nfix_scalar(expected, bufs[expected.name])
+            else:
+                _check_nfix_buffer(expected, bufs[expected.name],
+                                   bufs.get(expected.name + "#validity"))
+        seen.add(rec["op"])
+    assert seen == set(_SCAN_REDUCE_OPS), seen

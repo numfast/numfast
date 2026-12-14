@@ -184,6 +184,38 @@
    ]
   },
   {
+   "file": "mask_or_kleene.nfix",
+   "inputs": [
+    "a",
+    "b"
+   ],
+   "op": "mask",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "mask_not_nulls.nfix",
+   "inputs": [
+    "a"
+   ],
+   "op": "mask",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "mask_and_short_circuit.nfix",
+   "inputs": [
+    "a",
+    "b"
+   ],
+   "op": "mask",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
    "file": "where_promote.nfix",
    "inputs": [
     "b",
@@ -200,6 +232,42 @@
    "inputs": [
     "b",
     "p2"
+   ],
+   "op": "where",
+   "outputs": [
+    "w"
+   ]
+  },
+  {
+   "file": "where_mask_invalid.nfix",
+   "inputs": [
+    "m",
+    "t",
+    "f"
+   ],
+   "op": "where",
+   "outputs": [
+    "w"
+   ]
+  },
+  {
+   "file": "where_promote_i64_f64.nfix",
+   "inputs": [
+    "m",
+    "l",
+    "d"
+   ],
+   "op": "where",
+   "outputs": [
+    "w"
+   ]
+  },
+  {
+   "file": "where_empty.nfix",
+   "inputs": [
+    "m",
+    "t",
+    "f"
    ],
    "op": "where",
    "outputs": [
@@ -224,6 +292,104 @@
     "d",
     "b",
     "t"
+   ]
+  },
+  {
+   "file": "filter_text_pred.nfix",
+   "inputs": [
+    "t",
+    "v"
+   ],
+   "op": "filter",
+   "outputs": [
+    "t",
+    "v"
+   ]
+  },
+  {
+   "file": "filter_null_pred.nfix",
+   "inputs": [
+    "p",
+    "v"
+   ],
+   "op": "filter",
+   "outputs": [
+    "p",
+    "v"
+   ]
+  },
+  {
+   "file": "filter_f64_nan.nfix",
+   "inputs": [
+    "d",
+    "v"
+   ],
+   "op": "filter",
+   "outputs": [
+    "d",
+    "v"
+   ]
+  },
+  {
+   "file": "filter_empty.nfix",
+   "inputs": [
+    "v",
+    "w"
+   ],
+   "op": "filter",
+   "outputs": [
+    "v",
+    "w"
+   ]
+  },
+  {
+   "file": "gather_i32_dups.nfix",
+   "inputs": [
+    "v",
+    "i"
+   ],
+   "op": "gather",
+   "outputs": [
+    "v"
+   ]
+  },
+  {
+   "file": "gather_multi_lane_nulls.nfix",
+   "inputs": [
+    "vi",
+    "vf",
+    "vt",
+    "vb",
+    "i"
+   ],
+   "op": "gather",
+   "outputs": [
+    "vi",
+    "vf",
+    "vt",
+    "vb"
+   ]
+  },
+  {
+   "file": "gather_empty.nfix",
+   "inputs": [
+    "v",
+    "i"
+   ],
+   "op": "gather",
+   "outputs": [
+    "v"
+   ]
+  },
+  {
+   "file": "gather_single.nfix",
+   "inputs": [
+    "v",
+    "i"
+   ],
+   "op": "gather",
+   "outputs": [
+    "v"
    ]
   },
   {
@@ -253,6 +419,66 @@
    ]
   },
   {
+   "file": "sort_i64_nulls.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "k",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_bool.nfix",
+   "inputs": [
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_desc_ties.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "k",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_f32_nan.nfix",
+   "inputs": [
+    "f",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "f",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_empty.nfix",
+   "inputs": [
+    "k",
+    "s"
+   ],
+   "op": "sort",
+   "outputs": [
+    "k",
+    "s"
+   ]
+  },
+  {
    "file": "cumsum_i32_nulls.nfix",
    "inputs": [
     "i"
@@ -273,6 +499,46 @@
    ]
   },
   {
+   "file": "cumsum_f32.nfix",
+   "inputs": [
+    "f"
+   ],
+   "op": "cumsum",
+   "outputs": [
+    "c"
+   ]
+  },
+  {
+   "file": "cumsum_f64_nan.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "cumsum",
+   "outputs": [
+    "c"
+   ]
+  },
+  {
+   "file": "cumsum_all_invalid.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "cumsum",
+   "outputs": [
+    "c"
+   ]
+  },
+  {
+   "file": "cumsum_empty.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "cumsum",
+   "outputs": [
+    "c"
+   ]
+  },
+  {
    "file": "shift_i32.nfix",
    "inputs": [
     "i"
@@ -286,6 +552,46 @@
    "file": "shift_f32_zero.nfix",
    "inputs": [
     "f"
+   ],
+   "op": "shift",
+   "outputs": [
+    "s"
+   ]
+  },
+  {
+   "file": "shift_i64.nfix",
+   "inputs": [
+    "l"
+   ],
+   "op": "shift",
+   "outputs": [
+    "s"
+   ]
+  },
+  {
+   "file": "shift_beyond.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "shift",
+   "outputs": [
+    "s"
+   ]
+  },
+  {
+   "file": "shift_zero_nulls.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "shift",
+   "outputs": [
+    "s"
+   ]
+  },
+  {
+   "file": "shift_empty.nfix",
+   "inputs": [
+    "d"
    ],
    "op": "shift",
    "outputs": [
@@ -969,6 +1275,66 @@
    "file": "reduce_var.nfix",
    "inputs": [
     "d"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_sum_f64_nan.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_mean_all_null.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_std.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_min_f64_nan.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_sum_bool.nfix",
+   "inputs": [
+    "b"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_max_i64.nfix",
+   "inputs": [
+    "l"
    ],
    "op": "reduce",
    "outputs": [

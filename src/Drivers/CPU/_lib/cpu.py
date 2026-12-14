@@ -29,7 +29,6 @@ from concurrent.futures import ThreadPoolExecutor
 from _lib.carry import ColumnCarry as _ColumnCarry
 from _lib.bitpack import BitPack as _BitPack
 from _lib.bitpack import check_width as _check_width
-from _lib.bitpack import combine as _bit_combine
 from _lib.bitpack import to_bool_array as _to_bool_array
 from _lib.groupindex import bycode_estimate_bytes as _bycode_est
 from _lib.groupindex import composite_tuple_index as _composite_tuple_index
@@ -41,10 +40,18 @@ from _lib.groupindex import routed_aggregate as _routed_aggregate
 from _lib.groupindex import MEM_BUDGET_BYTES as _MEM_BUDGET
 from _lib.groupindex import sorted_fused_aggregate as _sorted_fused_aggregate
 from _lib.native_cpu import available as _native_available
+from _lib.native_cpu import bsearch_positions as _native_bsearch
 from _lib.native_cpu import carry_build as _native_carry
+from _lib.native_cpu import compare_scatter as _native_compare
 from _lib.native_cpu import cumsum_scatter as _native_cumsum
 from _lib.native_cpu import fused_available as _fused_available
 from _lib.native_cpu import fused_sum_count as _native_fused1
+from _lib.native_cpu import gather_take as _native_gather
+from _lib.native_cpu import group_accum as _native_group_accum
+from _lib.native_cpu import group_ids_sorted as _native_group_ids
+from _lib.native_cpu import group_minmax_f32_to_f64 as _native_mm_f32_f64
+from _lib.native_cpu import group_minmax_to_f64 as _native_mm_i64_f64
+from _lib.native_cpu import group_run_count as _native_group_run_count
 from _lib.native_cpu import i32_gate_ok as _i32_gate_ok
 from _lib.native_cpu import map_scatter as _native_map
 from _lib.native_cpu import mask_and as _native_mask_and
@@ -58,6 +65,7 @@ from _lib.native_cpu import owner_shard_into as _owner_shard
 from _lib.native_cpu import pack_i32_direct as _native_pack
 from _lib.native_cpu import pack_sum_count_f64 as _fused_f64
 from _lib.native_cpu import pack_sum_count_i32 as _fused_i32
+from _lib.native_cpu import reduce_scalar as _native_reduce
 from _lib.native_cpu import resolve_on_worse as _resolve_on_worse
 from _lib.native_cpu import rolling_agg as _native_rolling
 from _lib.native_cpu import rng_available as _rng_native_available
@@ -68,8 +76,9 @@ from _lib.native_cpu import rng_fill_i32_native as _rng_fill_i32_n
 from _lib.native_cpu import rng_map_round_native as _rng_map_round_n
 from _lib.native_cpu import rng_permutation_native as _rng_permutation_n
 from _lib.native_cpu import rng_sample_native as _rng_sample_n
-from _lib.native_cpu import select_available as _select_available
 from _lib.native_cpu import select_scatter as _native_select
+from _lib.native_cpu import shift_scatter as _native_shift
+from _lib.native_cpu import shift_validity as _native_shift_validity
 from _lib.native_cpu import sort_perm_step as _native_sort_step
 from _lib.native_cpu import text_available as _text_available
 from _lib.native_cpu import build_text_buffers as _native_build_text
@@ -79,7 +88,10 @@ from _lib.native_cpu import text_equals_buffers as _native_text_eq
 from _lib.native_cpu import text_length_buffers as _native_text_len
 from _lib.native_cpu import text_startswith_buffers as _native_text_head
 from _lib.native_cpu import unique_inverse as _native_unique_inv
+from _lib.native_cpu import unique_inverse_required as _native_unique_req
+from _lib.native_cpu import where_scatter as _native_where
 from _lib.native_cpu import why as _native_why
+from _lib.native_cpu import zero_invalid_scatter as _native_zero_invalid
 from _lib.rng import compat_runif as _rng_compat_runif_fb
 from _lib.rng import compat_sample as _rng_compat_sample_fb
 from _lib.rng import fill_f64 as _rng_fill_f64_fb
@@ -101,16 +113,10 @@ _POOLS = {}
 # 1MB = L2 scale, generic over queries.
 _P2_STATE_MIN = 1 << 20
 
-# M7b native-lane gates. Measured on this host; every threshold is a
+# M7b native-lane gate. Measured on this host; the threshold is a
 # crossover of the SAME work, not a behaviour fork -- below it the proven
 # NumPy reference stays the owner, above it the fused DLL lane wins. Both
 # sides are bit-identical, so a gate changes speed only, never a value.
-#   cumsum float32/float64  n >= 8192. The int32 chain it replaces is 5
-#       passes + 3 int64 temporaries, so it repays the ~9 us wrapper tax at
-#       any n (measured 1.31x at n=1, ungated). The float chain is a single
-#       np.cumsum, which does NOT repay it below 8192 (measured 0.60-0.87x,
-#       absolute penalty <= 9 us) and does above (1.21-1.32x at n=1e4,
-#       2.30-2.65x at n=1e5).
 #   unique_inverse  n >= 1e5. The 4-pass LSD radix has a fixed ~24 us floor
 #       that np.unique beats while cardinality is small; at n >= 1e5 the
 #       native lane is neutral-to-faster at EVERY cardinality measured
@@ -118,30 +124,20 @@ _P2_STATE_MIN = 1 << 20
 #       win for cardinality >= 64 (1.37-1.89x) and a loss for cardinality <= 8
 #       (0.62-0.82x), and the driver has no cheap cardinality signal to split
 #       it -- see the RISKS section of the audit.
-#   map div         n >= 1e5 (end-to-end wrapper crossover; 1.9-2.2x at
-#       n=3e5..1e6). Neutral for int32 at exactly n=1e5 (1.01x), 1.36-1.76x
-#       for float32/float64 there.
-_CUMSUM_FLOAT_MIN = 8192
+# S8 removed the old cumsum float gate: with no NumPy cumsum lane left there
+# is nothing to cross over to, so every lane is native at every n.
 _UNIQUE_NATIVE_MIN = 100_000
-_MAP_DIV_NATIVE_MIN = 100_000
 
 
 def _native_cumsum_lane(a):
-    """M7b: fused inclusive scan (nf_cumsum_i32/f32/f64); None -> NumPy owns it.
+    """Fused inclusive scan (nf_cumsum_i32/f32/f64) -- the only cumsum compute.
 
-    Same contract as the NumPy lanes of `_cumsum_ref`: int32 wraps mod 2**32
-    and float32/float64 accumulate sequentially in their own dtype, so both
-    lanes are bit-identical (scan, not reduce -- no pairwise reassociation).
-    Never raises: backend absent / unsupported dtype -> NumPy reference.
-    int32 is ungated (its NumPy chain pays for the wrapper); float is gated at
-    `_CUMSUM_FLOAT_MIN` because its NumPy chain is one pass.
+    S8: NO NumPy fallback and no size gate (the old float gate compared the
+    native lane against a NumPy lane, which no longer exists). int32 wraps
+    mod 2**32 and float32/float64 accumulate sequentially in their own dtype.
+    An unsupported dtype or an absent symbol raises a named RuntimeError.
     """
-    if a.dtype != np.dtype(np.int32) and a.size < _CUMSUM_FLOAT_MIN:
-        return None
-    try:
-        return _native_cumsum(a)
-    except Exception:  # noqa: BLE001 -- fallback owns it
-        return None
+    return _native_cumsum(a)
 
 
 def _native_unique_lane(keys):
@@ -160,22 +156,6 @@ def _native_unique_lane(keys):
         if backend != "native":
             return None
         return uk, inv.astype(np.int32)
-    except Exception:  # noqa: BLE001 -- fallback owns it
-        return None
-
-
-def _native_map_div_lane(a, fn, b):
-    """M7b: fused elementwise map (nf_map_i32/f32/f64) for div/pow; None -> NumPy.
-
-    Only `div` reaches this lane: `pow` with an array exponent is rejected by
-    the driver before this branch, and the scalar `pow` lane measured
-    0.12-1.06x. `add`/`sub`/`mul`/`mod` measured 0.88-1.18x (noise) and stay
-    on NumPy too. Collapses the 4-pass astype(f64)->div->rint->astype round
-    trip into one pass; EXACT parity with the NumPy lane, including the
-    rint-then-cast rule for integer division. None -> NumPy owns it.
-    """
-    try:
-        return _native_map(a, fn, b)
     except Exception:  # noqa: BLE001 -- fallback owns it
         return None
 
@@ -1096,32 +1076,20 @@ def _pack_radix_i64(ins, rad, err):
     return comp
 
 
-def _native_filter(a, eff):
-    """Native select path (same contract as _filter_ref); None -> fallback.
-
-    Never raises: backend absent or dtype uncovered -> numpy reference owns it.
-    """
-    try:
-        if _select_available():
-            return _native_select(a, eff)
-    except Exception:  # noqa: BLE001 -- fallback owns it
-        pass
-    return None
-
-
 def _native_mask(a, b, op):
-    """Native mask combine (same contract as _mask_ref); None -> fallback."""
-    try:
-        if _select_available():
-            if op == "and":
-                return _native_mask_and(a, b)
-            if op == "or":
-                return _native_mask_or(a, b)
-            if op == "not":
-                return _native_mask_not(a)
-    except Exception:  # noqa: BLE001 -- fallback owns it
-        pass
-    return None
+    """Native mask combine (same contract as _mask_ref); NO NumPy fallback.
+
+    Returns the same packed BoolMask buffer type the reference returns.
+    A missing select/mask symbol raises the named RuntimeError from
+    native_cpu -- never a silent fallback result.
+    """
+    if op == "and":
+        return _BitPack.from_bool(_native_mask_and(a, b))
+    if op == "or":
+        return _BitPack.from_bool(_native_mask_or(a, b))
+    if op == "not":
+        return _BitPack.from_bool(_native_mask_not(a))
+    raise ValueError(f"unknown mask op '{op}'")
 
 
 def _filter_ref(values, mask, mask_valid=None):
@@ -1197,43 +1165,44 @@ def _gather_ref(values, indices, err):
 
 
 def _sort_key_array(col, err, what):
-    """Sortable key column: ints/floats/bool (any width, C-speed); TEXT and
-    exotic kinds are rejected with an explicit error (encode TEXT to its
-    dictionary numeric rank first -- sort never sees strings)."""
+    """Sortable key column normalized to a Rust sort lane (C-speed).
+
+    Supported lanes: int32, int64, float32, float64, bool (TEXT travels as
+    its int32 dictionary rank codes -- sort never sees strings). Narrow
+    integer/float widths are widened exactly and order-preservingly here
+    (adaptation only, no sort compute); exotic kinds are rejected with an
+    explicit error.
+    """
     a = col.to_array() if isinstance(col, _BitPack) else np.asarray(col)
     if a.dtype.kind in "iufb":
-        return np.ascontiguousarray(a.reshape(-1))
+        a = np.ascontiguousarray(a.reshape(-1))
+        if (a.dtype.kind == "b" or a.dtype in (np.int32, np.int64,
+                                              np.float32, np.float64)):
+            return a
+        if a.dtype.kind in "iu" and a.dtype.itemsize < 4:
+            return np.ascontiguousarray(a, dtype=np.int32)  # exact widen
+        if a.dtype.kind == "u" and a.dtype.itemsize == 4:
+            return np.ascontiguousarray(a, dtype=np.int64)  # exact widen
+        if a.dtype.kind == "u" and a.dtype.itemsize == 8:
+            # uint64 -> int64 with the sign bit flipped: same order.
+            return np.ascontiguousarray(
+                (a ^ np.uint64(1 << 63)).view(np.int64))
+        if a.dtype.kind == "f" and a.dtype.itemsize < 8:
+            return np.ascontiguousarray(a, dtype=np.float64)  # exact widen
     raise err(
         f"CPU driver: sort needs numeric keys, got {a.dtype} for {what}",
         fix="encode TEXT via dictionary_encode and sort its int32 rank codes",
     )
 
 
-def _stable_desc_idx(k):
-    """Stable descending permutation of one key column (all C-speed).
-
-    Ascending stable argsort, then group rows by equal key (vectorized change
-    flags) and reverse the GROUP order while keeping input order inside each
-    group. No negation (INT32_MIN-safe), no Python row/group loops.
-    """
-    asc = np.argsort(k, kind="stable")
-    if asc.size == 0:
-        return asc
-    sk = k[asc]
-    ch = np.empty(sk.shape, dtype=bool)
-    ch[0] = True
-    if sk.size > 1:
-        ch[1:] = sk[1:] != sk[:-1]
-    grp = np.cumsum(ch)
-    rev = grp.max(initial=0) - grp
-    return asc[np.argsort(rev, kind="stable")]
-
-
 def _sort_perm(cols, descending, valid_mask, err):
     """Stable permutation for one (or lexicographic multi-) key sort.
 
     Successive stable passes from the LAST key to the first (lexicographic by
-    stability). Invalid rows (valid_mask False) go last in input order, always.
+    stability), each pass the Rust radix lane (`nf_sort_perm_*`). Invalid
+    rows (valid_mask False) go last in input order, always. There is NO
+    NumPy argsort alternative: a dtype without a Rust lane is refused by
+    name and a missing symbol is a named error.
     Returns int32 positions (int64 only if n exceeds int32 -- impossible on
     chunked backends, guarded by construction).
     """
@@ -1251,6 +1220,9 @@ def _sort_perm(cols, descending, valid_mask, err):
                 f"CPU driver: sort validity size {m.size} != keys {n}",
                 fix="pass validity matching key length",
             )
+    if n == 0:
+        return np.zeros(0, dtype=np.int32)
+    if valid_mask is not None:
         vpos = np.flatnonzero(m)
         ipos = np.flatnonzero(~m)
     else:
@@ -1259,15 +1231,14 @@ def _sort_perm(cols, descending, valid_mask, err):
     idx = np.arange(vpos.size)
     for c, desc in zip(reversed(cols), reversed(descending)):
         k = c[vpos][idx] if vpos.size else c[:0]
-        try:
-            _s_step, _s_be = _native_sort_step(k, bool(desc))
-        except Exception:  # noqa: BLE001 -- candidate never owns correctness
-            _s_step = None
+        _s_step, _s_be = _native_sort_step(k, bool(desc))
         if _s_step is None:
-            _s_step = (_stable_desc_idx(k) if desc
-                       else np.argsort(k, kind="stable"))
-            idx = idx[_s_step]
-        elif _s_be != "ident":
+            raise err(
+                f"CPU driver: sort has no Rust lane for dtype {k.dtype} "
+                f"({_s_be})",
+                fix="pass int32/int64/float32/float64/bool keys",
+            )
+        if _s_be != "ident":
             idx = idx[_s_step]
         # "ident": same-dir monotonic -> idx unchanged (exact stable perm,
         # M2 guard design), skip the idx copy.
@@ -1297,20 +1268,21 @@ def _slice_take(values, limit, offset, err):
 
 
 def _shift_ref(values, validity, periods, err):
-    """Positional shift N->N right by periods (vectorized, no per-row loop).
+    """Positional shift N->N right by periods through the Rust lanes.
 
-    values: numeric ndarray (int32/float32/float64; other numeric passes
-    through with same semantics). validity: None (all valid) or bool mask.
-    NaN is a value and rides with its row; only the sidecar decides NA.
-    Returns (out_values, out_validity_or_None): out_validity None iff
-    input had none AND periods == 0 (identity keeps the no-sidecar shape);
+    values: int32/int64/float32/float64/bool ndarray. validity: None (all
+    valid) or bool mask. NaN is a value and rides with its row; only the
+    sidecar decides NA. The data shift is `nf_shift_*` and the validity
+    carry is `nf_shift_u8` -- no NumPy compute path. Returns
+    (out_values, out_validity_or_None): out_validity None iff input had
+    none AND periods == 0 (identity keeps the no-sidecar shape);
     otherwise a bool mask (head periods False). Data fill for new head
     rows is 0 (DELTA-3: invalid rows hold fill 0/0.0). Empty -> empty.
     """
     if isinstance(values, _BitPack):
         raise err(
             "CPU driver: shift needs numeric series, got packed bool/enum",
-            fix="shift v1 covers int32/float32/float64 only",
+            fix="shift v1 covers int32/int64/float32/float64",
         )
     a = np.ascontiguousarray(np.asarray(values))
     if a.ndim != 1:
@@ -1319,50 +1291,44 @@ def _shift_ref(values, validity, periods, err):
             fix="pass a flat column",
         )
     n = int(a.size)
+    if validity is not None:
+        m = np.ascontiguousarray(np.asarray(validity, dtype=bool))
+        if m.size != n:
+            raise err(
+                f"CPU driver: shift validity size {m.size} != values {n}",
+                fix="pass validity matching values length",
+            )
+    else:
+        m = None
+    out = _native_shift(a, int(periods))
     if n == 0:
-        v = None if validity is None else np.zeros(0, dtype=bool)
-        return np.ascontiguousarray(a.copy()), v
-    if periods == 0:
-        v = None if validity is None else np.ascontiguousarray(
-            np.asarray(validity, dtype=bool).copy())
-        return np.ascontiguousarray(a.copy()), v
-    out = np.zeros(n, dtype=a.dtype)
-    if validity is None:
-        ov = np.zeros(n, dtype=bool)
-        if periods < n:
-            out[periods:] = a[:n - periods]
-            ov[periods:] = True
-        return np.ascontiguousarray(out), np.ascontiguousarray(ov)
-    m = np.ascontiguousarray(np.asarray(validity, dtype=bool))
-    if m.size != n:
-        raise err(
-            f"CPU driver: shift validity size {m.size} != values {n}",
-            fix="pass validity matching values length",
-        )
-    ov = np.zeros(n, dtype=bool)
-    if periods < n:
-        out[periods:] = a[:n - periods]
-        ov[periods:] = m[:n - periods]
+        return np.ascontiguousarray(out), (
+            None if m is None else np.zeros(0, dtype=bool))
+    if periods == 0 and m is None:
+        return np.ascontiguousarray(out), None
+    if m is None:
+        m = np.ones(n, dtype=bool)
+    ov = _native_shift_validity(m, int(periods))
     return np.ascontiguousarray(out), np.ascontiguousarray(ov)
 
 
 def _cumsum_ref(values, validity, err):
-    """Inclusive prefix sum N->N (vectorized, no per-row loop).
+    """Inclusive prefix sum N->N through the Rust scan (nf_cumsum_*).
 
     values: int32/float32/float64 ndarray (rank-1). Other dtypes
     (packed bool/enum, text codes, int64 raw) are explicit errors.
     validity: None (all valid) or bool mask (DELTA-3 sidecar).
     NaN is a value: rides in data with IEEE forward propagation;
     never a validity signal. Invalid rows contribute 0 to the
-    running sum; output validity is a per-row copy of the input
-    (downstream valid rows resume, like shift carry). Data at
-    invalid rows holds the prefix value (0-fill contribution);
-    Series.to_numpy restores NaN at invalid float rows.
-    int32 wraps mod 2**32 via an int64 accumulator (two's
-    complement, never saturate/trap -- GPU scan lane policy).
-    Floats accumulate in their own dtype (f32 stays f32).
-    Empty -> empty (same dtype). Returns (out, out_valid_or_None):
-    out_validity None iff input had none (all-valid, no sidecar).
+    running sum (nf_zero_invalid_*); output validity is a per-row
+    copy of the input (downstream valid rows resume, like shift
+    carry). Data at invalid rows holds the prefix value (0-fill
+    contribution); Series.to_numpy restores NaN at invalid float rows.
+    int32 wraps mod 2**32 (two's complement, never saturate/trap --
+    GPU scan lane policy). Floats accumulate sequentially in their own
+    dtype (f32 stays f32). Empty -> empty (same dtype).
+    Returns (out, out_valid_or_None): out_validity None iff input had
+    none (all-valid, no sidecar). No NumPy compute fallback.
     """
     if isinstance(values, _BitPack):
         raise err(
@@ -1383,50 +1349,18 @@ def _cumsum_ref(values, validity, err):
             "(bool/text/int64 have no cumsum semantics)",
         )
     n = int(a.size)
-    if n == 0:
-        v = None if validity is None else np.zeros(0, dtype=bool)
-        return np.ascontiguousarray(a.copy()), v
     if validity is None:
-        # M7b: fused native scan replaces the 5-pass int32 chain below
-        # (astype int64 -> cumsum -> %2**32 -> where -> astype int32) with one
-        # pass and no int64 temporaries. Bit-identical (scan, not reduce, in
-        # both lanes). Unconditional here -- the helper itself gates float
-        # lanes at `_CUMSUM_FLOAT_MIN`; int32 is ungated (1.31-44.1x measured).
-        out = _native_cumsum_lane(a)
-        if out is not None:
-            return np.ascontiguousarray(out), None
-        if a.dtype == np.dtype(np.int32):
-            acc = np.cumsum(a.astype(np.int64, copy=False), dtype=np.int64)
-            w = acc % np.int64(2 ** 32)
-            out = np.where(w >= np.int64(2 ** 31),
-                           w - np.int64(2 ** 32), w).astype(np.int32)
-            return np.ascontiguousarray(out), None
-        return np.ascontiguousarray(
-            np.cumsum(a, dtype=a.dtype)), None
+        return np.ascontiguousarray(_native_cumsum_lane(a)), None
     m = np.ascontiguousarray(np.asarray(validity, dtype=bool))
     if m.size != n:
         raise err(
             f"CPU driver: cumsum validity size {m.size} != values {n}",
             fix="pass validity matching values length",
         )
-    if a.dtype == np.dtype(np.int32):
-        filled = np.where(m, a, np.int32(0))
-        # M7b: same fused lane on the 0-filled copy (identical result).
-        out = _native_cumsum_lane(filled)
-        if out is not None:
-            return np.ascontiguousarray(out), np.ascontiguousarray(m.copy())
-        acc = np.cumsum(filled.astype(np.int64, copy=False), dtype=np.int64)
-        w = acc % np.int64(2 ** 32)
-        out = np.where(w >= np.int64(2 ** 31),
-                       w - np.int64(2 ** 32), w).astype(np.int32)
-        return np.ascontiguousarray(out), np.ascontiguousarray(m.copy())
-    zero = a.dtype.type(0)
-    filled = np.where(m, a, zero)
-    out = _native_cumsum_lane(filled)
-    if out is not None:
-        return np.ascontiguousarray(out), np.ascontiguousarray(m.copy())
-    out = np.cumsum(filled.astype(a.dtype, copy=False), dtype=a.dtype)
-    return np.ascontiguousarray(out), np.ascontiguousarray(m.copy())
+    # 0-fill invalid rows in Rust (`nf_zero_invalid_*`), then scan in Rust.
+    filled = _native_zero_invalid(a, m)
+    return (np.ascontiguousarray(_native_cumsum_lane(filled)),
+            np.ascontiguousarray(m.copy()))
 
 
 def _valid_mask(bufs, *names):
@@ -2686,6 +2620,168 @@ def _carry_result(out, bufs, carry, params, to_dict):
     bufs[out] = to_dict(max(1, ct))
 
 
+def _group_key_i64(col, err):
+    """Exact int64 view of a key column for nf_group_id_sorted_i64.
+
+    int32/int64 codes (TEXT travels as its int32 dictionary codes) widen
+    exactly; uint64 flips its sign bit first so the signed view keeps the
+    unsigned order. Anything else is refused by name.
+    """
+    a = np.asarray(col)
+    if a.dtype == np.dtype(np.int64):
+        return np.ascontiguousarray(a)
+    if a.dtype.kind == "u" and a.dtype.itemsize == 8:
+        return np.ascontiguousarray((a ^ np.uint64(1 << 63)).view(np.int64))
+    if a.dtype.kind in "iu" and a.dtype.itemsize <= 4:
+        return np.ascontiguousarray(a, dtype=np.int64)
+    raise err(
+        f"CPU driver: group key has no int64 lane: {a.dtype}",
+        fix="pass int32/int64 keys (TEXT as its int32 dictionary codes)",
+    )
+
+
+def _native_minmax_lane(mins, maxs, found, empty, meas_dtype, kind):
+    """One min/max lane in the measure's own dtype, NaN when a group is empty.
+
+    The dense accumulator always produces int64/f64/f32 lanes with found
+    flags; this maps them back to the CPU's grouped min/max contract: the
+    MEASURE lane when every group has a row, and f64 with NaN for an empty
+    group (the accepted `_empty_as_nan` rule) otherwise.
+    """
+    is_min = kind == "min"
+    if meas_dtype == np.dtype(np.float32):
+        if empty:
+            mn, mx = _native_mm_f32_f64(mins, maxs, found)
+            return mn if is_min else mx
+        return mins if is_min else maxs
+    if meas_dtype == np.dtype(np.float64):
+        return mins if is_min else maxs
+    if empty:
+        mn, mx = _native_mm_i64_f64(mins, maxs, found)
+        return mn if is_min else mx
+    lane = mins if is_min else maxs
+    if meas_dtype.kind == "b":
+        return np.ascontiguousarray(lane != 0)
+    return np.ascontiguousarray(lane.astype(meas_dtype, copy=False))
+
+
+def _native_measure_lanes(v, valid, gid, ng, ops):
+    """One measure's dense native lanes: (sums, mins, maxs, counts).
+
+    sums is always produced (the carry's shape contract needs it even when
+    only count/min/max were asked); the accumulator lane per aggregate
+    matches the Node executor: integer sum/mean in int64, float sum/mean in
+    f64, min/max in the measure lane (f32 stays f32, bool rides int64).
+    """
+    kind = v.dtype.kind
+    sum_lane = "i64" if kind in "iu" else "f64"
+    acc = _native_group_accum(gid, v, valid, ng, sum_lane)
+    need_mm = "min" in ops or "max" in ops
+    mm_lane = ("f32" if v.dtype == np.dtype(np.float32)
+               else "f64" if v.dtype == np.dtype(np.float64) else "i64")
+    macc = acc if (need_mm and mm_lane == sum_lane) else (
+        _native_group_accum(gid, v, valid, ng, mm_lane) if need_mm else None)
+    mn = mx = None
+    if need_mm:
+        empty = macc["empty"] > 0
+        mn = _native_minmax_lane(macc["mins"], macc["maxs"], macc["found"],
+                                 empty, v.dtype, "min")
+        mx = _native_minmax_lane(macc["mins"], macc["maxs"], macc["found"],
+                                 empty, v.dtype, "max")
+    return acc["sums"], mn, mx, acc["counts"]
+
+
+def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
+    """Native sorted-tuple group ids + dense aggregation (S4 kernel set).
+
+    kk: key columns over the SAME rows (already compacted by the key
+    validity), integer lanes; TEXT travels as its int32 dictionary codes
+    already remapped to sorted-dictionary ranks.
+    vks: measure columns; cols: their names; ops_map: {col: (ops...)}.
+    pv: per-measure validity over those rows (None = all valid).
+    tuple_keys: keep the (ngroups, nkeys) key matrix even for one key (the
+        composite/tuple lane's key representation is a tuple, never a scalar).
+
+    One stable native sort of the key tuple, nf_group_id_sorted_i64 for the
+    dense ids, then one nf_group_accum_* pass per measure lane (plus the run
+    count for nunique is a separate op). Returns
+    (carry, decision, gi_ms, agg_ms). No NumPy grouping: a missing symbol is
+    a named error and a dtype without a lane is refused.
+    """
+    kk = [np.asarray(k) for k in kk]
+    nkeys = len(kk)
+    n = int(kk[0].size) if kk else 0
+    vks = [np.asarray(v) for v in vks]
+    pv = list(pv)
+    if n == 0:
+        uk = (np.zeros((0, nkeys), dtype=np.int64) if tuple_keys or nkeys > 1
+              else np.zeros(0, dtype=np.int64))
+        sums_d, mins_d, maxs_d, counts_d = {}, {}, {}, {}
+        for c, v, sub in zip(cols, vks, pv):
+            ops = ops_map[c]
+            sums_d[c] = np.zeros(0, dtype=(
+                np.int64 if v.dtype.kind in "iu" else np.float64))
+            if "min" in ops:
+                mins_d[c] = np.zeros(0, dtype=v.dtype)
+            if "max" in ops:
+                maxs_d[c] = np.zeros(0, dtype=v.dtype)
+            if sub is not None:
+                counts_d[c] = np.zeros(0, dtype=np.int64)
+        carry = _ColumnCarry(uk, np.zeros(0, dtype=np.int64), sums_d,
+                             mins_d or None, maxs_d or None,
+                             counts_d or None)
+        return carry, {"strategy": "native_sorted",
+                       "reason": "empty input"}, 0.0, 0.0
+    t0 = time.perf_counter()
+    # Sort in the narrowest exact lane: an int64 key whose whole range fits
+    # int32 has the same order as its int32 cast (adaptation only -- the
+    # permutation itself stays in Rust).
+    ksort = []
+    for col in kk:
+        col = np.asarray(col)
+        if col.dtype == np.dtype(np.int64) and col.size:
+            mn, mx = int(col.min()), int(col.max())
+            if -(2 ** 31) <= mn and mx <= 2 ** 31 - 1:
+                col = col.astype(np.int32)
+        ksort.append(col)
+    perm = _sort_perm(ksort, [False] * nkeys, None, err)
+    n = int(perm.size)
+    block = np.empty((nkeys, n), dtype=np.int64)
+    for c, col in enumerate(kk):
+        block[c] = _group_key_i64(np.asarray(col)[perm], err)
+    gid, ukey_c, ng = _native_group_ids(block.reshape(-1), n, nkeys)
+    if n:
+        starts = np.flatnonzero(np.concatenate(
+            (np.ones(1, dtype=bool), gid[1:] != gid[:-1])))
+        counts = np.diff(np.append(starts, n)).astype(np.int64)
+    else:
+        counts = np.zeros(0, dtype=np.int64)
+    gi_ms = (time.perf_counter() - t0) * 1000
+    t1 = time.perf_counter()
+    sums_d, mins_d, maxs_d, counts_d = {}, {}, {}, {}
+    for c, v, sub in zip(cols, vks, pv):
+        ops = ops_map[c]
+        vs = v[perm]
+        vs_valid = None if sub is None else np.asarray(sub, dtype=bool)[perm]
+        sums, mn, mx, cnt = _native_measure_lanes(vs, vs_valid, gid, ng, ops)
+        sums_d[c] = sums
+        if sub is not None:
+            counts_d[c] = cnt
+        if mn is not None:
+            mins_d[c] = mn
+        if mx is not None:
+            maxs_d[c] = mx
+    agg_ms = (time.perf_counter() - t1) * 1000
+    uk = (np.ascontiguousarray(ukey_c.T) if tuple_keys or nkeys > 1
+          else ukey_c[0])
+    carry = _ColumnCarry(uk, counts, sums_d, mins_d or None,
+                         maxs_d or None, counts_d or None)
+    dec = {"strategy": "native_sorted",
+           "reason": "native key sort + nf_group_id_sorted_i64 + dense "
+                     "nf_group_accum_* lanes"}
+    return carry, dec, gi_ms, agg_ms
+
+
 def _exact_group_sums(codes, values, ng):
     """Exact per-group int64 sums with two's-complement wrapping.
 
@@ -3011,12 +3107,14 @@ def _where_ref(mask, true_v, false_v, mask_valid=None):
 
 
 def _count_distinct_sorted_dedup(kc, vc, err):
-    """COUNT DISTINCT per group via sorted_dedup (vector-only, no row loops).
+    """COUNT DISTINCT per group: native sort + nf_group_run_count_*.
 
     kc/vc: compact int arrays (validity already filtered by caller).
-    1. _sort_perm over (keys, values) -> rows ordered by group, dedup adjacent.
-    2. One vector pass: group boundaries (sk change flags) + distinct
-       transitions (value change within group) -> nunique per group.
+    1. Two stable native sort passes (by value, then by key) ==
+       np.lexsort((vc, kc)): rows ordered by group with the values of each
+       group ascending.
+    2. Dense group ids from the sorted keys (nf_group_id_sorted_i64) and the
+       distinct run counts per group (nf_group_run_count_*).
     Returns (ukeys sorted int64, nunique int64, sort_ms, scan_ms).
     Empty -> empty (no-group edge, same as groupby).
     """
@@ -3027,50 +3125,18 @@ def _count_distinct_sorted_dedup(kc, vc, err):
         return (np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64),
                 0.0, 0.0)
     t0 = time.perf_counter()
-    try:
-        # Fast lane: all-ascending, no validity mask (this call site always
-        # passes descending=[False, False], mask None after validity
-        # compaction). Single lexsort (primary kc, secondary vc) replaces
-        # two successive stable argsorts (~2x on 1M). Tie order among
-        # identical (k, v) rows may differ from _sort_perm, but the scan
-        # below depends only on the (sk, sv) sequences, which are
-        # identical either way. Any failure -> proven _sort_perm owns it.
-        perm = np.lexsort((
-            np.ascontiguousarray(vc).ravel(),
-            np.ascontiguousarray(kc).ravel()))
-        perm = np.ascontiguousarray(perm)
-    except (TypeError, ValueError, MemoryError):
-        perm = _sort_perm([kc, vc], [False, False], None, err)
+    perm = _sort_perm([vc], [False], None, err)
+    perm = perm[_sort_perm([kc[perm]], [False], None, err)]
     sort_ms = (time.perf_counter() - t0) * 1000
     t1 = time.perf_counter()
-    sk = kc[np.asarray(perm)]
-    sv = vc[np.asarray(perm)]
-    new_group = sk[1:] != sk[:-1]
-    ev = np.empty(n, dtype=bool)
-    ev[0] = True
-    if n > 1:
-        ev[1:] = new_group | (sv[1:] != sv[:-1])
-    # Run-length over the distinct stream (generic: same nunique, fewer
-    # passes). ev rows carry sorted group labels, so per-group distinct
-    # counts are run-lengths of sk[ev]: no N-sized gid cumsum and no
-    # weighted N-bincount (both ~10ms on 1M). ukeys = run heads.
-    sk_ev = sk[ev]
-    nev = int(sk_ev.size)
-    chg = sk_ev[1:] != sk_ev[:-1] if nev > 1 else np.zeros(0, dtype=bool)
-    gid_ev = np.empty(nev, dtype=np.int64)
-    gid_ev[0] = 0
-    if nev > 1:
-        gid_ev[1:] = np.cumsum(chg, dtype=np.int64)
-    ng = int(gid_ev[-1]) + 1
-    starts_ev = np.empty(ng, dtype=np.int64)
-    starts_ev[0] = 0
-    if ng > 1:
-        starts_ev[1:] = np.flatnonzero(chg).astype(np.int64) + 1
-    ukeys = np.ascontiguousarray(sk_ev[starts_ev].astype(np.int64, copy=False))
-    nunique = np.ascontiguousarray(
-        np.bincount(gid_ev, minlength=ng).astype(np.int64))
+    sk = kc[perm]
+    sv = vc[perm]
+    gid, ukey_c, ng = _native_group_ids(
+        _group_key_i64(sk, err).reshape(1, -1), n, 1)
+    lane = "i32" if vc.dtype == np.dtype(np.int32) else "i64"
+    nunique = _native_group_run_count(gid, sv, ng, lane)
     scan_ms = (time.perf_counter() - t1) * 1000
-    return ukeys, nunique, sort_ms, scan_ms
+    return ukey_c[0], nunique, sort_ms, scan_ms
 
 
 def _unique_sorted(keys):
@@ -3393,50 +3459,10 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     "CPU driver: map pow with array exponent: '**' scalar-exp only (spec 01)",
                     fix="pass a scalar exponent",
                 )
-            if fn == "add":
-                r = a + b
-            elif fn == "sub":
-                r = a - b
-            elif fn == "mul":
-                r = a * b
-            elif fn == "div":
-                # M7b: above the gate the fused native lane collapses the
-                # 4-pass astype(f64)/divide/rint/astype chain into one pass.
-                # EXACT parity with the NumPy chain below (rint-then-cast for
-                # integer lanes included). Below the gate, and for every other
-                # shape the wrapper does not lane natively, NumPy owns it.
-                # The scalar form (1 input) stays NumPy: measured 0.12-1.06x.
-                if (len(p["inputs"]) > 1 and a.size >= _MAP_DIV_NATIVE_MIN
-                        and isinstance(a, np.ndarray)
-                        and isinstance(b, np.ndarray)
-                        and a.dtype == b.dtype):
-                    r = _native_map_div_lane(a, "div", b)
-                else:
-                    r = None
-                if r is None:
-                    r = (a.astype(np.float64) / b)
-                    if np.issubdtype(a.dtype, np.integer):
-                        r = np.rint(r).astype(a.dtype)
-            elif fn == "pow":
-                r = (a.astype(np.float64) ** b)
-                if np.issubdtype(a.dtype, np.integer):
-                    r = np.rint(r).astype(a.dtype)
-            elif fn == "floor_div":
-                # Python floor semantics (np.floor_divide, exact for ints).
-                # WGSL-port note: WGSL `/` truncates toward zero, so a GPU
-                # port needs a sign-correction prelude for negative inputs
-                # (non-negative domains — dates/counts/codes — map 1:1).
-                # SPEC 06: Map/MapBinary GPU ✅, elementwise, chunkable=true.
-                r = np.floor_divide(a, b)
-            elif fn == "mod":
-                # Python % semantics (sign of divisor, np.remainder).
-                # Same WGSL-port note as floor_div (truncated `%` on GPU).
-                r = np.remainder(a, b)
-            else:
-                raise err(
-                    f"CPU driver: unknown map fn '{fn}'",
-                    fix="use one of add/sub/mul/div/pow/floor_div/mod",
-                )
+            # S8: the Rust lane is the only compute path. The wrapper raises a
+            # named error for a missing symbol or an unsupported dtype -- it
+            # never returns a NumPy reference result.
+            r = _native_map(a, fn, b)
             bufs[p["out"]] = r.astype(a.dtype, copy=False) if fn in ("add", "sub", "mul") else r
             m = _valid_mask(bufs, *p["inputs"])
             if m is not None:
@@ -3445,25 +3471,19 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             a = bufs[p["inputs"][0]]
             b = bufs[p["inputs"][1]] if len(p["inputs"]) > 1 else params.get("value")
             cop = params["op"]
-            if cop == "==":
-                r = (a == b)
-            elif cop == "!=":
-                r = (a != b)
-            elif cop == "<":
-                r = (a < b)
-            elif cop == "<=":
-                r = (a <= b)
-            elif cop == ">":
-                r = (a > b)
-            elif cop == ">=":
-                r = (a >= b)
-            else:
+            if cop not in ("==", "!=", "<", "<=", ">", ">="):
                 raise err(
                     f"CPU driver: unknown compare op '{cop}'",
                     fix="use one of ==/!=/</<=/>/>=",
                 )
-            bufs[p["out"]] = _BitPack.from_bool(
-                np.ascontiguousarray(np.asarray(r, dtype=bool)))
+            # S8: Rust compare lanes own the compute (AND-of-operands validity
+            # stays on the driver's existing sidecar path).
+            r, _ = _native_compare(
+                a, b, cop,
+                bufs.get(p["inputs"][0] + "#validity"),
+                bufs.get(p["inputs"][1] + "#validity")
+                if len(p["inputs"]) > 1 else None)
+            bufs[p["out"]] = _BitPack.from_bool(r)
             m = _valid_mask(bufs, *p["inputs"])
             if m is not None:
                 bufs[p["out"] + "#validity"] = m
@@ -3472,19 +3492,25 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             mk = bufs[p["inputs"][1]]
             mk_valid = bufs.get(p["inputs"][1] + "#validity")
             try:
-                r, eff = _filter_ref(a, mk, mk_valid)
+                eff = _to_bool_array(mk)
+                if eff.size != a.size:
+                    raise ValueError(
+                        f"filter values/mask size mismatch {a.size} != {eff.size}")
+                if mk_valid is not None:
+                    eff = _native_mask_and(
+                        eff, np.asarray(mk_valid, dtype=bool))
+                # S8: native compaction only; a missing symbol or an
+                # unsupported dtype raises instead of a NumPy take.
+                r = _native_select(a, eff)
             except (TypeError, ValueError) as e:
                 raise err(
                     f"CPU driver: filter {e}",
                     fix="pass a BoolMask (compare output) matching values length",
                 ) from None
-            native_r = _native_filter(a, eff)
-            if native_r is not None:
-                r = native_r
             bufs[p["out"]] = r
             v_valid = bufs.get(p["inputs"][0] + "#validity")
             if v_valid is not None:
-                bufs[p["out"] + "#validity"] = np.asarray(v_valid)[eff]
+                bufs[p["out"] + "#validity"] = _native_select(v_valid, eff)
         elif op == "mask":
             mop = params["op"]
             if mop not in ("and", "or", "not"):
@@ -3495,7 +3521,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             a = bufs[p["inputs"][0]]
             b = bufs[p["inputs"][1]] if len(p["inputs"]) > 1 else None
             try:
-                r = _bit_combine(a, b, mop)
+                r = _native_mask(a, b, mop)
             except (TypeError, ValueError) as e:
                 raise err(
                     f"CPU driver: mask {e}",
@@ -3519,32 +3545,36 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             mk, tv, fv = (bufs[p["inputs"][0]], bufs[p["inputs"][1]],
                           bufs[p["inputs"][2]])
             mk_valid = bufs.get(p["inputs"][0] + "#validity")
+            t_valid = bufs.get(p["inputs"][1] + "#validity")
+            f_valid = bufs.get(p["inputs"][2] + "#validity")
             try:
-                r, eff = _where_ref(mk, tv, fv, mk_valid)
+                # S8: Rust where lane owns the compute and the chosen-branch
+                # validity; an invalid mask row takes the false branch.
+                r, ov = _native_where(mk, tv, fv, mk_valid, t_valid, f_valid)
             except (TypeError, ValueError) as e:
                 raise err(
                     f"CPU driver: where {e}",
                     fix="pass a BoolMask + equal-length true/false columns",
                 ) from None
             bufs[p["out"]] = r
-            t_valid = bufs.get(p["inputs"][1] + "#validity")
-            f_valid = bufs.get(p["inputs"][2] + "#validity")
             if t_valid is not None or f_valid is not None:
-                n = int(r.size)
-                ta = (np.ones(n, dtype=bool) if t_valid is None
-                      else np.asarray(t_valid, dtype=bool))
-                fa = (np.ones(n, dtype=bool) if f_valid is None
-                      else np.asarray(f_valid, dtype=bool))
-                ov = np.where(eff, ta, fa)
                 if not bool(np.all(ov)):
                     bufs[p["out"] + "#validity"] = np.ascontiguousarray(ov)
         elif op == "gather":
             a = bufs[p["inputs"][0]]
             idx = bufs[p["inputs"][1]]
-            bufs[p["out"]] = _gather_ref(a, idx, err)
             v_valid = bufs.get(p["inputs"][0] + "#validity")
+            try:
+                # S8: Rust gather lane owns the take (refuses out of range).
+                r, ov = _native_gather(a, idx, v_valid)
+            except (TypeError, ValueError) as e:
+                raise err(
+                    f"CPU driver: {e}",
+                    fix="pass int32/int64 positions with 0 <= i < n",
+                ) from None
+            bufs[p["out"]] = r
             if v_valid is not None:
-                bufs[p["out"] + "#validity"] = np.asarray(v_valid)[np.asarray(idx)]
+                bufs[p["out"] + "#validity"] = ov
         elif op == "sort":
             cols = [_sort_key_array(bufs[i], err, f"sort key '{i}'")
                     for i in p["inputs"]]
@@ -3678,37 +3708,34 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             if _tcols is not None:
                 # Generic tuple/composite path (Q36 4-col, CPU-only):
                 # validity AND over values + packed keys (pack validity
-                # already ANDs the 4 columns: NULL excluded), lex-sort
-                # structured unique with sorted tuple ukeys, int64
-                # sums/count. Never an int64 scalar pack as sole path.
+                # already ANDs the 4 columns: NULL excluded), then the native
+                # sorted-tuple ids + dense aggregation. Never an int64 scalar
+                # pack as sole path, never a NumPy lexsort.
                 gop = params["op"]
                 if gop not in ("sum", "count", "mean"):
                     raise err(
                         f"CPU driver: composite groupby op '{gop}' needs single-col keys",
                         fix="use sum/count/mean on tuple keys (min/max stay single-col)",
                     )
-                t0 = time.perf_counter()
                 m = _valid_mask(bufs, *p["inputs"])
                 keep = None if m is None else np.nonzero(np.asarray(m, dtype=bool))[0]
                 ccols = [(np.asarray(c) if keep is None else np.asarray(c)[keep])
                          for c in _tcols]
                 vv = np.asarray(v) if keep is None else np.asarray(v)[keep]
-                ukeys, inv, counts = _composite_tuple_index(ccols)
-                gi_ms = (time.perf_counter() - t0) * 1000
-                t_a = time.perf_counter()
-                sums = _tuple_sums(vv, inv, len(ukeys))
-                agg_ms = (time.perf_counter() - t_a) * 1000
-                # Chain: tuple traversal -> ColumnCarry -> explicit dict only.
+                # Chain: tuple keys -> native dense carry -> explicit dict.
                 # Same result contract as the packed lane below; the tuple
                 # ukeys are the key representation, so a carry costs no int64
                 # round trip (see _key_store).
-                _carry = _ColumnCarry(ukeys, counts, {"v": sums})
+                _carry, _tdec, gi_ms, agg_ms = _native_group_carry(
+                    ccols, [vv], ["v"], {"v": (gop,)}, [None], err,
+                    tuple_keys=True)
                 _carry_result(p["out"], bufs, _carry, params,
                               lambda ct: _carry.to_dict_flat(gop, threads=ct))
                 bufs[p["out"] + "#strategy"] = "composite"
                 bufs[p["out"] + "#groupindex"] = {
                     "strategy": "composite",
-                    "reason": "tuple path: validity AND + lex-sort unique + int64 sums/count",
+                    "reason": "tuple path: validity AND + " +
+                              _tdec.get("reason", ""),
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             gop = params["op"]
@@ -3727,29 +3754,19 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     fix="encode categoricals to int codes first (encode_pattern/pack_keys)",
                 )
             if gop in ("min", "max"):
-                # Grouped min/max: proven traversal + single-pass O(N)
-                # min/max lane (same group_index as sums; native sum-only
-                # backends never see min/max). Invalid rows already
-                # compacted above (DELTA-3); empty -> empty dict.
-                t_g = time.perf_counter()
-                gi, gi_dec, gi_ms = _group_index(
-                    np.asarray(kk), plan_groupby, naggs=1)
-                ukeys = gi["ukeys"]
-                counts = _group_counts(gi)
-                t_a = time.perf_counter()
-                _lex = params.get("dictionary")
-                if _lex is None:
-                    _lex = bufs.get(p["inputs"][0] + "#dictionary")
-                mm = _group_minmax(np.asarray(vv), gi, gop, dictionary=_lex)
-                agg_ms = (time.perf_counter() - t_a) * 1000
-                kw = {"mins": {"v": mm}} if gop == "min" else {"maxs": {"v": mm}}
-                _carry = _ColumnCarry(ukeys, counts, {}, **kw)
+                # Grouped min/max through the native dense lanes: sorted-tuple
+                # ids + nf_group_accum_*; an empty group promotes to NaN
+                # exactly like _empty_as_nan. Invalid rows already compacted
+                # above (DELTA-3); empty -> empty dict.
+                _carry, gi_dec, gi_ms, agg_ms = _native_group_carry(
+                    [np.asarray(kk)], [np.asarray(vv)], ["v"], {"v": (gop,)},
+                    [None], err)
                 _carry_result(p["out"], bufs, _carry, params,
                               lambda ct: _carry.to_dict_flat(gop, threads=ct))
-                bufs[p["out"] + "#strategy"] = gi["strategy"]
+                bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
                 bufs[p["out"] + "#groupindex"] = {
-                    "strategy": gi["strategy"],
-                    "reason": gi_dec.get("reason", "") + "; minmax single-pass",
+                    "strategy": gi_dec["strategy"],
+                    "reason": gi_dec.get("reason", "") + "; minmax dense",
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             # Native dense path (Planner owns selection; native is execution).
@@ -3805,7 +3822,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             else:
                 # E-track: routed single-pass (sorted-run / dense-by-code fused,
                 # one probe set + one Planner gate).
-                # None -> proven group_index + separate-aggregate chain verbatim.
+                # None -> the native dense group core (no NumPy grouping).
                 _kind, _pay, gi_ms, agg_ms = _routed_aggregate(
                     np.asarray(kk), [np.asarray(vv)], plan_groupby, naggs=1)
                 if _kind == "sorted":
@@ -3821,17 +3838,14 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     # 'hash' is absent from this dispatch on purpose:
                     # routed_aggregate never returns it (DEAD-LANE-RETIRED in
                     # groupindex.py), so the single-column arm drops it too.
-                    gi, gi_dec, gi_ms = _group_index(
-                        np.asarray(kk), plan_groupby, naggs=1)
-                    t_agg = time.perf_counter()
-                    ukeys = gi["ukeys"]
-                    if gi["strategy"] == "dense_by_code":
-                        ukeys, counts, (sums,) = _fused_soa_by_code(
-                            gi["k64"], [np.asarray(vv)], gi["m"], ukeys,
-                            gi["counts_m"])
-                    else:
-                        sums, counts = _fused_sums_counts(np.asarray(vv), gi)
-                    agg_ms = (time.perf_counter() - t_agg) * 1000
+                    # The remaining shapes run the native dense core: no
+                    # NumPy sort/unique/bincount alternative exists.
+                    _carry, gi_dec, gi_ms, agg_ms = _native_group_carry(
+                        [np.asarray(kk)], [np.asarray(vv)], ["v"],
+                        {"v": (gop,)}, [None], err)
+                    gi = {"strategy": gi_dec["strategy"]}
+                    ukeys, counts = _carry.ukeys, _carry.counts
+                    sums = _carry.sums["v"]
                 _carry = _ColumnCarry(ukeys, counts, {"v": sums})
                 _carry_result(p["out"], bufs, _carry, params,
                               lambda ct: _carry.to_dict_flat(gop, threads=ct))
@@ -3866,16 +3880,15 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             if _tcols is not None:
                 # Generic tuple/composite path (Q36 4-col, CPU-only): one
                 # traversal for ALL value columns, validity AND (NULL
-                # excluded), lex-sort structured unique with sorted tuple
-                # ukeys, int64 sums/count, mean derived. Never an int64
-                # scalar pack as the sole path.
+                # excluded), then the native sorted-tuple ids + dense
+                # aggregation, mean derived. Never an int64 scalar pack as
+                # the sole path, never a NumPy lexsort.
                 if any("min" in ops_map[c] or "max" in ops_map[c]
                        for c in cols):
                     raise err(
                         "CPU driver: composite groupby_multi needs sum/count/mean",
                         fix="use sum/count/mean on tuple keys (min/max stay single-col)",
                     )
-                t0 = time.perf_counter()
                 m = _valid_mask(bufs, *p["inputs"]) if not multi else \
                     _valid_mask(bufs, key_name)
                 keep = None if m is None else np.nonzero(np.asarray(m, dtype=bool))[0]
@@ -3883,31 +3896,12 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                          for c in _tcols]
                 vks = [(np.asarray(vv) if keep is None else np.asarray(vv)[keep])
                        for vv in vs]
-                ukeys, inv, counts = _composite_tuple_index(ccols)
-                gi_ms = (time.perf_counter() - t0) * 1000
-                t_a = time.perf_counter()
                 _pv = _measure_masks(bufs, cols, keep)
-                sums_d, counts_d = {}, {}
-                for c, vk, sub in zip(cols, vks, _pv):
-                    if sub is not None:
-                        # Own valid rows: this column's values, this column's
-                        # count. `inv` is the shared inverse, so the group set
-                        # and the group order stay the composite index's.
-                        vk = _measure_fill(vk, sub, "sum")
-                        counts_d[c] = np.bincount(
-                            np.asarray(inv)[sub],
-                            minlength=len(ukeys)).astype(np.int64)
-                    s = _tuple_sums(vk, inv, len(ukeys))
-                    if np.issubdtype(np.asarray(vk).dtype, np.integer):
-                        s = np.ascontiguousarray(s).astype(np.int64, copy=False)
-                    sums_d[c] = s
-                agg_ms = (time.perf_counter() - t_a) * 1000
-                # Chain: tuple traversal -> ColumnCarry -> explicit dict only,
-                # same result contract as the packed lane below. Mean stays
-                # derived sum/count, and it is now derived where it is asked
-                # for (ColumnCarry.means, cached) instead of eagerly here.
-                _carry = _ColumnCarry(ukeys, counts, sums_d,
-                                      counts_d=counts_d or None)
+                # Chain: tuple keys -> native dense carry -> explicit dict
+                # only, same result contract as the packed lane below. Mean
+                # stays derived sum/count in ColumnCarry (cached).
+                _carry, _tdec, gi_ms, agg_ms = _native_group_carry(
+                    ccols, vks, cols, ops_map, _pv, err, tuple_keys=True)
                 if not multi:
                     _c0 = cols[0]
                     _carry_result(p["out"], bufs, _carry, params,
@@ -3920,7 +3914,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 bufs[p["out"] + "#strategy"] = "composite"
                 bufs[p["out"] + "#groupindex"] = {
                     "strategy": "composite",
-                    "reason": "tuple path: validity AND + lex-sort unique + int64 sums/count",
+                    "reason": "tuple path: validity AND + " +
+                              _tdec.get("reason", ""),
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             # GROUP SET = the key's validity (3VL: a row with a NULL key is
@@ -3943,60 +3938,12 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             _need_mm = any("min" in ops_map[c] or "max" in ops_map[c]
                            for c in cols)
             if _need_mm:
-                # Fused min/max (+sum/count/mean co-aggs): one grouping
-                # traversal, one min/max lane per min/max column (same
-                # _fused_sums_* pattern); sums lane only where needed.
-                t_g = time.perf_counter()
-                gi, gi_dec, gi_ms = _group_index(
-                    np.asarray(kk), plan_groupby, naggs=len(cols))
-                ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                counts = _group_counts(gi)
-                t_a = time.perf_counter()
-                sums_d, mins_d, maxs_d, counts_d = {}, {}, {}, {}
-                for c, vk, sub in zip(cols, vks, _pv):
-                    ops = ops_map[c]
-                    va = np.asarray(vk)
-                    _lexc = bufs.get(c + "#dictionary")
-                    if _lexc is None and isinstance(params.get("dictionaries"),
-                                                   dict):
-                        _lexc = params["dictionaries"].get(c)
-                    if sub is not None:
-                        # Own valid rows only, by identity fill: the shared
-                        # index serves this column too, so no group moves.
-                        _n = counts_d[c] = _measure_counts(gi, sub)
-                        _empty = bool((_n == 0).any())
-                        if "min" in ops:
-                            mins_d[c] = _empty_as_nan(
-                                _group_minmax(_measure_fill(va, sub, "min"),
-                                              gi, "min", dictionary=_lexc),
-                                _n, _empty)
-                        if "max" in ops:
-                            maxs_d[c] = _empty_as_nan(
-                                _group_minmax(_measure_fill(va, sub, "max"),
-                                              gi, "max", dictionary=_lexc),
-                                _n, _empty)
-                        if "sum" in ops or "mean" in ops:
-                            sums_d[c] = _gi_sums(
-                                _measure_fill(va, sub, "sum"), gi)
-                        continue
-                    if "min" in ops:
-                        mins_d[c] = _group_minmax(va, gi, "min",
-                                                  dictionary=_lexc)
-                    if "max" in ops:
-                        maxs_d[c] = _group_minmax(va, gi, "max",
-                                                  dictionary=_lexc)
-                    if "sum" in ops or "mean" in ops:
-                        if gi["strategy"] == "dense_by_code" and "k64" in gi:
-                            (_u, _cc, (_s,)) = _fused_soa_by_code(
-                                gi["k64"], [va], gi["m"], ukeys,
-                                gi["counts_m"])
-                            sums_d[c] = _s
-                        else:
-                            sums_d[c] = _fused_sums_only(va, gi)
-                agg_ms = (time.perf_counter() - t_a) * 1000
-                _carry = _ColumnCarry(ukeys, counts, sums_d,
-                                      mins_d or None, maxs_d or None,
-                                      counts_d or None)
+                # min/max (+sum/count/mean co-aggs) through the native dense
+                # core: one sorted-tuple id pass, one accumulator per measure
+                # lane; per-measure validity rides as the accumulator's valid
+                # mask, and an empty group promotes to NaN like _empty_as_nan.
+                _carry, gi_dec, gi_ms, agg_ms = _native_group_carry(
+                    [np.asarray(kk)], vks, cols, ops_map, _pv, err)
                 if not multi:
                     c = cols[0]
                     _carry_result(p["out"], bufs, _carry, params,
@@ -4006,10 +3953,10 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     _carry_result(p["out"], bufs, _carry, params,
                                   lambda ct: _carry.to_dict_multi(
                                       cols, ops_map, threads=ct))
-                bufs[p["out"] + "#strategy"] = gi["strategy"]
+                bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
                 bufs[p["out"] + "#groupindex"] = {
-                    "strategy": gi["strategy"],
-                    "reason": gi_dec.get("reason", "") + "; minmax single-pass",
+                    "strategy": gi_dec["strategy"],
+                    "reason": gi_dec.get("reason", "") + "; minmax dense",
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             # Native fused path (Planner owns selection; native is execution).
@@ -4066,82 +4013,48 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                           "resolve": _pick}
             else:
                 # E-track: routed single-pass (one probe set + one Planner gate).
-                # None -> proven group_index + separate-aggregate chain verbatim.
-                if _partial:
-                    # Multi-measure + NULLs: the proven index, because the
-                    # fused lanes below carry ONE count for the whole carry
-                    # and cannot express per-measure validity. Fill, don't
-                    # subset -- one index, one group order, identity values.
-                    _gi, _gi_dec, _gi_ms = _group_index(
-                        np.asarray(kk), plan_groupby, naggs=len(cols))
-                    ukeys, ng = _gi["ukeys"], _gi["ukeys"].size
-                    _t_agg = time.perf_counter()
-                    counts = _group_counts(_gi)
-                    sums_d, counts_d = {}, {}
-                    for c, vk, sub in zip(cols, vks, _pv):
-                        if sub is None:
-                            sums_d[c] = _gi_sums(vk, _gi)
-                            continue
-                        counts_d[c] = _measure_counts(_gi, sub)
-                        sums_d[c] = _gi_sums(_measure_fill(vk, sub, "sum"), _gi)
-                    agg_ms = (time.perf_counter() - _t_agg) * 1000
-                    gi, gi_dec, gi_ms = _gi, _gi_dec, _gi_ms
-                    _pick = "per-measure-validity"
-                else:
+                # Shapes the routed lanes do not serve run the native dense
+                # core: there is NO NumPy group_index alternative left.
+                if not _partial:
                     _kind, _pay, gi_ms, agg_ms = _routed_aggregate(
                         np.asarray(kk), [np.asarray(vk) for vk in vks],
                         plan_groupby, naggs=len(cols))
-                    if _kind == "dense":
-                        gi, gi_dec, counts, sums_list = _pay
-                        ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                        sums_d = {}
-                        for c, sums in zip(cols, sums_list):
-                            sums_d[c] = sums
-                    elif _kind == "sorted":
-                        # 'sorted': single-column run kernel contract
-                        # (sorted_fused_aggregate is 1-col only); multi-col
-                        # sorted input downgrades to the proven chain below.
-                        # 'hash' was removed from this dispatch: routed_aggregate
-                        # never returns it (see DEAD-LANE-RETIRED in groupindex.py).
-                        if _kind == "sorted" and len(cols) != 1:
-                            gi, gi_dec, gi_ms = _group_index(
-                                np.asarray(kk), plan_groupby, naggs=len(cols))
-                            ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                            sums_d = {}
-                            t_agg = time.perf_counter()
-                            _vks_arr = [np.asarray(vk) for vk in vks]
-                            _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
-                            sums_d[cols[0]] = _s0
-                            for c, vk in zip(cols[1:], _vks_arr[1:]):
-                                sums_d[c] = _fused_sums_only(vk, gi)
-                            agg_ms = (time.perf_counter() - t_agg) * 1000
-                        else:
-                            gi, counts, sums = _pay
-                            gi_dec = {"strategy": "sorted",
-                                      "reason": "sorted input: single-pass run accumulate"}
-                            ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                            sums_d = {cols[0]: sums}
-                            # agg_ms already times the fused kernel in _pay.
+                else:
+                    _kind = None
+                if _kind == "dense":
+                    gi, gi_dec, counts, sums_list = _pay
+                    ukeys, ng = gi["ukeys"], gi["ukeys"].size
+                    sums_d = {}
+                    for c, sums in zip(cols, sums_list):
+                        sums_d[c] = sums
+                elif _kind == "sorted" and len(cols) == 1:
+                    gi, counts, sums = _pay
+                    gi_dec = {"strategy": "sorted",
+                              "reason": "sorted input: single-pass run accumulate"}
+                    ukeys, ng = gi["ukeys"], gi["ukeys"].size
+                    sums_d = {cols[0]: sums}
+                    # agg_ms already times the fused kernel in _pay.
+                else:
+                    # Native dense core (per-measure validity incl.): sorted
+                    # tuple ids + nf_group_accum_* + carry.
+                    _nc, gi_dec, gi_ms, agg_ms = _native_group_carry(
+                        [np.asarray(kk)], vks, cols, ops_map, _pv, err)
+                    if not multi:
+                        c = cols[0]
+                        _carry_result(p["out"], bufs, _nc, params,
+                                      lambda ct, _c=c: _nc.to_dict_single(
+                                          _c, ops_map[_c], threads=ct))
                     else:
-                        gi, gi_dec, gi_ms = _group_index(np.asarray(kk), plan_groupby,
-                                                          naggs=len(cols))
-                        ukeys, ng = gi["ukeys"], gi["ukeys"].size
-                        sums_d = {}
-                        t_agg = time.perf_counter()
-                        if gi["strategy"] == "dense_by_code":
-                            _uk, counts, sums_list = _fused_soa_by_code(
-                                gi["k64"], [np.asarray(vk) for vk in vks],
-                                gi["m"], ukeys, gi["counts_m"])  # one traversal, shared counts (SoA)
-                            for c, sums in zip(cols, sums_list):
-                                sums_d[c] = sums
-                        else:
-                            _vks_arr = [np.asarray(vk) for vk in vks]
-                            _s0, counts = _fused_sums_counts(_vks_arr[0], gi)
-                            sums_d[cols[0]] = _s0
-                            for c, vk in zip(cols[1:], _vks_arr[1:]):
-                                sums_d[c] = _fused_sums_only(vk, gi)
-                        agg_ms = (time.perf_counter() - t_agg) * 1000
-                    _pick = "fallback"
+                        _carry_result(p["out"], bufs, _nc, params,
+                                      lambda ct: _nc.to_dict_multi(
+                                          cols, ops_map, threads=ct))
+                    bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
+                    bufs[p["out"] + "#groupindex"] = {
+                        "strategy": gi_dec["strategy"],
+                        "reason": gi_dec.get("reason", ""),
+                        "gi_ms": gi_ms, "agg_ms": agg_ms}
+                    continue
+                _pick = "fallback"
                 carry_ms, merge_ms, _tn = 0.0, 0.0, 1
                 _nmeta = None
             _carry = _ColumnCarry(ukeys, counts, sums_d,
@@ -4242,29 +4155,15 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 _bv = (_fm["map_inputs"][1]
                        if len(_fm["map_inputs"]) > 1
                        else _fm.get("value"))
-                if _fn == "add":
-                    a = a + _bv
-                elif _fn == "sub":
-                    a = a - _bv
-                elif _fn == "mul":
-                    a = a * _bv
-                elif _fn == "div":
-                    a = (a.astype(np.float64) / _bv)
-                    if np.issubdtype(a.dtype, np.integer):
-                        a = np.rint(a).astype(a.dtype)
-                elif _fn == "pow":
-                    a = (a.astype(np.float64) ** _bv)
-                    if np.issubdtype(a.dtype, np.integer):
-                        a = np.rint(a).astype(a.dtype)
-                elif _fn == "floor_div":
-                    a = np.floor_divide(a, _bv)
-                elif _fn == "mod":
-                    a = np.remainder(a, _bv)
-                else:
+                if _fn not in ("add", "sub", "mul", "div", "pow",
+                               "floor_div", "mod"):
                     raise err(
                         f"CPU driver: fused map unknown fn '{_fn}'",
                         fix="use one of add/sub/mul/div/pow/floor_div/mod",
                     )
+                # S8: the fused map computes through the same Rust lane as
+                # the standalone map branch -- no NumPy compute here either.
+                a = _native_map(a, _fn, _bv)
                 # Validity: use map's input validity (same mask as the
                 # intermediate would have had).
                 m = _valid_mask(bufs, *_fm["map_inputs"])
@@ -4293,45 +4192,33 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     bufs[p["out"]] = float("nan")
                     continue
             _is_int = a.dtype.kind in "iu"
-            has_nan = False if _is_int else (bool(np.isnan(a.astype(np.float64)).any()) if a.size else False)
-            if has_nan and not skipna and rop != "count":
-                import warnings
+            if not skipna:
+                # S8: NaN presence from the native counts (valid AND not-NaN
+                # vs valid), not a NumPy scan: skipna count < plain count
+                # exactly when a valid float observation is NaN.
+                has_nan = (a.size > 0 and not _is_int
+                           and _native_reduce(a, "count", None, 0, skipna=True)
+                           < _native_reduce(a, "count", None, 0, skipna=False))
+                if has_nan and rop != "count":
+                    import warnings
 
-                warnings.warn(
-                    f"CPU driver: reduce '{rop}' with NaN and skipna=False -> NaN "
-                    "(spec 08). Fix: pass skipna=True to exclude NaN."
-                )
-                bufs[p["out"]] = float("nan")
-            elif rop == "count":
-                if skipna and a.size:
-                    if _is_int:
-                        bufs[p["out"]] = int(a.size)
-                    else:
-                        bufs[p["out"]] = int(np.count_nonzero(~np.isnan(a.astype(np.float64))))
-                else:
-                    bufs[p["out"]] = int(a.size)
-            elif rop == "sum":
-                if skipna:
-                    bufs[p["out"]] = np.nansum(a, dtype=np.float64).item()
-                else:
-                    acc = accum_dtype(str(a.dtype))
-                    bufs[p["out"]] = np.sum(a, dtype=as_dtype(acc)).item()
-            elif rop == "mean":
-                bufs[p["out"]] = float(np.nanmean(a) if skipna else np.sum(a, dtype=np.float64) / a.size)
-            elif rop == "min":
-                bufs[p["out"]] = (np.nanmin(a) if skipna else a.min()).item()
-            elif rop == "max":
-                bufs[p["out"]] = (np.nanmax(a) if skipna else a.max()).item()
-            elif rop in ("var", "std"):
-                f = np.nanvar if skipna else np.var
-                if rop == "std":
-                    f = np.nanstd if skipna else np.std
-                bufs[p["out"]] = float(f(a.astype(np.float64), ddof=ddof))
-            else:
+                    warnings.warn(
+                        f"CPU driver: reduce '{rop}' with NaN and skipna=False -> NaN "
+                        "(spec 08). Fix: pass skipna=True to exclude NaN."
+                    )
+                    bufs[p["out"]] = float("nan")
+                    continue
+            if a.size == 0 and rop in ("min", "max"):
                 raise err(
-                    f"CPU driver: unknown reduce op '{rop}'",
-                    fix="use one of sum/count/mean/min/max/var/std",
+                    f"CPU driver: reduce '{rop}' over an empty column has no identity",
+                    fix="guard the empty input or use sum/count/mean",
                 )
+            # Native-only aggregation (nf_reduce_*). valid=None: the guards
+            # above already answered every NA/NaN case for skipna=False, and
+            # the skipna=True path compacted `a` by the mask. count is the one
+            # op where skipna still matters (float NaN counts when False).
+            bufs[p["out"]] = _native_reduce(
+                a, rop, None, int(ddof), skipna=bool(skipna))
         elif op == "rng_fill_i32":
             n = int(params["n"])
             lo, hi = int(params["lo"]), int(params["hi"])
@@ -4528,38 +4415,32 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             bufs[p["out"]] = np.ascontiguousarray(ukeys)
             bufs[p["out"] + "#ng"] = ng
         elif op == "lookup":
-            # Reuses Join mechanics verbatim (same algorithm, local copy: no
-            # cross-Extension imports): stable-argsort build -> sorted-unique
-            # U[K] (dupe = explicit error, Join contract) -> vectorized
-            # searchsorted probe (C-speed, no per-row Python loop).
-            b = np.ascontiguousarray(np.asarray(bufs[p["inputs"][0]]).ravel(),
-                                     dtype=np.int32)
-            q = np.ascontiguousarray(np.asarray(bufs[p["inputs"][1]]).ravel(),
-                                     dtype=np.int32)
-            if np.asarray(bufs[p["inputs"][0]]).dtype.kind not in "iu" \
-                    or np.asarray(bufs[p["inputs"][1]]).dtype.kind not in "iu":
+            # S8 slice 6: the build side is sorted-unique in Rust
+            # (nf_unique_inverse: the unique contract, dupes refuse) and the
+            # probe is the serial binary search (nf_bsearch_*). No NumPy
+            # argsort/searchsorted lane remains -- an absent symbol is a
+            # NAMED error, never a silent NumPy result.
+            b_raw = np.asarray(bufs[p["inputs"][0]])
+            q_raw = np.asarray(bufs[p["inputs"][1]])
+            if b_raw.dtype.kind not in "iu" or q_raw.dtype.kind not in "iu":
                 raise err(
                     f"CPU driver: lookup needs int32/int64 keys, got "
-                    f"{np.asarray(bufs[p['inputs'][0]]).dtype}/"
-                    f"{np.asarray(bufs[p['inputs'][1]]).dtype}",
+                    f"{b_raw.dtype}/{q_raw.dtype}",
                     fix="encode categoricals to int32 codes first",
                 )
-            order = np.argsort(b.astype(np.int64), kind="stable")
-            u = b[order]
-            if u.size > 1 and bool((u[1:] == u[:-1]).any()):
+            b = np.ascontiguousarray(b_raw.ravel(), dtype=np.int32)
+            q = np.ascontiguousarray(q_raw.ravel(), dtype=np.int32)
+            u, _inv = _native_unique_req(b)
+            if u.size != b.size:
                 raise err(
                     "CPU driver: lookup build keys not unique: dupes collapse",
                     fix="dedupe the build side (unique_inverse) or use "
                         "groupby/Join for many-to-one",
                 )
             k = int(u.size)
-            pos = np.searchsorted(u, q)
-            in_range = pos < k
-            hit = np.zeros(q.shape, dtype=bool)
-            if k:
-                hit = in_range & (u[np.where(in_range, pos, 0)] == q)
-            out_pos = np.where(hit, pos, -1).astype(np.int64)
-            bufs[p["out"]] = np.ascontiguousarray(out_pos)
+            pos = _native_bsearch(u, q)  # int32, -1 = miss
+            hit = _native_compare(pos, 0, ">=")[0]
+            bufs[p["out"]] = np.ascontiguousarray(pos.astype(np.int64))
             bufs[p["out"] + "#hit"] = np.ascontiguousarray(hit)
             bufs[p["out"] + "#k"] = k
         else:

@@ -240,18 +240,35 @@ def _norm(v):
 
 
 def test_native_parity_series_ops():
+    """Ops that still own a reference fallback (S8 made the elementwise
+    family, gather, cumsum, shift and reduce native-only, so sort -- which
+    gathers -- and reduce are gone; unique keeps its NumPy lane below the
+    cardinality gate)."""
     def run():
         r = np.random.default_rng(42).integers(0, 50, size=2000).astype(np.int32)
-        s = nf.from_numpy(r)
-        m = nf.from_numpy(r.astype(np.float32))
-        return [nf.to_numpy(s * 3).tolist(), s.reduce("sum"),
-                nf.to_numpy(s.sort()).tolist(),
-                nf.to_numpy(s.filter(s.compare(">", 25))).tolist(),
-                m.reduce("mean"),
-                nf.to_numpy(nf.from_numpy(
-                    np.array(["b", "a", "c"])).sort()).tolist()]
+        u = nf.from_numpy(r).unique()
+        return [u["ng"], nf.to_numpy(u["uniq"]), nf.to_numpy(u["inv"])]
     a, b = _parity(run)
     assert _norm(a) == _norm(b)
+
+
+@pytest.mark.parametrize("build", [
+    lambda s: s * 2,                       # map
+    lambda s: s.compare(">", 1),           # compare
+    lambda s: s.filter(s > 1),             # filter over a compare
+    lambda s: s.cumsum(),                  # scanner
+    lambda s: s.shift(1),                  # scanner
+    lambda s: s.reduce("sum"),             # reduce
+], ids=["map", "compare", "filter", "cumsum", "shift", "reduce"])
+def test_native_only_series_ops_refuse_when_disabled(build):
+    """S8: compare/map/filter/mask/cumsum/shift/reduce have no NumPy fallback.
+
+    Disabling the backend is therefore a NAMED error, never a silent
+    second implementation that returns a possibly different answer.
+    """
+    s = nf.from_numpy(np.arange(32, dtype=np.int32))
+    with pytest.raises(RuntimeError, match="native"):
+        _parity(lambda: build(s))
 
 
 def test_native_parity_groupby_kernel(kernel):

@@ -126,6 +126,10 @@ def run_case(op, params, inputs):
                                   pred["op"], scalar=True)
             mvalid = mask_of(src)
         return filter_rows(inputs, mask, mvalid)
+    if op == "gather":
+        idx = cols[params["indices"]]
+        values = [c for c in inputs if c.name != params["indices"]]
+        return gather_cols(values, idx.values)
     if op == "sort":
         key = cols[params["key"]]
         perm = sort_perm(key, mask_of(key), params.get("desc", False))
@@ -244,29 +248,125 @@ CASES = [
      [BOOL, Column("p2", "bool", [1, 1, 0, 0],
                    validity=[1, 0, 1, 0])]),
     ("mask", "mask_not", {"op": "not", "left": "b", "out": "m"}, [BOOL]),
+    # mask: OR Kleene validity, NOT copies the input validity, a valid FALSE
+    # decides an AND even when the other side is unknown
+    ("mask", "mask_or_kleene", {"op": "or", "left": "a", "right": "b",
+                               "out": "m"},
+     [Column("a", "bool", [1, 0, 1, 0], validity=[1, 1, 0, 0]),
+      Column("b", "bool", [0, 1, 0, 1], validity=[1, 0, 1, 0])]),
+    ("mask", "mask_not_nulls", {"op": "not", "left": "a", "out": "m"},
+     [Column("a", "bool", [1, 0, 1], validity=[0, 1, 1])]),
+    ("mask", "mask_and_short_circuit", {"op": "and", "left": "a",
+                                       "right": "b", "out": "m"},
+     [Column("a", "bool", [0, 1], validity=[1, 0]),
+      Column("b", "bool", [1, 1], validity=[0, 1])]),
     # where
     ("where", "where_promote", {"mask": "b", "then": "i", "else": "f",
                                 "out": "w"}, [BOOL, INT32, F32]),
     ("where", "where_bool", {"mask": "b", "then": "b", "else": "p2",
                              "out": "w"},
      [BOOL, Column("p2", "bool", [0, 1, 0, 1])]),
+    # where: an invalid mask row takes the FALSE branch, the chosen branch
+    # carries its own validity, int64+float64 promotes, empty stays empty
+    ("where", "where_mask_invalid", {"mask": "m", "then": "t", "else": "f",
+                                     "out": "w"},
+     [Column("m", "bool", [1, 0, 1, 0], validity=[1, 0, 1, 0]),
+      Column("t", "int64", [10, 20, 30, 40], validity=[1, 1, 0, 0]),
+      Column("f", "int64", [1, 2, 3, 4], validity=[0, 1, 1, 1])]),
+    ("where", "where_promote_i64_f64", {"mask": "m", "then": "l",
+                                       "else": "d", "out": "w"},
+     [Column("m", "bool", [1, 0, 1]),
+      Column("l", "int64", [2 ** 60, -5, 7]),
+      Column("d", "float64", [1.5, float("nan"), -0.0])]),
+    ("where", "where_empty", {"mask": "m", "then": "t", "else": "f",
+                              "out": "w"},
+     [Column("m", "bool", []), Column("t", "int32", []),
+      Column("f", "float64", [])]),
     # row-changing ops over the full table
     ("filter", "filter_all_lanes",
      {"predicate": {"source": "i", "op": ">", "value": -2}}, NUM_TABLE),
+    # filter: text predicate (dictionary value), NULL predicate rows are
+    # dropped (only TRUE keeps), NaN never equals, empty input stays empty
+    ("filter", "filter_text_pred",
+     {"predicate": {"source": "t", "op": "==", "value": "y"}},
+     [Column("t", "text", [1, 0, 1, 0], dictionary=["x", "y"]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    ("filter", "filter_null_pred",
+     {"predicate": {"source": "p", "op": ">", "value": 0}},
+     [Column("p", "int32", [1, -1, 2, 0], validity=[1, 1, 1, 0]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    ("filter", "filter_f64_nan",
+     {"predicate": {"source": "d", "op": "==", "value": 1.0}},
+     [Column("d", "float64", [1.0, float("nan"), 1.0, -0.0]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    ("filter", "filter_empty",
+     {"predicate": {"source": "v", "op": ">", "value": 0}},
+     [Column("v", "int32", []), Column("w", "int64", [])]),
+    # gather: the take lane. Duplicates and reordering, every lane with
+    # NULL/NaN payloads, an empty take and a single row.
+    ("gather", "gather_i32_dups", {"indices": "i"},
+     [Column("v", "int32", [10, 20, 30, 40]),
+      Column("i", "int32", [3, 0, 2, 0])]),
+    ("gather", "gather_multi_lane_nulls", {"indices": "i"},
+     [Column("vi", "int64", [2 ** 60, -1, 7], validity=[1, 0, 1]),
+      Column("vf", "float64", [1.5, float("nan"), -0.0]),
+      Column("vt", "text", [1, 0, 1], dictionary=["a", "b"]),
+      Column("vb", "bool", [1, 0, 1], validity=[1, 1, 0]),
+      Column("i", "int32", [2, 0, 2])]),
+    ("gather", "gather_empty", {"indices": "i"},
+     [Column("v", "int32", []), Column("i", "int32", [])]),
+    ("gather", "gather_single", {"indices": "i"},
+     [Column("v", "float32", [7.5]), Column("i", "int32", [0])]),
     ("sort", "sort_i32_with_nulls",
      {"key": "k"}, [Column("k", "int32", [5, -1, 3, 0],
                           validity=[1, 0, 1, 0]),
                     Column("v", "int64", [50, 10, 30, 0]),
                     Column("s", "text", [1, 0, 1, 0], dictionary=["a", "b"])]),
     ("sort", "sort_f64_desc_nan", {"key": "d", "desc": True}, [F64, INT32]),
+    # sort: int64 boundary key with NULLs, bool key, descending ties (stable
+    # inside a tie group), float32 NaN last, an empty table with a text payload
+    ("sort", "sort_i64_nulls",
+     {"key": "k"}, [Column("k", "int64", [2 ** 63 - 1, -5, 0, -5],
+                          validity=[1, 0, 1, 1]),
+                    Column("v", "int32", [10, 20, 30, 40])]),
+    ("sort", "sort_bool", {"key": "b"},
+     [Column("b", "bool", [1, 0, 1, 0]), Column("v", "int32", [1, 2, 3, 4])]),
+    ("sort", "sort_desc_ties", {"key": "k", "desc": True},
+     [Column("k", "int32", [2, 1, 2, 1, 2]),
+      Column("v", "int32", [10, 20, 30, 40, 50])]),
+    ("sort", "sort_f32_nan", {"key": "f"},
+     [Column("f", "float32", [1.5, float("nan"), -2.5, float("inf")]),
+      Column("v", "int32", [1, 2, 3, 4])]),
+    ("sort", "sort_empty", {"key": "k"},
+     [Column("k", "int32", []), Column("s", "text", [], dictionary=["a"])]),
     # cumsum / shift
     ("cumsum", "cumsum_i32_nulls", {"source": "i", "out": "c"},
      [Column("i", "int32", [1, 2, 3, 4], validity=[1, 0, 1, 1])]),
     ("cumsum", "cumsum_f64", {"source": "d", "out": "c"}, [F64]),
+    # cumsum: float32 accumulates in its own lane, NaN forward-propagates,
+    # all-NULL keeps the 0 prefix with a copied validity, empty stays empty
+    ("cumsum", "cumsum_f32", {"source": "f", "out": "c"},
+     [Column("f", "float32", [1.5, 2.5, -0.5, 4.0])]),
+    ("cumsum", "cumsum_f64_nan", {"source": "d", "out": "c"},
+     [Column("d", "float64", [1.0, float("nan"), 3.0])]),
+    ("cumsum", "cumsum_all_invalid", {"source": "i", "out": "c"},
+     [Column("i", "int32", [5, 6, 7], validity=[0, 0, 0])]),
+    ("cumsum", "cumsum_empty", {"source": "i", "out": "c"},
+     [Column("i", "int32", [])]),
     ("shift", "shift_i32", {"source": "i", "periods": 2, "out": "s"},
      [Column("i", "int32", [1, 2, 3, 4], validity=[1, 0, 1, 1])]),
     ("shift", "shift_f32_zero", {"source": "f", "periods": 0, "out": "s"},
      [F32]),
+    # shift: int64 boundaries, periods >= n (all invalid), periods 0 keeps
+    # the input validity, empty input
+    ("shift", "shift_i64", {"source": "l", "periods": 1, "out": "s"},
+     [Column("l", "int64", [2 ** 63 - 1, -(2 ** 63), 7])]),
+    ("shift", "shift_beyond", {"source": "i", "periods": 5, "out": "s"},
+     [Column("i", "int32", [1, 2], validity=[1, 0])]),
+    ("shift", "shift_zero_nulls", {"source": "i", "periods": 0, "out": "s"},
+     [Column("i", "int32", [1, 2, 3], validity=[1, 0, 1])]),
+    ("shift", "shift_empty", {"source": "d", "periods": 2, "out": "s"},
+     [Column("d", "float64", [])]),
     # slice
     ("slice", "slice_limit", {"limit": 2, "offset": 1}, NUM_TABLE),
     # group: single key, every aggregate
@@ -500,6 +600,20 @@ CASES = [
     # ddof stays 0: the public Chain.reduce has no ddof parameter (same as Python)
     ("reduce", "reduce_var", {"op": "var", "source": "d"},
      [Column("d", "float64", [1.0, 2.0, 4.0])]),
+    # reduce: NaN is skipped, all-NULL mean is NaN, std (ddof 0), min with a
+    # NaN, bool sum stays exact int64, int64 boundary max
+    ("reduce", "reduce_sum_f64_nan", {"op": "sum", "source": "d"},
+     [Column("d", "float64", [1.0, float("nan"), 3.0, -0.5])]),
+    ("reduce", "reduce_mean_all_null", {"op": "mean", "source": "i"},
+     [Column("i", "int32", [1, 2], validity=[0, 0])]),
+    ("reduce", "reduce_std", {"op": "std", "source": "d"},
+     [Column("d", "float64", [1.0, 2.0, 4.0, 8.0])]),
+    ("reduce", "reduce_min_f64_nan", {"op": "min", "source": "d"},
+     [Column("d", "float64", [float("nan"), 3.0, -1.0])]),
+    ("reduce", "reduce_sum_bool", {"op": "sum", "source": "b"},
+     [Column("b", "bool", [1, 0, 1, 1])]),
+    ("reduce", "reduce_max_i64", {"op": "max", "source": "l"},
+     [Column("l", "int64", [2 ** 63 - 1, -(2 ** 63), 5])]),
 ]
 
 

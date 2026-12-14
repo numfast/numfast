@@ -1,21 +1,19 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Join native production: Rust hash build+probe/gather/fused, NumPy fallback.
+"""Join native production: Rust hash build+probe/gather/fused, no NumPy lane.
 
-Additive extension point (existing join.py untouched):
 - Rust (production DLL numfast_native.dll, capability-probed symbols):
   nf_join_build (right keys -> open-addressing table, unique-checked)
   + nf_join_probe (left keys -> pos int64 + hit u8, MT, input order)
   + nf_join_gather_i32 (M2 positional take, MT)
-  + nf_join_fused_inner_i32 / nf_join_fused_left_i32 (M3, primary).
+  + nf_join_fused_inner_i32 / nf_join_fused_left_i32 (M3, primary)
+  + the serial lane nf_bsearch_i32 (sorted-unique probe) when the threaded
+  kernels cannot run, with nf_unique_inverse_i32 for the sorted image.
 - Dispatch (production prod_build/prod_inner/prod_left):
-  fused inner/left (primary) -> probe+gather (native gather when
-  present, else NumPy take) -> proven NumPy join.py (last fallback,
-  available() False: correctness holds, speed drops).
-  Capability-probe of symbols, never DLL version/filename.
-- NumPy (here, local copy of gather/materialize semantics):
-  positional take Pu[pos] at hits + inner compact / left full + chk.
-Dtypes: int32 keys/payloads, int64 pos/chk accumulators, u8/bool hits.
+  build is native only; probe is fused (primary) -> probe+gather -> serial
+  binary search. A missing symbol is a NAMED error: S8 removed the NumPy
+  join fallback entirely.
+- Dtypes: int32 keys/payloads, int64 pos/chk accumulators, u8/bool hits.
 """
 
 import ctypes as _ct
@@ -169,11 +167,15 @@ def _lib():
         b.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
                       _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
         b.restype = _ct.c_int32
-        p = lib.nf_join_probe
-        p.argtypes = [_ct.c_void_p, _ct.c_void_p, _ct.c_void_p,
-                      _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
-                      _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
-        p.restype = _ct.c_int32
+        # The threaded probe is OPTIONAL since S8: when it cannot run the
+        # serial binary-search lane serves the same contract. The build is
+        # required on every lane.
+        p = getattr(lib, "nf_join_probe", None)
+        if p is not None:
+            p.argtypes = [_ct.c_void_p, _ct.c_void_p, _ct.c_void_p,
+                          _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
+                          _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
+            p.restype = _ct.c_int32
         # Experimental sharded build (owner policy 2026-12-10): declare the
         # signature when the loaded binary exports it. Without argtypes ctypes
         # truncates 64-bit buffer addresses to C int - silently in
@@ -283,11 +285,175 @@ def cap_for(s):
     return cap
 
 
+# ---------------- serial binary-search lane (S8 slice 6) ----------------
+# The threaded probe/fused kernels cannot run everywhere (they trap on
+# wasm32). This lane sorts the build keys once with the Rust radix unique
+# and probes them with nf_bsearch_i32; the payload take stays the Rust
+# nf_join_gather_i32. A missing symbol is a NAMED error -- there is no
+# NumPy join fallback any more.
+
+
+def _sym(lib, name):
+    """One symbol from the DLL, or a NAMED RuntimeError when it is absent."""
+    try:
+        return getattr(lib, name)
+    except (AttributeError, OSError) as e:
+        raise RuntimeError(
+            "join native: required symbol %s is unavailable (%s)" % (name, e)
+        ) from None
+
+
+def _require_native():
+    """The loaded DLL, or a NAMED RuntimeError (never a NumPy lane)."""
+    if not available():
+        raise RuntimeError("join native backend unavailable (%s)" % why())
+    return _lib()
+
+
+def _sorted_images(build):
+    """(ascending build keys, payload aligned to that order), once per build.
+
+    The native build already enforces the unique contract, so
+    nf_unique_inverse_i32 returns exactly k keys and a sort permutation;
+    gathering the payload through that permutation is exact. Cached on the
+    build object for repeated serial probes.
+    """
+    got = getattr(build, "_sorted_images", None)
+    if got is not None:
+        return got
+    lib = _require_native()
+    rk = _np.ascontiguousarray(build.rk, dtype=_np.int32)
+    s = int(rk.size)
+    uniq = _np.empty(max(s, 1), dtype=_np.int32)
+    inv = _np.empty(max(s, 1), dtype=_np.int32)
+    perm = _np.empty(max(s, 1), dtype=_np.int32)
+    t0 = _np.empty(max(s, 1), dtype=_np.uint32)
+    t1 = _np.empty(max(s, 1), dtype=_np.uint32)
+    tp = _np.empty(max(s, 1), dtype=_np.int32)
+    un = _sym(lib, "nf_unique_inverse_i32")
+    un.argtypes = [_ct.c_void_p, _ct.c_size_t] + [_ct.c_void_p] * 6
+    un.restype = _ct.c_int64
+    ng = int(un(rk.ctypes.data, s, uniq.ctypes.data, inv.ctypes.data,
+                perm.ctypes.data, t0.ctypes.data, t1.ctypes.data,
+                tp.ctypes.data))
+    if ng != s:
+        raise RuntimeError(
+            "join: sorted image disagrees with the unique build (%d != %d)"
+            % (ng, s))
+    pu = _np.zeros(max(s, 1), dtype=_np.int32)
+    if s:
+        # `perm[r]` is the row at sorted rank r (unique_inverse's sort
+        # permutation), so gathering the payload through it aligns the
+        # payload with `uniq` -- the inverse maps the other way and would
+        # index the payload by a rank.
+        perm64 = _np.ascontiguousarray(perm, dtype=_np.int64)
+        g = _sym(lib, "nf_join_gather_i32")
+        g.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                      _ct.c_size_t, _ct.c_void_p, _ct.c_size_t]
+        g.restype = _ct.c_int32
+        rc = int(g(build.pu.ctypes.data, int(build.pu.size),
+                   perm64.ctypes.data, s, pu.ctypes.data, 1))
+        if rc != 0:
+            raise RuntimeError(f"nf_join_gather_i32 rc={rc}")
+    got = (_np.ascontiguousarray(uniq[:s]), _np.ascontiguousarray(pu[:s]))
+    build._sorted_images = got
+    return got
+
+
+def _bsearch_positions(sorted_keys, xk):
+    """int32 positions of `xk` in ascending `sorted_keys` (-1 = miss)."""
+    lib = _require_native()
+    n = int(xk.size)
+    out = _np.full(n, -1, dtype=_np.int32)
+    if n == 0:
+        return out
+    valid = _np.ones(n, dtype=_np.uint8)
+    fn = _sym(lib, "nf_bsearch_i32")
+    fn.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                   _ct.c_void_p, _ct.c_size_t, _ct.c_void_p]
+    fn.restype = _ct.c_int32
+    rc = int(fn(sorted_keys.ctypes.data, int(sorted_keys.size),
+                xk.ctypes.data, valid.ctypes.data, n, out.ctypes.data))
+    if rc != 0:
+        raise RuntimeError(f"nf_bsearch_i32 rc={rc}")
+    return out
+
+
+def _gather_payload(pu, pos32, threads):
+    """payload[pos] through nf_join_gather_i32 (pos widened to int64)."""
+    if pos32.size == 0:
+        return _np.zeros(0, dtype=_np.int32)
+    g = _sym(_require_native(), "nf_join_gather_i32")
+    g.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                  _ct.c_size_t, _ct.c_void_p, _ct.c_size_t]
+    g.restype = _ct.c_int32
+    pos = _np.ascontiguousarray(pos32, dtype=_np.int64)
+    out = _np.zeros(int(pos.size), dtype=_np.int32)
+    rc = int(g(pu.ctypes.data, int(pu.size), pos.ctypes.data,
+               int(pos.size), out.ctypes.data, int(threads)))
+    if rc != 0:
+        raise RuntimeError(f"nf_join_gather_i32 rc={rc}")
+    return out
+
+
+def bsearch_inner(x_keys, x_v1, build, threads=16):
+    """INNER on the serial lane: Rust bsearch probe + Rust payload gather."""
+    t = {"build": 0.0, "probe": 0.0, "gather": 0.0, "materialize": 0.0,
+         "e2e": 0.0}
+    s0 = _time.perf_counter()
+    xv = _np.ascontiguousarray(_np.asarray(x_v1).ravel(), dtype=_np.int32)
+    xk = _np.ascontiguousarray(_np.asarray(x_keys).ravel(), dtype=_np.int32)
+    if xv.size != xk.size:
+        raise ValueError(
+            f"NativeJoin probe keys/v1 {xk.size}!={xv.size}")
+    u, pu = _sorted_images(build)
+    s = _time.perf_counter()
+    pos = _bsearch_positions(u, xk)
+    t["probe"] = (_time.perf_counter() - s) * 1000
+    hit = pos >= 0
+    s = _time.perf_counter()
+    o2 = _gather_payload(pu, pos[hit], threads)
+    t["gather"] = (_time.perf_counter() - s) * 1000
+    s = _time.perf_counter()
+    ok = _np.ascontiguousarray(xk[hit])
+    o1 = _np.ascontiguousarray(xv[hit])
+    o2 = _np.ascontiguousarray(o2)
+    t["materialize"] = (_time.perf_counter() - s) * 1000
+    t["e2e"] = (_time.perf_counter() - s0) * 1000
+    return (ok, o1, o2), t
+
+
+def bsearch_left(x_keys, x_v1, build, threads=16):
+    """LEFT on the serial lane: full rows + valid sidecar (miss -> 0/false)."""
+    t = {"build": 0.0, "probe": 0.0, "gather": 0.0, "materialize": 0.0,
+         "e2e": 0.0}
+    s0 = _time.perf_counter()
+    xv = _np.ascontiguousarray(_np.asarray(x_v1).ravel(), dtype=_np.int32)
+    xk = _np.ascontiguousarray(_np.asarray(x_keys).ravel(), dtype=_np.int32)
+    if xv.size != xk.size:
+        raise ValueError(
+            f"NativeJoin probe keys/v1 {xk.size}!={xv.size}")
+    u, pu = _sorted_images(build)
+    s = _time.perf_counter()
+    pos = _bsearch_positions(u, xk)
+    t["probe"] = (_time.perf_counter() - s) * 1000
+    hit = pos >= 0
+    s = _time.perf_counter()
+    v2g = _gather_payload(pu, _np.where(hit, pos, 0), threads)
+    t["gather"] = (_time.perf_counter() - s) * 1000
+    s = _time.perf_counter()
+    o2 = _np.where(hit, v2g, _np.int32(0))
+    valid = _np.ascontiguousarray(hit)
+    t["materialize"] = (_time.perf_counter() - s) * 1000
+    t["e2e"] = (_time.perf_counter() - s0) * 1000
+    return (xk, xv, _np.ascontiguousarray(o2), valid), t
+
+
 class NativeJoinBuild:
     """Resident right side: Rust hash table (keys/pos/occ lanes)."""
 
     def __init__(self, right_keys, right_v2):
-        lib = _lib()
+        lib = _require_native()
         rk = _np.ascontiguousarray(_np.asarray(right_keys).ravel(),
                                    dtype=_np.int32)
         rv = _np.ascontiguousarray(_np.asarray(right_v2).ravel(),
@@ -297,6 +463,8 @@ class NativeJoinBuild:
                 f"NativeJoin build keys/payload {rk.size}!={rv.size}")
         s = int(rk.size)
         cap = cap_for(s)
+        self.rk = rk  # resident right keys: the serial lane sorts them once
+        self._sorted_images = None
         self.t_keys = _np.zeros(cap, dtype=_np.int32)
         self.t_pos = _np.zeros(cap, dtype=_np.int32)
         self.t_occ = _np.zeros(cap, dtype=_np.uint8)
@@ -324,7 +492,7 @@ class NativeJoinBuild:
                 self.t_pos[:] = 0
                 self.t_occ[:] = 0
         if self.build_lane == "serial":
-            rc = lib.nf_join_build(
+            rc = _sym(lib, "nf_join_build")(
                 rk.ctypes.data, s, self.t_keys.ctypes.data,
                 self.t_pos.ctypes.data, self.t_occ.ctypes.data, cap)
         if rc == -2:
@@ -596,32 +764,12 @@ def fused_left(x_keys, x_v1, build, threads=16):
     return (ok, o1, o2, _np.ascontiguousarray(valid.astype(bool))), t
 
 
-# ---------------- production dispatch (proven wiring only) ----------------
-# Chain: fused (primary) -> probe+gather (native gather when present,
-# else NumPy take) -> proven NumPy join.py (last fallback). No new
-# algorithms: every lane reuses the M1/M2/M3 functions above or join.py.
+# ---------------- production dispatch (native lanes only) ----------------
+# S8 removed the NumPy join lanes: build is native, and the probe chain is
+# fused -> probe+gather (native) -> serial binary search. A missing symbol is
+# a NAMED error; no NumPy algorithm is kept as a fallback.
 # Error contract == join.py (CpuJoin texts); native ValueErrors are
 # mapped, never surfaced with a different prefix.
-
-def _oj():
-    """Proven NumPy fallback (same Extension, lazy: no import-time cost)."""
-    try:
-        from .join import JoinBuild as _B
-        from .join import build_timed as _bt
-        from .join import join_inner as _ji
-        from .join import join_left as _jl
-    except ImportError:  # Builder mount (file-location, no sys.path)
-        import importlib.util as _ilu
-        _spec = _ilu.spec_from_file_location(
-            "_nf_join_fallback",
-            str(_Path(__file__).resolve().parent / "join.py"))
-        _mod = _ilu.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)
-        _B = _mod.JoinBuild
-        _bt = _mod.build_timed
-        _ji = _mod.join_inner
-        _jl = _mod.join_left
-    return _B, _bt, _ji, _jl
 
 
 def _cpu_build_err(a, b):
@@ -637,10 +785,12 @@ def _cpu_probe_err(a, b):
 
 
 def prod_build(right_keys, right_v2):
-    """Production build: native table when available, else proven NumPy.
+    """Production build: the native table is the only build lane (S8).
 
-    Returns (build, ms); build carries _join_backend ("native"/"numpy").
+    Returns (build, ms); build carries _join_backend ("native").
     Contract errors (size/dupe) raise the exact join.py ValueErrors.
+    A missing DLL/symbol raises a NAMED RuntimeError -- there is no NumPy
+    build fallback any more.
     """
     rk = _np.ascontiguousarray(_np.asarray(right_keys).ravel(),
                                dtype=_np.int32)
@@ -648,11 +798,6 @@ def prod_build(right_keys, right_v2):
                                dtype=_np.int32)
     if rk.size != rv.size:
         raise _cpu_build_err(rk.size, rv.size)
-    if not available():
-        _, bt, _, _ = _oj()
-        b, ms = bt(rk, rv)
-        b._join_backend = "numpy"
-        return b, ms
     try:
         b, ms = build_timed(rk, rv)
     except ValueError as e:
@@ -671,17 +816,23 @@ def _is_numpy_build(build):
         or not hasattr(build, "t_keys")
 
 
+def _probe_present():
+    """True when the loaded DLL exports the threaded hash probe."""
+    if not available():
+        return False
+    return getattr(_lib(), "nf_join_probe", None) is not None
+
+
 def prod_inner(x_keys, x_v1, build, threads=16):
-    """Production INNER: fused -> probe+gather -> proven NumPy."""
+    """Production INNER: fused -> probe+gather-native -> serial bsearch."""
     xv = _np.ascontiguousarray(_np.asarray(x_v1).ravel(), dtype=_np.int32)
     xk = _np.ascontiguousarray(_np.asarray(x_keys).ravel(), dtype=_np.int32)
     if xv.size != xk.size:
         raise _cpu_probe_err(xk.size, xv.size)
     if _is_numpy_build(build):
-        _, _, ji, _ = _oj()
-        (ok, o1, o2), t = ji(xk, xv, build, threads=threads)
-        t["backend"] = "numpy"
-        return (ok, o1, o2), t
+        raise RuntimeError(
+            "join native: a NumPy build object cannot be served; the NumPy "
+            "join lane was removed in S8 (rebuild with join_build)")
     if fused_available():
         try:
             (ok, o1, o2), t = fused_inner(xk, xv, build, threads=threads)
@@ -689,37 +840,38 @@ def prod_inner(x_keys, x_v1, build, threads=16):
             raise _cpu_probe_err(xk.size, xv.size) from None
         t["backend"] = "fused"
         return (ok, o1, o2), t
-    if gather_available():
+    if _probe_present() and gather_available():
         try:
             (ok, o1, o2), t = join_inner_g(xk, xv, build, threads=threads)
         except ValueError:
             raise _cpu_probe_err(xk.size, xv.size) from None
         t["backend"] = "probe+gather-native"
         return (ok, o1, o2), t
-    if available():
+    if _probe_present():
         try:
             (ok, o1, o2), t = join_inner(xk, xv, build, threads=threads)
         except ValueError:
             raise _cpu_probe_err(xk.size, xv.size) from None
         t["backend"] = "probe+gather-numpy"
         return (ok, o1, o2), t
-    _, _, ji, _ = _oj()
-    (ok, o1, o2), t = ji(xk, xv, _oj_rebuild(build), threads=threads)
-    t["backend"] = "numpy"
+    try:
+        (ok, o1, o2), t = bsearch_inner(xk, xv, build, threads=threads)
+    except ValueError:
+        raise _cpu_probe_err(xk.size, xv.size) from None
+    t["backend"] = "probe+bsearch"
     return (ok, o1, o2), t
 
 
 def prod_left(x_keys, x_v1, build, threads=16):
-    """Production LEFT: fused -> probe+gather -> proven NumPy."""
+    """Production LEFT: fused -> probe+gather-native -> serial bsearch."""
     xv = _np.ascontiguousarray(_np.asarray(x_v1).ravel(), dtype=_np.int32)
     xk = _np.ascontiguousarray(_np.asarray(x_keys).ravel(), dtype=_np.int32)
     if xv.size != xk.size:
         raise _cpu_probe_err(xk.size, xv.size)
     if _is_numpy_build(build):
-        _, _, _, jl = _oj()
-        (ok, o1, o2, valid), t = jl(xk, xv, build, threads=threads)
-        t["backend"] = "numpy"
-        return (ok, o1, o2, valid), t
+        raise RuntimeError(
+            "join native: a NumPy build object cannot be served; the NumPy "
+            "join lane was removed in S8 (rebuild with join_build)")
     if fused_available():
         try:
             (ok, o1, o2, valid), t = fused_left(xk, xv, build,
@@ -728,7 +880,7 @@ def prod_left(x_keys, x_v1, build, threads=16):
             raise _cpu_probe_err(xk.size, xv.size) from None
         t["backend"] = "fused"
         return (ok, o1, o2, valid), t
-    if gather_available():
+    if _probe_present() and gather_available():
         try:
             (ok, o1, o2, valid), t = join_left_g(xk, xv, build,
                                                 threads=threads)
@@ -736,7 +888,7 @@ def prod_left(x_keys, x_v1, build, threads=16):
             raise _cpu_probe_err(xk.size, xv.size) from None
         t["backend"] = "probe+gather-native"
         return (ok, o1, o2, valid), t
-    if available():
+    if _probe_present():
         try:
             (ok, o1, o2, valid), t = join_left(xk, xv, build,
                                               threads=threads)
@@ -744,20 +896,10 @@ def prod_left(x_keys, x_v1, build, threads=16):
             raise _cpu_probe_err(xk.size, xv.size) from None
         t["backend"] = "probe+gather-numpy"
         return (ok, o1, o2, valid), t
-    _, _, _, jl = _oj()
-    (ok, o1, o2, valid), t = jl(xk, xv, _oj_rebuild(build),
-                                threads=threads)
-    t["backend"] = "numpy"
+    try:
+        (ok, o1, o2, valid), t = bsearch_left(xk, xv, build,
+                                             threads=threads)
+    except ValueError:
+        raise _cpu_probe_err(xk.size, xv.size) from None
+    t["backend"] = "probe+bsearch"
     return (ok, o1, o2, valid), t
-
-
-def _oj_rebuild(build):
-    """Native build -> equivalent NumPy build (last-resort fallback).
-
-    Only reached when the DLL vanished mid-run (build ok, probe gone):
-    rebuilds sorted-unique state from the resident payload is impossible
-    without right keys, so this path raises loudly instead of silently
-    degrading. Kept as an explicit error branch (never silent).
-    """
-    raise RuntimeError(
-        "join native backend lost mid-run (build ok, probe gone)")

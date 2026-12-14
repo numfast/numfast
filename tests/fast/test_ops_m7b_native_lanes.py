@@ -16,9 +16,9 @@ the swap raises AttributeError -> FAIL. Post-M7b the counter must be exactly
 what the documented gate predicts:
 
     cumsum          no gate     (native wins at every n)
-    unique_inverse  n >= 10 000
-    map div         n >= 100 000, binary only, same input dtype
-    everything else (add/sub/mul/mod, every scalar map, map pow) never lanes.
+    unique_inverse  n >= 100 000
+    map             no gate     (S8: the Rust lane is the only compute path,
+                                 all seven fns, scalar and array, i32/i64/f32/f64)
 
 Oracle: independent NumPy, verbatim from the pre-M7b driver branch. Seed 42.
 """
@@ -33,7 +33,6 @@ APP_DIR = str(Path(__file__).resolve().parents[2])
 
 CUMSUM_FLOAT_MIN = 8192
 UNIQUE_MIN = 100_000
-MAP_DIV_MIN = 100_000
 
 
 @pytest.fixture(scope="module")
@@ -132,12 +131,6 @@ def _oracle_cumsum(vals, validity=None):
         np.cumsum(filled, dtype=filled.dtype))
 
 
-def _oracle_div(x, y):
-    r = x.astype(np.float64) / y
-    return np.rint(r).astype(x.dtype) if np.issubdtype(
-        x.dtype, np.integer) else r
-
-
 # ---------------------------------------------------------------- cumsum
 @pytest.mark.fast
 def test_m7b_cumsum_native_lane_runs_and_is_bit_identical(kernel):
@@ -170,25 +163,20 @@ def test_m7b_cumsum_native_lane_runs_and_is_bit_identical(kernel):
 
 
 @pytest.mark.fast
-def test_m7b_cumsum_lane_int32_ungated_float_gated_at_8192(kernel):
-    """int32 lanes at every n (its 5-pass NumPy chain repays the wrapper tax
-    immediately); float32/float64 lanes only from 8192 up (their NumPy chain
-    is one np.cumsum and does not repay it below that -- measured 0.60-0.87x,
-    penalty <= 9 us)."""
+def test_m7b_cumsum_lane_is_ungated_for_every_dtype(kernel):
+    """S8 removed the float gate: the Rust scan is the ONLY cumsum compute.
+
+    The old 8192-row gate was a native-vs-NumPy crossover; with the NumPy
+    lane gone there is nothing to cross over to, so int32/float32/float64
+    all lane at every n (including n=1).
+    """
     a = kernel.alias
     with _Counter(a, "_native_cumsum_lane") as c:
-        for n in (1, 2, 7, 100, 1000):
-            vals = np.arange(1, n + 1, dtype=np.int32)
-            _bufs(a, [_srs(a, "s", vals, "int32"), a["ir_cumsum"]("r", "s")])
-        assert c.native == 5, c.native
-        for n in (1, 7, 100, 1000, CUMSUM_FLOAT_MIN - 1):
-            vals = np.arange(1, n + 1, dtype=np.float64)
-            _bufs(a, [_srs(a, "s", vals, "float64"), a["ir_cumsum"]("r", "s")])
-        assert c.native == 5, "a float lane fired below %d" % CUMSUM_FLOAT_MIN
-        for n in (CUMSUM_FLOAT_MIN, 4 * CUMSUM_FLOAT_MIN):
-            vals = np.arange(1, n + 1, dtype=np.float64)
-            _bufs(a, [_srs(a, "s", vals, "float64"), a["ir_cumsum"]("r", "s")])
-        assert c.native == 7, c.native
+        for n in (1, 2, 7, 100, 1000, CUMSUM_FLOAT_MIN - 1, CUMSUM_FLOAT_MIN):
+            for dtype in ("int32", "float32", "float64"):
+                vals = np.arange(1, n + 1, dtype=dtype)
+                _bufs(a, [_srs(a, "s", vals, dtype), a["ir_cumsum"]("r", "s")])
+    assert c.calls == 21 and c.native == 21, (c.calls, c.native)
 
 
 @pytest.mark.fast
@@ -293,60 +281,105 @@ def test_m7b_unique_inverse_validity_path_never_lanes(kernel):
     assert c.calls == 0, c.calls
 
 
-# --------------------------------------------------------------- map div
-@pytest.mark.fast
-def test_m7b_map_div_lane_gated_at_1e5_and_binary_only(kernel):
-    """Binary div lanes from n >= 100 000, not below it; the value is
-    bit-identical to astype(f64)/divide/rint/astype on both sides."""
-    a = kernel.alias
-    rng = np.random.default_rng(42)
-    for dtype in ("int32", "float32", "float64"):
-        for n, want in ((MAP_DIV_MIN - 1, 0), (MAP_DIV_MIN, 1),
-                        (3 * MAP_DIV_MIN, 1)):
-            if dtype == "int32":
-                x = rng.integers(-1000, 1000, size=n).astype(dtype)
-                y = rng.integers(1, 1000, size=n).astype(dtype)
-            else:
-                x = (rng.standard_normal(n) * 100.0).astype(dtype)
-                y = (np.abs(rng.standard_normal(n)) * 100.0 + 1.0).astype(dtype)
-            with _Counter(a, "_native_map_div_lane") as c:
-                got = np.asarray(_bufs(a, [_srs(a, "x", x, dtype),
-                                           _srs(a, "y", y, dtype),
-                                           a["ir_map"]("r", "x", "div", "y")
-                                           ])["r"])
-            _exact(got, _oracle_div(x, y), "div %s n=%d" % (dtype, n))
-            assert c.calls == want, "%s n=%d: %d calls" % (dtype, n, c.calls)
-            assert c.native == want, "%s n=%d: %d native" % (dtype, n, c.native)
+# --------------------------------------------------------------- map
+def _oracle_map(alias, a, fn, b):
+    """Pre-S8 driver branch body, verbatim (the independent NumPy oracle)."""
+    fb = _cpu_globals(alias)["_native_map"].__globals__["_fb_map"]
+    return fb(a, fn, b)
 
 
 @pytest.mark.fast
-def test_m7b_map_scalar_div_never_lanes(kernel):
-    """The scalar map lanes measured 0.12-1.06x and stay on NumPy at every n."""
+@pytest.mark.parametrize("dtype", ["int32", "int64", "float32", "float64"])
+def test_m7b_map_array_lane_runs_for_every_fn(kernel, dtype):
+    """S8: array-array map is Rust for all six binary fns at every n.
+
+    The old M7b gate sent add/sub/mul/mod/floor_div and everything below
+    n=1e5 to NumPy; S8 makes the Rust lane the only compute path.
+    """
     a = kernel.alias
     rng = np.random.default_rng(42)
-    n = 3 * MAP_DIV_MIN
-    x = rng.standard_normal(n).astype(np.float32)
-    with _Counter(a, "_native_map_div_lane") as c:
-        got = np.asarray(_bufs(a, [_srs(a, "x", x, "float32"),
-                                   a["ir_map"]("r", "x", "div", 3.0)])["r"])
-    _exact(got, x.astype(np.float64) / 3.0, "scalar div f32")
-    assert c.calls == 0, c.calls
+    for n in (1, 7, 1000):
+        if dtype == "int32":
+            x = rng.integers(-1000, 1000, size=n).astype(dtype)
+            y = rng.integers(1, 1000, size=n).astype(dtype)
+            y[0] = 3
+        elif dtype == "int64":
+            x = rng.integers(-(2 ** 40), 2 ** 40, size=n).astype(dtype)
+            y = rng.integers(1, 2 ** 20, size=n).astype(dtype)
+        else:
+            x = (rng.standard_normal(n) * 100.0).astype(dtype)
+            y = (np.abs(rng.standard_normal(n)) * 100.0 + 1.0).astype(dtype)
+        for fn in ("add", "sub", "mul", "div", "floor_div", "mod"):
+            with _Counter(a, "_native_map") as c:
+                got = np.asarray(_bufs(a, [
+                    _srs(a, "x", x, dtype), _srs(a, "y", y, dtype),
+                    a["ir_map"]("r", "x", fn, "y")])["r"])
+            assert c.calls == 1 and c.native == 1, (dtype, fn, n, c.calls)
+            _exact(got, _oracle_map(a, x, fn, y),
+                   "map %s %s n=%d" % (fn, dtype, n))
 
 
 @pytest.mark.fast
-@pytest.mark.parametrize("fn", ["add", "sub", "mul", "floor_div", "mod"])
-def test_m7b_map_rejected_ops_never_lane(kernel, fn):
-    """add/sub/mul/mod measured 0.94-1.34x (noise) and were REJECTED; they
-    must never enter a native lane at any n, gated or not."""
+@pytest.mark.parametrize("dtype", ["int32", "int64", "float32", "float64"])
+def test_m7b_map_scalar_lane_runs_for_int_and_float(kernel, dtype):
+    """S8: scalar map is Rust too -- the old 'scalar never lanes' rule is gone."""
     a = kernel.alias
     rng = np.random.default_rng(42)
-    n = 3 * MAP_DIV_MIN
-    x = rng.integers(1, 1000, size=n).astype(np.int32)
-    y = rng.integers(1, 1000, size=n).astype(np.int32)
-    with _Counter(a, "_native_map_div_lane") as c:
-        _bufs(a, [_srs(a, "x", x, "int32"), _srs(a, "y", y, "int32"),
-                  a["ir_map"]("r", "x", fn, "y")])
-    assert c.calls == 0, "%s entered the native lane %d times" % (fn, c.calls)
+    n = 257
+    if dtype in ("int32", "int64"):
+        x = rng.integers(-1000, 1000, size=n).astype(dtype)
+    else:
+        x = (rng.standard_normal(n) * 10.0).astype(dtype)
+    for fn in ("add", "sub", "mul", "floor_div", "mod"):
+        for s in (3, 2.5):
+            with _Counter(a, "_native_map") as c:
+                got = np.asarray(_bufs(a, [
+                    _srs(a, "x", x, dtype),
+                    a["ir_map"]("r", "x", fn, s)])["r"])
+            assert c.calls == 1 and c.native == 1, (dtype, fn, s, c.calls)
+            _exact(got, _oracle_map(a, x, fn, s),
+                   "map %s %s by %r" % (fn, dtype, s))
+    for fn in ("div", "pow"):
+        for s in (3, 2.5):
+            with _Counter(a, "_native_map") as c:
+                got = np.asarray(_bufs(a, [
+                    _srs(a, "x", x, dtype),
+                    a["ir_map"]("r", "x", fn, s)])["r"])
+            assert c.calls == 1 and c.native == 1, (dtype, fn, s, c.calls)
+            _exact(got, _oracle_map(a, x, fn, s),
+                   "map %s %s by %r" % (fn, dtype, s))
+
+
+@pytest.mark.fast
+def test_m7b_map_i64_lane_is_new_and_exact(kernel):
+    """S8 adds the int64 lane: 2**62/2**53 magnitudes stay exact or wrap
+    exactly like the NumPy reference (never a lossy float round-trip)."""
+    a = kernel.alias
+    x = np.array([2 ** 62, -(2 ** 62), 2 ** 53 + 1, -1], dtype=np.int64)
+    y = np.array([3, 5, 2, 7], dtype=np.int64)
+    for fn in ("add", "sub", "mul", "div", "floor_div", "mod"):
+        with _Counter(a, "_native_map") as c:
+            got = np.asarray(_bufs(a, [
+                _srs(a, "x", x, "int64"), _srs(a, "y", y, "int64"),
+                a["ir_map"]("r", "x", fn, "y")])["r"])
+        assert c.native == 1, (fn, c.calls)
+        _exact(got, _oracle_map(a, x, fn, y), "i64 %s" % fn)
+
+
+@pytest.mark.fast
+def test_m7b_map_mixed_lane_keeps_the_cast_back_contract(kernel):
+    """int32 source + int64 operand: compute promoted, cast BACK to int32."""
+    a = kernel.alias
+    x = np.array([1, -2, 3, -2 ** 31], dtype=np.int32)
+    y = np.array([2 ** 40, -1, 2 ** 33, -1], dtype=np.int64)
+    for fn in ("add", "sub", "mul"):
+        with _Counter(a, "_native_map") as c:
+            got = np.asarray(_bufs(a, [
+                _srs(a, "x", x, "int32"), _srs(a, "y", y, "int64"),
+                a["ir_map"]("r", "x", fn, "y")])["r"])
+        assert c.native == 1, (fn, c.calls)
+        assert got.dtype == np.int32, (fn, got.dtype)
+        _exact(got, _oracle_map(a, x, fn, y), "mixed %s" % fn)
 
 
 @pytest.mark.fast
@@ -355,7 +388,7 @@ def test_m7b_map_div_zero_and_i32_min_by_minus_one(kernel):
     could round differently: b == 0, and INT32_MIN / -1 (both end in an
     out-of-range int32 cast)."""
     a = kernel.alias
-    n = MAP_DIV_MIN
+    n = 64
     zero = np.zeros(n, dtype=np.int32)
     one = np.ones(n, dtype=np.int32)
     cases = [
@@ -370,13 +403,13 @@ def test_m7b_map_div_zero_and_i32_min_by_minus_one(kernel):
         got = np.asarray(_bufs(a, [_srs(a, "x", x, "int32"),
                                    _srs(a, "y", y, "int32"),
                                    a["ir_map"]("r", "x", "div", "y")])["r"])
-        _exact(got, _oracle_div(x, y), "div %s/%s" % (x[0], y[0]))
+        _exact(got, _oracle_map(a, x, "div", y), "div %s/%s" % (x[0], y[0]))
 
 
 @pytest.mark.fast
 def test_m7b_map_pow_binary_still_rejected(kernel):
-    """map pow with an array exponent is rejected by the driver BEFORE the
-    M7b gate; M7b did not change that."""
+    """map pow with an array exponent is rejected by the driver BEFORE any
+    lane; S8 did not change that."""
     a = kernel.alias
     x = np.arange(1, 8, dtype=np.int32)
     y = np.full(7, 2, dtype=np.int32)
