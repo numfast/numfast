@@ -14,6 +14,17 @@
   materialize (gather pu[pos] at hits) is bit-exact on both paths.
 - S8 removed the NumPy build/probe lane: a missing DLL/symbol is a
   NAMED RuntimeError.
+- S8-debt closure (2026-12-14): the PAYLOAD/INDEX materialisation is
+  Rust too - nf_select_scatter_i64 (compaction), nf_join_gather_i32
+  (payload take at int64 positions) and nf_where_i64/i32 (left-join
+  effective position and miss zeroing). In those materialisation
+  helpers (_select/_gather_payload/_where) NumPy only allocates output
+  buffers; it never selects or assembles a value. Two NumPy selections
+  remain outside them (pre-existing): the probe rank remap
+  (np.where(hit, rank[pos_raw], -1)) and the build sorted images
+  (np.argsort + fancy indexing). int64 keys and positions are never
+  narrowed to int32 (the generic nf_gather_* takes i32 indices and is
+  deliberately not used here).
 Dtypes: int64/int32 keys widened caller-side (uint64 past i64::MAX
 rejected, float/bool/text rejected); int32 payloads; int64 pos/chk
 accumulators; u8/bool hits. Contiguous caller-owned buffers; inputs
@@ -167,6 +178,27 @@ def _lib():
                           _ct.c_size_t, _ct.c_void_p, _ct.c_size_t,
                           _ct.c_void_p, _ct.c_void_p, _ct.c_size_t]
             p.restype = _ct.c_int32
+        # Materialisation atoms (S8 debt closure). argtypes are declared
+        # here because ctypes silently truncates 64-bit buffer addresses to
+        # C int without them; absence stays a per-call NAMED error so a
+        # forced-absent test can observe the refusal.
+        g = getattr(lib, "nf_join_gather_i32", None)
+        if g is not None:
+            g.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                          _ct.c_size_t, _ct.c_void_p, _ct.c_size_t]
+            g.restype = _ct.c_int32
+        for nm in ("nf_select_scatter_i64", "nf_select_scatter_i32"):
+            fn = getattr(lib, nm, None)
+            if fn is not None:
+                fn.argtypes = [_ct.c_void_p, _ct.c_void_p,
+                               _ct.c_size_t, _ct.c_void_p]
+                fn.restype = _ct.c_int64
+        for nm in ("nf_where_i64", "nf_where_i32"):
+            fn = getattr(lib, nm, None)
+            if fn is not None:
+                fn.argtypes = [_ct.c_void_p] * 6 + [_ct.c_size_t] \
+                    + [_ct.c_void_p] * 2
+                fn.restype = _ct.c_int32
         _ = lib.nf_join_build_i64  # force Windows lookup now
         _dll, _loaded_path = lib, _DLL_PATH
         _why = "loaded:" + _DLL_PATH
@@ -329,6 +361,12 @@ def _probe_sorted(build_obj, x_keys, threads=16):
     if n == 0:
         return (_np.zeros(0, dtype=_np.int64),
                 _np.zeros(0, dtype=bool))
+    if k == 0:
+        # No build rows: every probe row misses. The public join short-circuits
+        # an empty build, but the Extension lane must still be defined (and the
+        # rank image is empty, so it must not be indexed).
+        return (_np.full(n, -1, dtype=_np.int64),
+                _np.zeros(n, dtype=bool))
     if getattr(build_obj, "_join_backend", None) == "native-i64":
         lib = _lib()
         fn = getattr(lib, "nf_join_probe_i64", None)
@@ -358,32 +396,139 @@ def lookup_positions(build_obj, x_keys, threads=16):
     return pos, hit, int(build_obj.k)
 
 
+def _need_symbol(lib, name):
+    """Required materialisation symbol or a NAMED refusal (never a fallback)."""
+    fn = getattr(lib, name, None)
+    if fn is None:
+        raise RuntimeError(
+            f"join-i64 native: required symbol {name} is unavailable")
+    return fn
+
+
+def _hit_u8(hit):
+    """bool hit mask -> contiguous u8 lane (a cast, not a selection)."""
+    return _np.ascontiguousarray(
+        _np.asarray(hit, dtype=bool).ravel(), dtype=_np.uint8)
+
+
+def _ones_u8(n):
+    return _np.ones(int(n), dtype=_np.uint8)
+
+
+def _select(src, mask8):
+    """Rust compaction: out[:m] = src[mask != 0], order preserved.
+
+    nf_select_scatter_* owns the selection; `out` is only allocated here.
+    """
+    lib = _lib()
+    src = _np.ascontiguousarray(src)
+    n = int(src.size)
+    out = _np.empty(n, dtype=src.dtype)
+    if n == 0:
+        return out, 0
+    lane = {_np.dtype(_np.int32): "i32", _np.dtype(_np.int64): "i64"}.get(
+        src.dtype)
+    if lane is None:
+        raise ValueError(
+            f"join-i64 native: no select lane for {src.dtype}")
+    fn = _need_symbol(lib, "nf_select_scatter_" + lane)
+    m = int(fn(src.ctypes.data, mask8.ctypes.data, n, out.ctypes.data))
+    if m < 0:
+        raise RuntimeError(f"nf_select_scatter_{lane} rc={m}")
+    return out, m
+
+
+def _gather_payload(payload, pos, threads=16):
+    """Rust positional gather: out = payload[pos], int64 positions kept.
+
+    nf_join_gather_i32 takes i64 positions natively, so no int32 narrowing of
+    the position lane happens anywhere.
+    """
+    lib = _lib()
+    payload = _np.ascontiguousarray(payload, dtype=_np.int32)
+    pos = _np.ascontiguousarray(pos, dtype=_np.int64)
+    m = int(pos.size)
+    out = _np.empty(m, dtype=_np.int32)
+    if m == 0:
+        return out
+    fn = _need_symbol(lib, "nf_join_gather_i32")
+    rc = int(fn(payload.ctypes.data, int(payload.size), pos.ctypes.data, m,
+                out.ctypes.data, int(threads)))
+    if rc != 0:
+        raise RuntimeError(f"nf_join_gather_i32 rc={rc}")
+    return out
+
+
+def _where(t, mask8, f):
+    """Rust elementwise select: mask != 0 ? t : f (mask always valid here)."""
+    lib = _lib()
+    t = _np.ascontiguousarray(t)
+    f = _np.ascontiguousarray(f, dtype=t.dtype)
+    n = int(t.size)
+    out = _np.empty(n, dtype=t.dtype)
+    if n == 0:
+        return out
+    lane = {_np.dtype(_np.int32): "i32", _np.dtype(_np.int64): "i64"}.get(
+        t.dtype)
+    if lane is None:
+        raise ValueError(f"join-i64 native: no where lane for {t.dtype}")
+    if f.size != n:
+        raise ValueError(
+            f"join-i64 native: where operands {t.size}!={f.size}")
+    fn = _need_symbol(lib, "nf_where_" + lane)
+    ones = _ones_u8(n)
+    rc = int(fn(mask8.ctypes.data, ones.ctypes.data,
+                t.ctypes.data, ones.ctypes.data,
+                f.ctypes.data, ones.ctypes.data, n,
+                out.ctypes.data, None))
+    if rc != 0:
+        raise RuntimeError(f"nf_where_{lane} rc={rc}")
+    return out
+
+
 def join_inner(x_keys, x_v1, build_obj, threads=16):
-    """INNER join, probe-order compacted (keys int64, v1, v2 int32)."""
+    """INNER join, probe-order compacted (keys int64, v1, v2 int32).
+
+    Every selection is Rust (select_scatter + join gather); NumPy only
+    allocates the output buffers.
+    """
     xv = _as_i32_payload(x_v1, "probe v1")
     xk = _as_i64_keys(x_keys, "probe keys")
     if xv.size != xk.size:
         raise ValueError(
             f"I64Join probe keys/v1 {xk.size}!={xv.size}")
     pos, hit = _probe_sorted(build_obj, xk, threads)
-    v2hits = build_obj.pu[pos[hit]]
-    return (_np.ascontiguousarray(xk[hit]),
-            _np.ascontiguousarray(xv[hit]),
-            _np.ascontiguousarray(v2hits))
+    hit8 = _hit_u8(hit)
+    pos_kept, mp = _select(pos, hit8)
+    v2hits = _gather_payload(build_obj.pu, pos_kept[:mp], threads)
+    ok, mk = _select(xk, hit8)
+    o1, m1 = _select(xv, hit8)
+    assert mp == mk == m1, (mp, mk, m1)  # one mask, one row count
+    return ok[:mk], o1[:m1], v2hits
 
 
 def join_left(x_keys, x_v1, build_obj, threads=16):
-    """LEFT join: full (keys, v1, v2, valid); miss -> v2=0, valid=0."""
+    """LEFT join: full (keys, v1, v2, valid); miss -> v2=0, valid=0.
+
+    The effective position (`hit ? pos : 0`) and the miss zeroing are Rust
+    nf_where_* calls; the payload take is the Rust int64-position gather.
+    """
     xv = _as_i32_payload(x_v1, "probe v1")
     xk = _as_i64_keys(x_keys, "probe keys")
     if xv.size != xk.size:
         raise ValueError(
             f"I64Join probe keys/v1 {xk.size}!={xv.size}")
     pos, hit = _probe_sorted(build_obj, xk, threads)
-    v2g = build_obj.pu[_np.where(hit, pos, 0)]
-    o2 = _np.where(hit, v2g, _np.int32(0))
-    return (xk, xv, _np.ascontiguousarray(o2),
-            _np.ascontiguousarray(hit))
+    hit8 = _hit_u8(hit)
+    n = int(xk.size)
+    if int(build_obj.k) == 0:
+        # no build rows: nothing to gather, every probe row misses
+        return (xk, xv, _np.zeros(n, dtype=_np.int32),
+                _np.zeros(n, dtype=bool))
+    safe = _where(pos, hit8, _np.zeros(n, dtype=_np.int64))
+    v2g = _gather_payload(build_obj.pu, safe, threads)
+    o2 = _where(v2g, hit8, _np.zeros(n, dtype=_np.int32))
+    return (xk, xv, o2, _np.ascontiguousarray(hit))
 
 
 def chk_inner(o1, o2):

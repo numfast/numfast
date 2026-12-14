@@ -14,8 +14,10 @@ boundary adapters and the expression vocabulary.
 `c('x').rolling('sum', 3)` lowers to the additive ABI v2 node
 `ir_rolling_agg` (exact integer accumulation; NULL skip; min_periods counts
 valid observations; ddof=0 stddev). There is no `window` verb on App or
-Chain -- `Expr.rolling` is the v0 form, and the v1 `ir_rolling_sum` node
-behind `Series.rolling_mean` is untouched (WINDOW_CONTRACT.md).
+Chain -- `Expr.rolling` is the v0 form. The v1 `ir_rolling_sum` node behind
+`Series.rolling_mean` now shares those observation semantics (owner decision
+2026-12-14) but keeps its v1 representation: no validity sidecar, float64
+with NaN for absent rows (WINDOW_CONTRACT.md).
 
 `or_` IS in v0: `ir_mask` computes Kleene 3VL validity for AND/OR (NOT
 preserves it), so `filter(a | b)` keeps every row Kleene keeps. The old

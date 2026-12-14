@@ -255,8 +255,11 @@ ROLLING_AGG_CODE = {"sum": 0, "mean": 1, "min": 2, "max": 3, "stddev": 4}
 def ir_rolling_agg(out, inp, agg, window, min_periods=None):
     """Rolling aggregate over ROW POSITION (window `[i-w+1, i]`), CPU-only v2.
 
-    Additive ABI v2 node. v1 `ir_rolling_sum` is untouched (its NaN/validity
-    semantics and row-based min_periods stay for Series.rolling_mean).
+    Additive ABI v2 node. The v1 `ir_rolling_sum` shares the same
+    observation semantics (owner decision 2026-12-14: NULL skip, valid NaN
+    propagates, min_periods counts valid rows) but keeps its v1
+    representation for Series.rolling_mean (no validity sidecar; NaN in the
+    data lane marks an absent row).
 
     agg: int code from ROLLING_AGG_CODE (typed discriminator). window: int
     >= 1. min_periods: int in [1, window], default window. Semantics: NULL

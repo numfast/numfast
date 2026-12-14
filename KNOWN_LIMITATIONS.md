@@ -41,9 +41,13 @@ an int64 column above 2^53 it loses exactness **silently** — no exception,
 wrong number. That reason no longer applies to the new API: `rolling` lowers
 to the additive ABI v2 node `ir_rolling_agg`, whose integer accumulation is
 exact and whose production path is the native Rust kernels (Guardian
-accepted, commit 13c0c10). The v1 `ir_rolling_sum` node behind
-`Series.rolling_mean` is untouched (still float64), which is why the `window`
-verb itself stays absent.
+accepted, commit 13c0c10). Since the owner-unified contract (2026-12-14) the
+v1 `ir_rolling_sum` node behind `Series.rolling_mean` also computes on the
+same native kernels with the same NULL-skip/NaN-propagate/min_periods
+semantics, but it keeps its v1 representation (no validity sidecar; an int32
+source is float64 with NaN for absent rows and is never narrowed back to
+int32 - owner decision F4 - while an all-present int64 source keeps its exact
+int64 lane), which is why the `window` verb itself stays absent.
 
 **Known float limitation.** Float sum/mean are exact within the dynamic range
 of the double-double prefix. When one window's exact sum is more than ~2^60
@@ -432,7 +436,7 @@ or `derive` a replacement column with `isin` / `str_eq`.
 
 ---
 
-## 12. `window` on the v0 surface is still absent — the frozen-driver fix is still OWED; an EXACT Layer-3 path exists in `develop/` only — **PROVEN (develop) / still owed (v0)**
+## 12. `window` on the v0 surface is still absent — the v1 float64 representation is still OWED; an EXACT Layer-3 path exists in `develop/` only — **PROVEN (develop) / still owed (v0)**
 
 **This entry does not change §1.** `app.window` is still absent from the
 consumer facade and still not in the v0 registry. The pinning test
@@ -459,14 +463,25 @@ float64:
   `ValueError` naming the exact value, the cause and a `Fix:`, rather than
   returning a wrong number.
 
-**What is still OWED, and is NOT done here.** The reason `window` is withheld
-(§1) is that the CANONICAL/frozen `ir_rolling_sum` accumulates in float64 and
-loses exactness silently. **That driver is FROZEN and has NOT been fixed.**
-This work deliberately sits ABOVE the frozen driver, on buffers: it does not
-patch `Runtime` / `Planner` / `GPU_Driver` / `CPU_Driver` / `NumericSeries` and
-changes no frozen ABI. Consequence: `window` remains absent from the v0 surface
-by design. Bringing `window` into v0 still requires the frozen-driver exactness
-fix, which is owed as separate work and is not delivered by anything above.
+**What is still OWED, and is NOT done here.** Since the owner-unified contract
+(2026-12-14, §1) the CANONICAL `ir_rolling_sum` computes on the same native
+Rust kernels as `ir_rolling_agg`: NULL is skipped, NaN is valid and poisons its
+window, `min_periods` counts valid observations, and a 1-ULP difference is
+accepted. What remains owed is only the v1 REPRESENTATION: no validity
+sidecar, float64 with NaN for absent rows (an int32 source is never narrowed
+back to int32 - owner decision F4; an all-present int64 source keeps its
+exact int64 lane), plus the documented residual limits (the float
+dynamic-range limitation in §1). This Layer-3 work (`develop/rolling_window/`)
+deliberately sits ABOVE the driver, on buffers: it does not patch `Runtime` /
+`Planner` / `GPU_Driver` / `CPU_Driver` / `NumericSeries` and changes no frozen
+ABI. The frozen-driver sentence refers to that earlier Layer-3 work only. The
+separate owner-authorized semantic unification (2026-12-14) DID edit the CPU
+driver's `rolling_sum` branch in `cpu.py` (the v1 surface projection): the
+semantics are now the unified ones, while the ABI v1 signature and the v1
+representation are unchanged (§1).
+Consequence: `window` remains absent from the v0 surface by design. Bringing
+`window` into v0 still requires the v2-style validity representation, which is
+owed as separate work and is not delivered by anything above.
 
 **Stddev formula differs from the frozen primitive (deliberate).**
 `ROLLINGSTDDEV_SLICE_SPEC` S98 pins the frozen `_lib/rolling_stddev` to the

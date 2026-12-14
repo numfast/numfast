@@ -92,11 +92,23 @@ def _has_nan(a):
         return False
 
 
-def _assert_nan_aware(got, ref, label):
+def _assert_nan_aware(got, ref, label, f32_lane=False):
+    """NaN-aware compare; `f32_lane` bounds by one float32 ULP.
+
+    rolling_sum answers the SOURCE lane (float32 in the rolling tests), so its
+    contract is <= 1 ulp of float32 (pinned in
+    test_ops_rolling.py::test_m7a_rolling_sum_ulp_bound_vs_exact_oracle) while
+    the oracle sums in float64 - an exact-equality compare would pin the
+    oracle's extra precision, not the kernel contract.
+    """
     assert len(got) == len(ref), f"{label}: len {len(got)} != {len(ref)}"
     for i, (g, r) in enumerate(zip(got, ref)):
         if _isnan(r):
             assert _isnan(g), f"{label}[{i}]: expected NaN, got {g!r}"
+        elif f32_lane:
+            g, r = float(g), float(r)
+            tol = float(np.spacing(np.float32(max(abs(g), abs(r), 1.0))))
+            assert abs(g - r) <= tol, f"{label}[{i}]: {g!r} != {r!r} (1 f32 ulp)"
         else:
             assert float(g) == float(r), f"{label}[{i}]: {g!r} != {r!r}"
 
@@ -257,7 +269,7 @@ def test_sort_rolling_shift_alignment_oracle(kernel):
                        np.asarray(sg, dtype=np.float64), atol=1e-6)
     ref_roll = oracle_rolling_sum(sg.astype(np.float64), window)
     _assert_nan_aware(list(np.asarray(bufs["r"]).tolist()), list(ref_roll.tolist()),
-                      "rolling")
+                      "rolling", f32_lane=True)
     ref_h, ref_hv = oracle_shift(ref_roll, periods)
     got_h = np.asarray(bufs["h"])
     got_hv = np.asarray(bufs["h#validity"])
@@ -265,7 +277,8 @@ def test_sort_rolling_shift_alignment_oracle(kernel):
     _assert_nan_aware([g if v else np.nan for g, v in
                        zip(got_h.tolist(), got_hv.tolist())],
                       [r if v else np.nan for r, v in
-                       zip(ref_h.tolist(), ref_hv.tolist())], "shift-after-rolling")
+                       zip(ref_h.tolist(), ref_hv.tolist())], "shift-after-rolling",
+                      f32_lane=True)
     pd = pytest.importorskip("pandas")
     # Pandas parity at the value level: shift of the rolled values with
     # NaN head matches our data buffer where valid (head excluded).

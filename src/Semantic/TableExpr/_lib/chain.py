@@ -53,8 +53,10 @@ contract note (5), all recorded in DESIGN §2.2a / §2.2b / §3.3:
    stands; `is_null` is a null test whose answer is hard True/False on every
    row, so the mask carries no validity sidecar.
 
-`window` is NOT here and must not be added: `ir_rolling_sum` loses exactness
-silently on int64 above 2**53 (DESIGN §3.3).
+`window` is NOT here and must not be added: the v1 `ir_rolling_sum` surface
+is float64 with NaN for absent rows (no validity sidecar) and silently loses
+exactness on int64 above 2**53 when any row is absent; `Expr.rolling` is the
+exact form (DESIGN §3.3).
 
 `or_` lowers through the same `logic` branch as `and_`/`not_`: `ir_mask`
 computes Kleene 3VL validity for AND/OR (NOT preserves it), so `filter(a | b)`

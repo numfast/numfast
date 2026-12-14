@@ -1436,6 +1436,37 @@ _R_SUM, _R_MEAN, _R_MIN, _R_MAX, _R_STDDEV = 0, 1, 2, 3, 4
 _R_NAMES = {_R_SUM: "sum", _R_MEAN: "mean", _R_MIN: "min",
             _R_MAX: "max", _R_STDDEV: "stddev"}
 
+
+def _rolling_sum_v1_surface(src, out, ovalid):
+    """Map the native (data, validity) result onto ir_rolling_sum's v1 surface.
+
+    Owner-authorized contract unification (2026-12-14): the OBSERVATION
+    semantics are the Window contract (NULL rows skipped, a valid NaN poisons
+    its window, min_periods counts valid rows) and the values come from the
+    native `nf_rolling_sum_*` kernels. The v1 REPRESENTATION is kept because
+    `Series.rolling_mean` composes on it: an int32 source is ALWAYS float64
+    with NaN where a row is absent (owner decision F4, 2026-12-14 - the int64
+    kernel sum is never narrowed back to int32), an int64 source whose every
+    row is present keeps int64 (the kernel sum is already exact int64), and a
+    float source whose every row is present keeps its lane (the v1 node has
+    no validity sidecar).
+
+    This is a dtype/absence projection, NOT an aggregation: the only sum on
+    the path is the Rust kernel's. The int32 source is widened to float64 at
+    this legacy boundary, so a window sum beyond the int32 range is the
+    correct value instead of a wraparound (float64 is exact for every int64
+    up to 2**53). For an exact integer result use `Expr.rolling`, whose sum
+    widens an int32 source to int64 (verified against `_ROLLING_OUT` and the
+    public contract tests).
+    """
+    if src.dtype == np.int64 and bool(ovalid.all()):
+        return out if out.dtype == src.dtype else out.astype(src.dtype)
+    if src.dtype.kind == "f" and bool(ovalid.all()):
+        return out if out.dtype == src.dtype else out.astype(src.dtype)
+    f = np.asarray(out, dtype=np.float64)
+    f[~ovalid] = np.nan
+    return f
+
 # REFERENCE PROTOTYPES ONLY - the dispatch below NEVER calls these.
 # The Window production path is the native Rust kernels through
 # `_native_rolling` (WINDOW_CONTRACT.md); these Python/NumPy mirrors of the
@@ -3638,33 +3669,44 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 else:
                     bufs[p["out"] + "#validity"] = np.zeros(0, dtype=bool)
         elif op == "rolling_sum":
-            a = bufs[p["inputs"][0]].astype(np.float64)
-            window, mp = params["window"], params["min_periods"]
-            n = a.size
-            out = np.full(n, np.nan)
-            if n:
-                m = _valid_mask(bufs, p["inputs"][0])
-                if m is not None:
-                    a = np.where(np.asarray(m, dtype=bool), a, np.nan)
-                # M7a: vectorised. sliding_window_view is a stride view (no
-                # n*window materialisation) and .sum(axis=1) runs the SAME
-                # pairwise reduction per row as the old per-window w.sum(), so
-                # the value is bit-identical and ANY-NaN still poisons.
-                # Head region i < k-1 (k = min(window, n)) is a growing prefix,
-                # so it stays a short scalar loop of at most window-1 steps.
-                k = min(window, n)
-                for i in range(k - 1):
-                    if i + 1 >= mp:
-                        w = a[:i + 1]
-                        if not np.isnan(w).any():
-                            out[i] = w.sum()
-                if k >= mp:
-                    v = np.lib.stride_tricks.sliding_window_view(a, k)
-                    out[k - 1:] = v.sum(axis=1)
-            src = bufs[p["inputs"][0]]
-            if np.issubdtype(src.dtype, np.integer) and not np.isnan(out).any():
-                out = np.rint(out).astype(src.dtype)
-            bufs[p["out"]] = out
+            # Owner-authorized contract unification (2026-12-14): the v1
+            # `rolling_sum` observation semantics ARE the Window contract
+            # (WINDOW_CONTRACT.md section 3) - NULL rows are skipped, a valid
+            # NaN is an observation that poisons its window, and min_periods
+            # counts VALID observations. The compute is the same native Rust
+            # kernel `rolling_agg` uses (`nf_rolling_sum_*` with the validity
+            # pointer); only the v1 output representation below differs.
+            src_name = p["inputs"][0]
+            if (src_name + "#dictionary" in bufs
+                    or src_name + "#pattern" in bufs):
+                raise err(
+                    "rolling_sum on a TEXT column: v1 window is numeric only",
+                    fix="aggregate a numeric column", doc="")
+            if src_name + "#scaled" in bufs:
+                raise err(
+                    "rolling_sum on a scaled float64 column is not supported",
+                    fix="pass a plain float64 column", doc="")
+            src = np.asarray(bufs[src_name])
+            vin = bufs.get(src_name + "#validity")
+            n = int(src.shape[0])
+            valid = (np.ones(n, dtype=bool) if vin is None
+                     else np.asarray(vin, dtype=bool).ravel())
+            w, mp = int(params["window"]), int(params["min_periods"])
+            if src.dtype not in (np.int32, np.int64, np.float32, np.float64):
+                raise err(
+                    f"rolling_sum needs an int32/int64/float32/float64 "
+                    f"column, got {src.dtype}",
+                    fix="pass a numeric column", doc="")
+            got = _native_rolling(src, valid, "sum", w, mp)
+            if got is None:
+                raise err(
+                    "CPU driver: native rolling capability is missing: "
+                    f"nf_rolling_* symbols not found ({_native_why()})",
+                    fix="rebuild numfast-native (cargo build --release) and "
+                        "point NUMFAST_NATIVE_DLL at the fresh DLL",
+                    doc="")
+            out, ovalid = got
+            bufs[p["out"]] = _rolling_sum_v1_surface(src, out, ovalid)
         elif op == "rolling_agg":
             src_name = p["inputs"][0]
             if (src_name + "#dictionary" in bufs

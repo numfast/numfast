@@ -752,15 +752,17 @@ class Series:
 
         Contract (specs/07 + 02): mean = RollingSum + MapBinary(div)
         by the FULL window: out[i] = rolling_sum(x, window, min_periods)[i]
-        / window. NaN in window -> NaN; rows with count < min_periods ->
-        NaN (default min_periods = window, full windows only); invalid
-        input rows act as NaN (validity sidecar honoured by rolling_sum,
-        missing rides as NaN in data, no output sidecar); empty -> empty.
+        / window. NaN in window -> NaN; rows with fewer than min_periods
+        VALID observations -> NaN (default min_periods = window, full windows
+        only); NULL input rows are SKIPPED - they contribute neither value
+        nor count (owner decision 2026-12-14, the same observation rule as
+        Expr.rolling) - and absent rows ride as NaN in the data lane (no
+        output sidecar); empty -> empty.
         Partial windows (min_periods < window) divide by the full window,
         NOT by the row count (composition-exact per spec, pandas differs
-        there: pandas divides partials by count). int input with leading
-        NaN (default) yields float64; all-valid int (window=1, or
-        min_periods=1 full coverage) follows the map div int rule.
+        there: pandas divides partials by count). int input always yields
+        float64: the v1 rolling sum is float64 for an int32 source (owner
+        decision F4 - no int32 narrowing), so the map div stays float64.
         """
         if self._logical == "text":
             raise ValueError(

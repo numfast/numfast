@@ -91,13 +91,21 @@ def _isnan(v):
 
 
 def _assert_rolling_close(got, ref, label):
+    """NaN-aware compare of the f32 rolling lane against an f64 oracle.
+
+    rolling_sum answers the SOURCE lane (float32 here), so its contract is
+    <= 1 ulp of float32 (pinned in test_rolling_native.py); a fixed absolute
+    1e-5 does not scale with the window magnitude and would fail on perfectly
+    conforming results. The oracle sums in float64.
+    """
     assert len(got) == len(ref), f"{label}: len {len(got)} != {len(ref)}"
     for i, (g, r) in enumerate(zip(got, ref)):
         if _isnan(r):
             assert _isnan(g), f"{label}[{i}]: expected NaN, got {g!r}"
         else:
-            assert abs(float(g) - float(r)) < 1e-5, \
-                f"{label}[{i}]: {g!r} != {r!r}"
+            g, r = float(g), float(r)
+            tol = float(np.spacing(np.float32(max(abs(g), abs(r), 1.0))))
+            assert abs(g - r) <= tol, f"{label}[{i}]: {g!r} != {r!r} (1 f32 ulp)"
 
 
 # -- slice composition (existing IR only) -----------------------------------
@@ -221,8 +229,11 @@ def test_rolling_nan_tail_clean_window(kernel):
 
 @pytest.mark.fast
 def test_rolling_validity_gap_is_nan(kernel):
-    """Fixed: rolling_sum honours the validity sidecar — invalid rows act
-    as NaN (logical oracle: [1.0, nan, 3.0], window=2)."""
+    """rolling_sum honours the validity sidecar (owner-unified contract,
+    2026-12-14): NULL rows are SKIPPED, so with the default min_periods ==
+    window each window here has at most one valid observation and every row
+    is absent -> NaN. The NaN compared against is ABSENCE, not a poisoned
+    NULL: a NULL row contributes no value and no count."""
     a = kernel.alias
     jobs = [a["ir_series"]("s", [1.0, 2.0, 3.0], "float32", validity=[1, 0, 1]),
             a["ir_rolling_sum"]("r", "s", 2)]
