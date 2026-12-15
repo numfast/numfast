@@ -159,6 +159,73 @@ def test_python_rolling_matches_the_shared_nfix_goldens():
             _check_column(expected, result.column(expected.name), tol)
 
 
+@pytest.mark.fast
+def test_python_text_expressions_match_the_shared_nfix_goldens():
+    """The S11 text records through the public ``Expr.str_*`` expressions.
+
+    Node replays the same files through ``Expr.str*``; the dictionary rides
+    the Series sidecar, so the expressions decode exactly like a text column.
+    Values, dtypes and validity must match the golden.
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    app = nf.app()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] == "text"]
+    assert cases, "no text fixtures in the manifest"
+    seen = set()
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        p = rec["params"]
+        table = _table(kernel, rec["inputs"])
+        e = app.c(p["source"])
+        if p["fn"] == "length":
+            e = e.str_len()
+        elif p["fn"] == "contains":
+            e = e.str_contains(p["needle"])
+        elif p["fn"] == "startswith":
+            e = e.str_startswith(p["needle"])
+        elif p["fn"] == "endswith":
+            e = e.str_endswith(p["needle"])
+        elif p["fn"] == "equals":
+            e = e.str_eq(p["needle"])
+        else:  # pragma: no cover - the manifest owns the fn set
+            raise AssertionError(p["fn"])
+        result = app.query(table).derive(p["out"], e).compile()
+        for expected in rec["outputs"]:
+            _check_column(expected, result.column(expected.name), 0.0)
+        seen.add(p["fn"])
+    assert seen == {"length", "contains", "startswith", "endswith", "equals"}, \
+        seen
+
+
+@pytest.mark.fast
+def test_python_unique_matches_the_shared_nfix_goldens():
+    """The S11 unique records through the public ``nf.unique`` op.
+
+    uniq ascending in the input dtype, inv int64 with -1 for invalid rows,
+    ng = distinct valid count: the same {uniq, inv, ng} contract Node checks.
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] == "unique"]
+    assert cases, "no unique fixtures in the manifest"
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        p = rec["params"]
+        cols = {c.name: _series(kernel, c) for c in rec["inputs"]}
+        out = nf.unique(cols[p["source"]])
+        tag = p["out"]
+        for expected in rec["outputs"]:
+            if expected.name == tag + "#ng":
+                assert out["ng"] == int(expected.values[0]), case["file"]
+            elif expected.name == tag + "#inv":
+                _check_column(expected, out["inv"], 0.0)
+            else:
+                _check_column(expected, out["uniq"], 0.0)
+
+
 #: S8 elementwise records: the ops migrated to the Rust relational lanes.
 _REL_OPS = ("compare_scalar", "compare_array", "map_scalar", "map_array",
             "mask", "where", "filter", "gather")

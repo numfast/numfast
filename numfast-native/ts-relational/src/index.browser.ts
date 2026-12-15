@@ -11,7 +11,7 @@
  */
 import { App } from "./chain.js";
 import { BrowserExecutor } from "./browser-executor.js";
-import type { JoinOptions, JoinResult, LookupResult } from "./executor.js";
+import type { JoinOptions, JoinResult, LookupResult, UniqueResult } from "./executor.js";
 import type { Series } from "./series.js";
 
 export { App, Chain, RuntimeError, rollingDtype } from "./chain.js";
@@ -23,7 +23,7 @@ export { WasmExecutor } from "./executor.js";
 export { BrowserExecutor } from "./browser-executor.js";
 export type { ExecContext, Executor, GroupAgg, GroupSpec } from "./chain.js";
 export type {
-  JoinOptions, JoinResult, KernelApi, LookupResult, OutputSpec,
+  JoinOptions, JoinResult, KernelApi, LookupResult, OutputSpec, UniqueResult,
 } from "./executor.js";
 export type {
   Capabilities, SeriesWire, TableWire, WorkerRequest, WorkerResponse,
@@ -105,7 +105,15 @@ export async function lookup(
   return (await shared(opts)).lookup(build, probe, name);
 }
 
-/** Terminate the shared Worker used by `join`/`lookup`. */
+/** Unique through the shared Worker (Python `nf.unique` shape). */
+export async function unique(
+  series: Series, name?: string,
+  opts: BrowserOptions = {},
+): Promise<UniqueResult> {
+  return (await shared(opts)).unique(series, name);
+}
+
+/** Terminate the shared Worker used by `join`/`lookup`/`unique`. */
 export async function closeShared(): Promise<void> {
   const pending = _shared;
   _shared = null;

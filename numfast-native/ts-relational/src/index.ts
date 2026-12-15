@@ -3,7 +3,7 @@
 /** Node entry: the relational runtime over the shared WASM kernels. */
 import { App } from "./chain.js";
 import { WasmExecutor } from "./executor.js";
-import type { JoinOptions, JoinResult, LookupResult } from "./executor.js";
+import type { JoinOptions, JoinResult, LookupResult, UniqueResult } from "./executor.js";
 import type { Series } from "./series.js";
 
 export { App, Chain, RuntimeError, rollingDtype } from "./chain.js";
@@ -14,7 +14,7 @@ export { toNumberSafe, NarrowingError, LOGICAL_DTYPES } from "./dtypes.js";
 export { WasmExecutor } from "./executor.js";
 export type { ExecContext, Executor, GroupAgg, GroupSpec } from "./chain.js";
 export type {
-  JoinOptions, JoinResult, KernelApi, LookupResult, OutputSpec,
+  JoinOptions, JoinResult, KernelApi, LookupResult, OutputSpec, UniqueResult,
 } from "./executor.js";
 export * as ir from "./ir.js";
 
@@ -58,4 +58,15 @@ export async function lookup(
   build: Series, probe: Series, name?: string,
 ): Promise<LookupResult> {
   return (await _executor()).lookup(build, probe, name);
+}
+
+/**
+ * Sorted unique + inverse (Python `nf.unique` / `Series.unique`): `uniq`
+ * ascending in the input dtype, `inv` int64 (-1 for invalid rows), `ng`
+ * distinct valid count. int32/int64 keys only.
+ */
+export async function unique(
+  series: Series, name?: string,
+): Promise<UniqueResult> {
+  return (await _executor()).unique(series, name);
 }

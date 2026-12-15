@@ -1288,6 +1288,154 @@
    ]
   },
   {
+   "file": "lookup_i64_extremes.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
+   "file": "lookup_i64_nulls.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
+   "file": "lookup_i64_empty_build.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
+   "file": "lookup_i64_empty_probe.nfix",
+   "inputs": [
+    "build",
+    "probe"
+   ],
+   "op": "lookup",
+   "outputs": [
+    "positions",
+    "hit",
+    "k"
+   ]
+  },
+  {
+   "file": "text_len_unicode.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_contains_unicode.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_startswith_unicode.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_endswith.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_equals_empty.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_equals_hit.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "unique_i32.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "unique",
+   "outputs": [
+    "k",
+    "k#inv",
+    "k#ng"
+   ]
+  },
+  {
+   "file": "unique_i64_extremes.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "unique",
+   "outputs": [
+    "k",
+    "k#inv",
+    "k#ng"
+   ]
+  },
+  {
+   "file": "unique_nulls.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "unique",
+   "outputs": [
+    "k",
+    "k#inv",
+    "k#ng"
+   ]
+  },
+  {
    "file": "rolling_sum_i32_nulls.nfix",
    "inputs": [
     "v"

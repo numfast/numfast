@@ -71,6 +71,39 @@
         "window": {"type": "int"},
         "min_periods": {"type": "int"}
       }
-    }
+    },
+    "text_length": {
+      "inputs": "none",
+      "params": {"values": {"type": "buffer", "required": true}}
+    },
+    "text_contains": {
+      "inputs": "none",
+      "params": {
+        "values": {"type": "buffer", "required": true},
+        "substr": {"type": "scalar", "required": true}
+      }
+    },
+    "text_startswith": {
+      "inputs": "none",
+      "params": {
+        "values": {"type": "buffer", "required": true},
+        "prefix": {"type": "scalar", "required": true}
+      }
+    },
+    "text_endswith": {
+      "inputs": "none",
+      "params": {
+        "values": {"type": "buffer", "required": true},
+        "suffix": {"type": "scalar", "required": true}
+      }
+    },
+    "text_equals": {
+      "inputs": "none",
+      "params": {
+        "values": {"type": "buffer", "required": true},
+        "key": {"type": "scalar", "required": true}
+      }
+    },
+    "unique_inverse": {"inputs": 1, "params": {}}
   }
 }

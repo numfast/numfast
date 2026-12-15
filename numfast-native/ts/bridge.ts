@@ -33,6 +33,8 @@ const alignUp = (off: number, a: number): number => (off + a - 1) & ~(a - 1);
 
 export type WasmExports = WebAssembly.Exports & {
   memory: WebAssembly.Memory;
+  /** S11 ABI handshake: the export-set generation of the artefact. */
+  nf_abi_version: () => number;
   nf_arena_reserve: (bytes: number) => number;
   nf_sssp_csr: (indptr: number, np: number, indices: number, weights: number, e: number, source: number, dist: number) => number;
   nf_sssp_csr_pred: (indptr: number, np: number, indices: number, weights: number, e: number, source: number, dist: number, pred: number) => number;
@@ -54,10 +56,31 @@ export type WasmExports = WebAssembly.Exports & {
   nf_map_scalar_f64: (a: number, n: number, s: number, op: number, out: number) => number;
 };
 
+/** ABI generation this package requires (mirrors the Rust NF_ABI_VERSION). */
+export const ABI_VERSION_REQUIRED = 1;
+
 export async function loadBridge(wasmBytes: ArrayBuffer | Uint8Array): Promise<Bridge> {
   const bytes = wasmBytes instanceof Uint8Array ? wasmBytes : new Uint8Array(wasmBytes);
   const { instance } = await WebAssembly.instantiate(bytes, {});
-  return new Bridge(instance.exports as WasmExports);
+  const ex = instance.exports as WasmExports;
+  // ABI handshake, checked ONCE at load. A stale .wasm that still exports the
+  // same names with old semantics cannot be caught by symbol probing; this
+  // generation number can. It is never a silent fallback.
+  const ver = (ex as unknown as Record<string, unknown>).nf_abi_version;
+  if (typeof ver !== "function") {
+    throw new Error(
+      "bridge: the WASM artefact has no nf_abi_version export " +
+      `(found=none, required=${ABI_VERSION_REQUIRED}). Fix: rebuild ` +
+      "@numfast/kernels from the current Rust crate.");
+  }
+  const found = Number((ver as () => number)());
+  if (found !== ABI_VERSION_REQUIRED) {
+    throw new Error(
+      `bridge: incompatible WASM ABI version (found=${found}, ` +
+      `required=${ABI_VERSION_REQUIRED}). Fix: rebuild @numfast/kernels ` +
+      "from the current Rust crate.");
+  }
+  return new Bridge(ex);
 }
 
 export class Bridge {

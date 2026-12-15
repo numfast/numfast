@@ -70,6 +70,8 @@ OPS = [
     "join",
     "lookup",
     "rolling",
+    "text",
+    "unique",
 ]
 
 

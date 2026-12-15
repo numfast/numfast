@@ -6,9 +6,9 @@
 // Every figure this package publishes is asserted here from the bytes of the
 // .wasm, so none of them can rot into a claim:
 //
-//   205 exports = 204 functions + 1 memory, 0 imports (W2)
-//   24 of 204 exports cross the i64 boundary         (the BigInt rule)
-//   17 of 204 are wrapped, 187 are named and unwrapped (the coverage claim)
+//   206 exports = 205 functions + 1 memory, 0 imports (W2)
+//   24 of 205 exports cross the i64 boundary         (the BigInt rule)
+//   17 of 205 are wrapped, 188 are named and unwrapped (the coverage claim)
 //
 // The EXPECTED side of each of those comes from `abi/census.json`, which was
 // generated from the Rust source rather than from a .wasm. That is deliberate:

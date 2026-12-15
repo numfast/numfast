@@ -238,7 +238,17 @@ nf.to_numpy(nf.shift(s, 1)).tolist()      # [0, 3, 1, 4, 1]
 u = nf.unique(s)                         # -> dict
 u["ng"]                                   # 4
 list(nf.to_numpy(u["uniq"]))              # [1, 3, 4, 5]
+u["inv"].dtype                            # 'int64', -1 for NULL rows
 ```
+
+`unique` returns `{"uniq", "inv", "ng"}`: `uniq` ascending in the input dtype,
+`inv` int64 codes with `-1` for NULL rows (`uniq[inv] == keys` on every valid
+row), and `ng` the distinct valid count.
+
+`lookup(build, probe)` accepts `int32` or `int64` keys, both sides sharing ONE
+width: positions index the sorted-unique build order (`-1` on a miss), `hit`
+is the match mask and `k` the distinct valid build count. The key width is
+preserved end to end; an int64 key above 2^31 never narrows.
 
 `nf.lookup(build, probe)`, `nf.map_round(series, ndigits)`, `nf.rolling_mean(s,
 window)`, `nf.returns(s)` and the `nf.rng_*` family (`rng_seed`, `rng_fill_f64`,

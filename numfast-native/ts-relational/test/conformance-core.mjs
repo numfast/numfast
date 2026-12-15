@@ -165,6 +165,21 @@ async function runOp(nf, app, rec) {
     case "rolling":
       return q.derive(p.out, app.c(p.source)
         .rolling(p.agg, p.window, p.min_periods)).toTable();
+    case "text": {
+      const e = app.c(p.source);
+      const ex = p.fn === "length" ? e.strLen()
+        : p.fn === "contains" ? e.strContains(p.needle)
+        : p.fn === "startswith" ? e.strStartsWith(p.needle)
+        : p.fn === "endswith" ? e.strEndsWith(p.needle) : e.strEq(p.needle);
+      return q.derive(p.out, ex).toTable();
+    }
+    case "unique": {
+      // uniq has ng rows and inv has n rows: not one Table by construction,
+      // so the result is the {uniq, inv, ng} object and runCases checks each
+      // named output separately.
+      const table = toTable(nf, rec.inputs);
+      return nf.unique(table.column(p.source));
+    }
     case "reduce":
       return q.reduce(p.op, p.source);
     case "group":
@@ -278,6 +293,19 @@ export async function runCases(nf, cases, loadFixture) {
       const out = await runOp(nf, app, rec);
       if (rec.op === "reduce") {
         checkReduce(rec.outputs[0], out, rec.params, problems);
+      } else if (rec.op === "unique") {
+        const tag = rec.params.out ?? rec.params.source;
+        for (const expected of rec.outputs) {
+          if (expected.name === tag + "#ng") {
+            if (out.ng !== Number(expected.values[0])) {
+              problems.push(
+                `unique ng: ${out.ng} != ${expected.values[0]}`);
+            }
+            continue;
+          }
+          const actual = expected.name === tag + "#inv" ? out.inv : out.uniq;
+          checkColumn(expected, actual, rec.op, rec.params, problems);
+        }
       } else if (rec.op === "join" || rec.op === "lookup") {
         for (const expected of rec.outputs) {
           if (rec.op === "lookup" && expected.name === "k") {

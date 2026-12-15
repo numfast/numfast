@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 
 import {
   canonicalIR, irCompare, irCumsum, irFilter, irMap, irRollingAgg, irSeries,
-  irShift, irWhere, validateIR, IRValidationError, IR_VERSION,
+  irShift, irText, irUniqueInverse, irWhere, validateIR, IRValidationError,
+  IR_VERSION,
 } from "../dist/ir.js";
 
 const GOLDEN = JSON.parse(readFileSync(
@@ -40,6 +41,17 @@ function fixtures() {
       irMap("m", "a", "mul", "b"),
       irCompare("p", "m", 25, ">="),
       irWhere("w", "p", "m", "a"),
+    ],
+    text_ops: [
+      irText("l", ["abc", "héllo", null], "length"),
+      irText("c", ["abc", "héllo", null], "contains", "é"),
+      irText("s", ["abc", "héllo", null], "startswith", "a"),
+      irText("e", ["abc", "héllo", null], "endswith", "o"),
+      irText("q", ["abc", "héllo", null], "equals", "abc"),
+    ],
+    unique_chain: [
+      irSeries("k", i32([3, 1, 3]), "int32"),
+      irUniqueInverse("u", "k"),
     ],
   };
 }

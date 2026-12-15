@@ -13,8 +13,8 @@ import type { LogicalDType } from "./dtypes.js";
 import { c, Expr, exprKey, ROLLING_AGG_CODE, ValueError, type RollingAgg } from "./expr.js";
 import {
   IRValidationError, irCompare, irCumsum, irFilter, irGather, irMap, irMask,
-  irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort, irWhere,
-  type CmpOp, type IRNode, type MapFn, type MaskOp, type ReduceOp,
+  irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort, irText, irWhere,
+  type CmpOp, type IRNode, type MapFn, type MaskOp, type ReduceOp, type TextOp,
 } from "./ir.js";
 import type { Series } from "./series.js";
 import { Table } from "./table.js";
@@ -208,6 +208,27 @@ export class Chain {
     return col;
   }
 
+  /**
+   * Decoded values of a SOURCE text column: dictionary string, or null for a
+   * NULL row. This is the Python `_text_values` materialization (the text IR
+   * nodes carry values, not codes); it is only legal while the column is
+   * still its source node, which the caller checks.
+   */
+  private _textValues(s: Series): (string | null)[] {
+    const dict = s.dictionary;
+    if (dict === null) {
+      throw new ValueError(
+        `text column '${s.name}' carries no dictionary. ` +
+        "Fix: pass the dictionary with the Series.");
+    }
+    const codes = s.data as Int32Array;
+    const out: (string | null)[] = new Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+      out[i] = s.isValid(i) ? dict[codes[i]] : null;
+    }
+    return out;
+  }
+
   // ------------------------------------------------------- dtype inference
 
   /** Declared logical dtype, read-only (never emits a node). */
@@ -238,6 +259,10 @@ export class Chain {
           ? (expr.arg as [number, number, number, Expr])[3] : expr.name!;
         const sd = this.dtypeOf(source);
         return sd === null ? null : rollingDtype(sd, agg);
+      }
+      case "text": {
+        const [op] = expr.arg as [TextOp, string | null];
+        return op === "length" ? "int32" : "bool";
       }
       case "reduce": {
         const [src, op] = expr.arg as [Expr, string];
@@ -329,6 +354,25 @@ export class Chain {
         const out = this._next("mk");
         this._emit(irMask(out, an, bn, op));
         return { node: out, dtype: "bool" };
+      }
+      case "text": {
+        const [op, needle] = expr.arg as [TextOp, string | null];
+        const col = this._col(expr.name!);
+        if (col.dtype !== "text") {
+          throw new ValueError(
+            `text expression 'str_${op}' needs a TEXT column, got ${col.dtype}`);
+        }
+        if (col.seriesNode === undefined || col.node !== col.seriesNode) {
+          throw new ValueError(
+            `text expression 'str_${op}' on column '${expr.name}' after ` +
+            "filter/sort/limit is not in this slice: values are read from the " +
+            "source column and the shared IR has no text materialization " +
+            "node. Fix: apply text expressions before row-changing ops.");
+        }
+        const out = this._next("tx");
+        this._emit(irText(out, this._textValues(col.series), op,
+                          needle ?? undefined));
+        return { node: out, dtype: op === "length" ? "int32" : "bool" };
       }
       case "null": {
         const col = this._col(expr.name!);

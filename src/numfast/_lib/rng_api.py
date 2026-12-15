@@ -151,7 +151,7 @@ def unique(kernel, series, name=None):
         "int32" if uniq.dtype == np.dtype(np.int32) else "int64")
     return {"uniq": Series(kernel, tag, uniq, logical, backend="cpu"),
             "inv": Series(kernel, (name + "#inv" if name else series.name + "#inv"),
-                          bufs["u#inv"], "int32", backend="cpu"),
+                          bufs["u#inv"], "int64", backend="cpu"),
             "ng": int(bufs["u#ng"])}
 
 
@@ -210,8 +210,10 @@ def returns(kernel, series, name=None):
 def lookup(kernel, build, probe, name=None):
     """Build-probe lookup -> {positions, hit, k} (thin over ir_lookup).
 
-    Inputs must both be int32 Series (pass nf.from_numpy(arr); int64
-    narrows on ingest, float/bool/text have no key semantics). Build
+    Inputs must both be int32 or int64 Series sharing ONE key width
+    (pass nf.from_numpy(arr); float/bool/text have no key semantics).
+    The width is preserved end to end - int64 keys never narrow to
+    int32. Build
     keys MUST be unique (valid rows): dupes raise the same ValueError
     contract as the Join build ("not unique ... dedupe ..."); probe
     keys may repeat freely. Output positions index the SORTED-UNIQUE
@@ -233,32 +235,41 @@ def lookup(kernel, build, probe, name=None):
                 f"{type(s).__name__}. "
                 "Fix: pass nf.from_numpy(arr)."
             )
-        if s.dtype != "int32":
+        if s.dtype not in ("int32", "int64"):
             raise ValueError(
-                f"lookup {label} needs int32 keys, got {s.dtype!r}. "
-                "Fix: encode categoricals to int32 codes first "
+                f"lookup {label} needs int32/int64 keys, got {s.dtype!r}. "
+                "Fix: encode categoricals to integer codes first "
                 "(float/bool/text have no key semantics)."
             )
+    if build.dtype != probe.dtype:
+        raise ValueError(
+            f"lookup build/probe key widths differ: {build.dtype} vs "
+            f"{probe.dtype}. Fix: cast both sides to one width (int32 or "
+            "int64) - a mixed lookup would compare narrowed keys."
+        )
     # Nullable int (owner contract 2026-12-10: to_numpy() is object with
     # None) - read the RAW int view instead of round-tripping every row
     # through Python objects. Invalid keys never match: they hold the
     # driver fill value here and are dropped by the validity filter below.
-    if build.dtype in ("int32", "int64") and build.validity is not None:
+    # The key width is preserved: an int64 key above 2^31 must reach the
+    # driver as int64 (no silent narrowing).
+    kdtype = np.dtype(build.dtype)
+    if build.validity is not None:
         try:
-            bvals = np.ascontiguousarray(build.to_numpy_view(), dtype=np.int32)
+            bvals = np.ascontiguousarray(build.to_numpy_view(), dtype=kdtype)
         except (TypeError, ValueError):
             # offset / non-contiguous owner buffer: the view refuses by
             # contract. to_masked().data is the raw int buffer (invalid
             # rows hold the fill value and are dropped by validity), so
             # no Python-object round trip is needed here either.
             bvals = np.ascontiguousarray(
-                np.asarray(build.to_masked().data), dtype=np.int32)
+                np.asarray(build.to_masked().data), dtype=kdtype)
     else:
-        bvals = np.ascontiguousarray(build.to_numpy(), dtype=np.int32)
+        bvals = np.ascontiguousarray(build.to_numpy(), dtype=kdtype)
     bvalid = build.validity
     if bvalid is not None and not bool(bvalid.all()):
         bvals = np.ascontiguousarray(bvals[bvalid])
-    bsrc = Series(kernel, "__lookup_build", bvals, "int32")
+    bsrc = Series(kernel, "__lookup_build", bvals, build.dtype)
     jobs = [bsrc._source("b"), probe._source("p"),
             a["ir_lookup"]("L", "b", "p")]
     graph = a["optimize"](a["compile"](jobs))

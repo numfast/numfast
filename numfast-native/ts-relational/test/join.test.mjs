@@ -159,13 +159,31 @@ test("lookup excludes invalid build rows and never matches invalid probe rows", 
   assert.equal(r.k, 2);
 });
 
-test("lookup refuses duplicates and non-int32 keys", async () => {
+test("lookup refuses duplicates and non-integer keys", async () => {
   await assert.rejects(exec.lookup(
     S("b", "int32", new Int32Array([5, 5])),
     S("p", "int32", new Int32Array([5]))), /not unique/);
   await assert.rejects(exec.lookup(
+    S("b", "float32", new Float32Array([5])),
+    S("p", "float32", new Float32Array([5]))), /needs int32\/int64 keys/);
+  // one width on both sides (S11): mixed widths name both dtypes
+  await assert.rejects(exec.lookup(
     S("b", "int64", new BigInt64Array([5n])),
-    S("p", "int32", new Int32Array([5]))), /needs int32 keys/);
+    S("p", "int32", new Int32Array([5]))), /key widths differ: int64 vs int32/);
+});
+
+test("lookup accepts int64 keys end to end", async () => {
+  const build = new BigInt64Array([
+    -(2n ** 63n), 0n, 2n ** 53n + 1n, 2n ** 63n - 1n,
+  ]);
+  const probe = new BigInt64Array([
+    2n ** 63n - 1n, 2n ** 53n, -(2n ** 63n), 7n, 0n,
+  ]);
+  const r = await exec.lookup(S("b", "int64", build), S("p", "int64", probe));
+  // sorted build: [-(2^63), 0, 2^53+1, 2^63-1]
+  assert.deepEqual([...r.positions.data], [3, -1, 0, -1, 1]);
+  assert.deepEqual([...r.hit.data], [1, 0, 1, 0, 1]);
+  assert.equal(r.k, 4);
 });
 
 test("lookup with an empty build is all misses with k=0", async () => {

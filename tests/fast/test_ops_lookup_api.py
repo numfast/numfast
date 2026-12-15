@@ -67,11 +67,11 @@ def test_lookup_input_contract(nf):
         nf.lookup(b, np.array([1, 2], dtype=np.int32))
     # float / bool / text keys rejected (no key semantics)
     for arr in (np.array([1.0, 2.0]), np.array([True, False])):
-        with pytest.raises(ValueError, match="int32 keys"):
+        with pytest.raises(ValueError, match="int32/int64 keys"):
             nf.lookup(nf.from_numpy(arr), b)
-    with pytest.raises(ValueError, match="int32 keys"):
+    with pytest.raises(ValueError, match="int32/int64 keys"):
         nf.lookup(b, nf.from_numpy(np.array(["a", "b"], dtype=object)))
-    with pytest.raises(ValueError, match="int32 keys"):
+    with pytest.raises(ValueError, match="int32/int64 keys"):
         nf.lookup(b, nf.from_numpy(np.array([1.5, 2.5])))
 
 

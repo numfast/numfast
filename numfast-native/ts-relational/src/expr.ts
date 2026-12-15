@@ -13,7 +13,7 @@
 
 export type ExprKind =
   | "col" | "bin" | "cmp" | "logic" | "where" | "scan" | "rolling"
-  | "null" | "reduce";
+  | "null" | "reduce" | "text";
 
 export type BinFn = "add" | "sub" | "mul" | "truediv" | "mod" | "pow";
 export type CmpFn = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
@@ -92,6 +92,31 @@ export class Expr {
 
   reduce(op: string): Expr { return new Expr("reduce", null, [this, op]); }
 
+  // -- text -------------------------------------------------------------
+  // The five ops the shared `nf_text_*` kernels really implement. Values are
+  // exact code points: no collation, no locale, no case folding.
+  strLen(): Expr { return new Expr("text", this._textSource(), ["length", null]); }
+  strContains(substr: string): Expr {
+    return new Expr("text", this._textSource(), ["contains", _needle(substr, "substr")]);
+  }
+  strStartsWith(prefix: string): Expr {
+    return new Expr("text", this._textSource(), ["startswith", _needle(prefix, "prefix")]);
+  }
+  strEndsWith(suffix: string): Expr {
+    return new Expr("text", this._textSource(), ["endswith", _needle(suffix, "suffix")]);
+  }
+  strEq(value: string): Expr {
+    return new Expr("text", this._textSource(), ["equals", _needle(value, "value")]);
+  }
+
+  private _textSource(): string {
+    if (this.kind !== "col" || this.name === null) {
+      throw new ValueError(
+        "text expressions need a column reference (nf.c('col').strLen())");
+    }
+    return this.name;
+  }
+
   private _sourceName(): string {
     if (this.kind !== "col" || this.name === null) {
       throw new ValueError("is_null() needs a column reference");
@@ -111,6 +136,14 @@ export function c(name: string): Expr {
 
 function _operand(o: Expr | number | string | boolean): Expr | number | string | boolean {
   return o instanceof Expr ? o : o;
+}
+
+/** A text needle must be a str literal (the Python IR ctor's rule). */
+function _needle(v: unknown, label: string): string {
+  if (typeof v !== "string") {
+    throw new ValueError(`text ${label} must be a string, got ${typeof v}`);
+  }
+  return v;
 }
 
 function _bin(fn: BinFn, left: Expr, right: Expr | number): Expr {
@@ -177,6 +210,10 @@ export function exprKey(e: Expr): string {
     case "reduce": {
       const [src, op] = e.arg as [Expr, string];
       return `reduce:${op}:${exprKey(src)}`;
+    }
+    case "text": {
+      const [op, needle] = e.arg as [string, string | null];
+      return `text:${op}:${needle === null ? "-" : `s:${needle}`}:${e.name}`;
     }
   }
 }

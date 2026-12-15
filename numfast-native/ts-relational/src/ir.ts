@@ -144,6 +144,43 @@ export function irRollingSum(out: string, inp: string, window: number,
            params: { window, min_periods: minPeriods }, out };
 }
 
+export type TextOp = "length" | "contains" | "startswith" | "endswith" | "equals";
+
+//: text op -> [IR op, needle param name] (Python nodes.TEXT_OP_NODE family).
+const _TEXT_OP: Record<TextOp, [string, string | null]> = {
+  length: ["text_length", null],
+  contains: ["text_contains", "substr"],
+  startswith: ["text_startswith", "prefix"],
+  endswith: ["text_endswith", "suffix"],
+  equals: ["text_equals", "key"],
+};
+
+/**
+ * TEXT expression node, the Python shape (`ir_text_*` in nodes.py): decoded
+ * values travel in `params.values` (null = NULL, never a sentinel) and the
+ * needle is the op's scalar param. Every op is an exact code-point operation;
+ * no collation is defined.
+ */
+export function irText(out: string, values: ReadonlyArray<string | null>,
+                       fn: TextOp, needle?: string): IRNode {
+  const spec = _TEXT_OP[fn];
+  if (spec === undefined) throw new IRValidationError(`unknown text op '${fn}'`);
+  const [op, key] = spec;
+  const params: Record<string, unknown> = { values: [...values] };
+  if (key !== null) {
+    if (typeof needle !== "string") {
+      throw new IRValidationError(`text ${fn} needs a string needle`);
+    }
+    params[key] = needle;
+  }
+  return { op, inputs: [], params, out };
+}
+
+/** Sorted unique + inverse over int32/int64 keys (Python `ir_unique_inverse`). */
+export function irUniqueInverse(out: string, inp: string): IRNode {
+  return { op: "unique_inverse", inputs: [inp], params: {}, out };
+}
+
 /** agg: 0 sum, 1 mean, 2 min, 3 max, 4 stddev (ABI v2 typed codes). */
 export function irRollingAgg(out: string, inp: string, agg: number,
                              window: number, minPeriods: number): IRNode {

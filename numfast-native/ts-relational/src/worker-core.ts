@@ -22,6 +22,7 @@ export interface WorkerState {
 
 /** Symbols the handshake insists on: one per capability family. */
 const REQUIRED = [
+  "nf_abi_version", // S11 ABI handshake (loadBridge checks the value)
   "nf_arena_reserve", // bridge arena
   "nf_reduce_sum_i32", // reduce
   "nf_group_id_sorted_i64", // group
@@ -145,6 +146,16 @@ export async function handleRequest(
           positions: seriesToWire(r.positions),
           hit: seriesToWire(r.hit),
           k: r.k,
+        });
+      }
+      case "unique": {
+        const ex = need(state);
+        const a = req.args;
+        const r = await ex.unique(wireToSeries(a.series), a.name);
+        return ok(req.id, {
+          uniq: seriesToWire(r.uniq),
+          inv: seriesToWire(r.inv),
+          ng: r.ng,
         });
       }
       default:

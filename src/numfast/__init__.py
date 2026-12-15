@@ -570,6 +570,10 @@ def map_round(series: Series, ndigits: int = 0,
 def unique(series: Series, name: str | None = None) -> dict[str, Any]:
     """Sorted unique + inverse: {'uniq': Series, 'inv': Series, 'ng': int}.
 
+    ``uniq`` is ascending in the input dtype, ``inv`` is int64 with -1 for
+    invalid rows (``uniq[inv] == keys`` on every valid row) and ``ng`` is the
+    distinct valid count.
+
     Parameters
     ----------
     series : Series
@@ -670,9 +674,9 @@ def lookup(build: Series, probe: Series, name: str | None = None) -> dict[str, A
     Parameters
     ----------
     build : Series
-        Build keys (int32).
+        Build keys (int32 or int64).
     probe : Series
-        Probe keys (int32).
+        Probe keys (same width as build).
     name : str | None, optional
         Base name.
 

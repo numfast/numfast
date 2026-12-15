@@ -1,22 +1,22 @@
 {
  "_meta": {
   "generated_from": "numfast-native/src/{lib.rs,router.rs,series/*.rs} - the #[no_mangle] bodies and the 21 macro_rules! templates",
-  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3-S6 updates (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts, int64 map, grouping atoms, join/lookup probe and the bridge arena reservation. Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 204/204 match the Rust declarations, 0 mismatches. S9 (2026-12-14): nf_unique_sorted_i32 added (values-only sorted unique; 5 params -> i64); nf_hash_{build,probe}_{i32,i64} added (open-addressing probe beside the serial nf_bsearch lane); nf_mask_{and,or}_bits added (bitwise packed-mask combine beside the normalized nf_mask_{and,or}).",
-  "symbol_count_source": 204,
+  "verification": "Historical audit (2026-10-04): every row was checked against a WebAssembly FuncType, not against a name; a fresh build of that tree produced 86 function exports matching the Rust-derived table for all 86 symbols, 0 mismatches. Argument ORDER is compiler-confirmed, not inferred. S3-S6 updates (2026-12-13): the surface grew with the relational compare/where/gather/reduce atoms, value casts, int64 map, grouping atoms, join/lookup probe and the bridge arena reservation. Every added row's wasm_signature is the compiler-emitted FuncType of a fresh wasm32 build of this tree, and 204/204 match the Rust declarations, 0 mismatches. S9 (2026-12-14): nf_unique_sorted_i32 added (values-only sorted unique; 5 params -> i64); nf_hash_{build,probe}_{i32,i64} added (open-addressing probe beside the serial nf_bsearch lane); nf_mask_{and,or}_bits added (bitwise packed-mask combine beside the normalized nf_mask_{and,or}). S11 (2026-12-15): nf_abi_version added (0 params -> i32): the loader reads it ONCE at bind time and refuses a stale artefact by name; it is the only handshake that can detect an old artefact that still exports the same names with old semantics.",
+  "symbol_count_source": 205,
   "source_breakdown": {
-   "literal_no_mangle_lib_rs": 87,
+   "literal_no_mangle_lib_rs": 88,
    "literal_no_mangle_router_rs": 1,
    "literal_no_mangle_series_modules": 5,
    "macro_generated": 111,
    "macro_shapes": 21
   },
-  "wasm_export_count_shipped_artifact": 204,
-  "wasm_export_count_fresh_build": 204,
-  "wasm_artifact_sha256_shipped": "462d63d32652177e5ca5c5e3f739d09abe0926ad9c51088eaf25d7f8dcf47a65",
+  "wasm_export_count_shipped_artifact": 205,
+  "wasm_export_count_fresh_build": 205,
+  "wasm_artifact_sha256_shipped": "b660e30a361b407c7f9adc57fa2e31a0810d9b67a0b9eed49c4003d39836c47a",
   "i64_boundary_symbols_shipped": 24,
   "i64_boundary_symbols_fresh": 24,
   "wrapped_count": 17,
-  "unwrapped_count": 187,
+  "unwrapped_count": 188,
   "wrapped_symbols": [
    "nf_adjacency_gather",
    "nf_adjacency_slice",
@@ -154,6 +154,7 @@
    "note": "The 9 map wrappers are the only ones with parity tests (test/parity.test.mjs). ssspCsrPred has neither a parity test nor a trap test, which is why the CRITICAL row survived."
   },
   "count_drift": [
+   "HISTORICAL (2026-10-04 audit generation, SUPERSEDED): every entry below describes the 85/86-export artefact of that generation and is kept as an audit trail, not as a current fact. The current surface is 205 symbols (see symbol_count_source, wasm_export_count_* and verification above); do not reconcile new work against these numbers.",
    "build.mjs EXPECTED_FUNCS = 85; a clean-clone build of this tree emits 86 -> `node build.mjs` FAILS.",
    "build.mjs EXPECTED_I64 = 20; the same build emits 21 -> the build FAILS on that check too.",
    "kernels.ts TOTAL_EXPORTS = 85 (and index.ts/README quote it in 5+ places) -> one symbol behind.",
@@ -21674,6 +21675,25 @@
    "wrapped": false,
    "group": "select",
    "summary": "bitwise OR of packed bit masks (8 rows per byte)"
+  },
+  "nf_abi_version": {
+   "symbol": "nf_abi_version",
+   "arity": 0,
+   "origin": "literal",
+   "source": {
+    "file": "src/lib.rs",
+    "line": 4380,
+    "attribute": "#[no_mangle]"
+   },
+   "rust_signature": "nf_abi_version() -> u32",
+   "wasm_signature": {
+    "params": [],
+    "results": [
+     "i32"
+    ]
+   },
+   "js_call_signature": "() -> i32   // compiler-confirmed FuncType",
+   "params": []
   }
  }
 }

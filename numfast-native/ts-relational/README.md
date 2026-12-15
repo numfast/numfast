@@ -15,6 +15,9 @@ Rust; TypeScript does orchestration, metadata, binding and planning only.
 - NULL is a validity sidecar, never a NaN sentinel; a valid NaN is a value.
 - int64 is `BigInt64Array` / `bigint` end to end, with no implicit narrowing
   (`toNumberSafe()` is the only, checked, conversion).
+- The WASM artifact carries an ABI generation (`nf_abi_version`), checked
+  ONCE at load: a stale artifact is refused by name with found/required,
+  never silently replaced by another kernel set.
 
 ## S3 dtype matrix (executable in `WasmExecutor`)
 
@@ -32,6 +35,7 @@ Rust; TypeScript does orchestration, metadata, binding and planning only.
 | cumsum | int32, float32, float64 | invalid rows contribute 0; validity carried |
 | shift | int32, int64, float32, float64 | head rows invalid; validity carried |
 | reduce | bool, int32, int64, float32, float64 | sum/count/mean/min/max/var/std; text refused; min/max answer NaN for all-NULL/all-NaN, like the CPU driver |
+| text_* | text | the five `nf_text_*` kernels: code-point length and exact substring/affix/equality; no collation; NULL rows are UNKNOWN (predicate false, length invalid) |
 
 `Chain.reduce` returns exact `bigint` for integer `sum` and `count` (owner
 decision: int64 results are bigint, never narrowed), `number` for float
@@ -40,6 +44,12 @@ aggregates, and the lane's own scalar for min/max (`boolean` for bool).
 `is_null()` is answered from the source buffer and is refused after
 filter/sort/limit: the shared IR has no validity-as-value node, and the old
 validity would be wrong in the new row space.
+
+The five text expressions (`strLen`, `strContains`, `strStartsWith`,
+`strEndsWith`, `strEq`) follow the same source-only rule for the same reason:
+the text IR nodes carry decoded values, and a row-space change would make the
+source values wrong. They are exact code-point operations - there is no
+collation, locale or case folding anywhere.
 
 Anything outside the table fails with a named `RuntimeError` - a missing
 capability is never a silent fallback.
@@ -130,6 +140,12 @@ The contract (the CPU driver's):
 The executable path is a serial binary-search probe over radix-sorted build
 keys (`nf_bsearch_i32/i64`): the existing thread-based join kernels trap on
 wasm32 and are neither used nor advertised.
+
+`await nf.unique(series)` is the third module-level function of this family
+(Python `nf.unique`): it returns `{ uniq, inv, ng }` with `uniq` ascending in
+the input dtype, `inv` int64 codes (-1 for NULL rows) and `ng` the distinct
+valid count. int32/int64 keys only; the Rust inverse codes are int32 and are
+widened by an explicit cast kernel. `uniq[inv] == keys` on every valid row.
 
 ## S6: rolling aggregates (Node)
 

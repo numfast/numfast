@@ -12,7 +12,9 @@ import type { ExecContext, Executor, GroupSpec } from "./chain.js";
 import { RuntimeError } from "./chain.js";
 import { Series, ValueError } from "./series.js";
 import { Table } from "./table.js";
-import type { JoinOptions, JoinResult, LookupResult } from "./executor.js";
+import type {
+  JoinOptions, JoinResult, LookupResult, UniqueResult,
+} from "./executor.js";
 import { seriesToWire, tableToWire, wireToSeries, wireToTable } from "./worker-core.js";
 import type {
   Capabilities, RequestBody, SeriesWire, TableWire, WorkerRequest,
@@ -154,6 +156,18 @@ export class BrowserExecutor implements Executor {
       positions: wireToSeries(wire.positions),
       hit: wireToSeries(wire.hit),
       k: wire.k,
+    };
+  }
+
+  async unique(series: Series, name?: string): Promise<UniqueResult> {
+    const wire = await this._send({
+      kind: "unique",
+      args: { series: seriesToWire(series), name },
+    }) as { uniq: SeriesWire; inv: SeriesWire; ng: number };
+    return {
+      uniq: wireToSeries(wire.uniq),
+      inv: wireToSeries(wire.inv),
+      ng: wire.ng,
     };
   }
 

@@ -4364,6 +4364,24 @@ pub unsafe extern "C" fn nf_hash_probe_i64(
 // written, corrupt the allocator's metadata and panic. The bridge now
 // RESERVES its arena from this allocator, so the two can never overlap.
 
+// --- ABI handshake (S11) ---------------------------------------------------
+//
+// Symbol probing detects an ABSENT kernel; it cannot detect a STALE artefact
+// that still exports the same names with old semantics (the pre-3d49079 group
+// NULL-drop and the pre-944938d rolling contract both kept their names). The
+// generation number is the one check that can refuse such an artefact, so the
+// loader reads it ONCE at bind time.
+
+/// Export-set generation of this crate. Bump ONLY together with the required
+/// value in the Python (`native_cpu`) and TS (`bridge.ts`) loaders.
+pub const NF_ABI_VERSION: u32 = 1;
+
+/// FFI: the ABI generation this artefact was built from (S11 handshake).
+#[no_mangle]
+pub extern "C" fn nf_abi_version() -> u32 {
+    NF_ABI_VERSION
+}
+
 /// Reserve `bytes` (16-aligned) from the Rust allocator and return the offset.
 ///
 /// The block is intentionally never freed: it is the JS bridge's arena for

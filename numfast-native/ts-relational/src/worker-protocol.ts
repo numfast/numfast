@@ -51,6 +51,11 @@ export interface LookupWire {
   name?: string;
 }
 
+export interface UniqueWire {
+  series: SeriesWire;
+  name?: string;
+}
+
 /** What the Worker reports after loading the WASM module. */
 export interface Capabilities {
   funcCount: number;
@@ -64,7 +69,8 @@ export type WorkerRequest =
       dictionaries: [string, string[]][] }
   | { id: number; kind: "group"; table: TableWire; spec: GroupSpecWire }
   | { id: number; kind: "join"; args: JoinWire }
-  | { id: number; kind: "lookup"; args: LookupWire };
+  | { id: number; kind: "lookup"; args: LookupWire }
+  | { id: number; kind: "unique"; args: UniqueWire };
 
 /** A request without its id (the executor assigns it). */
 export type RequestBody =

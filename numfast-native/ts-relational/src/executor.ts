@@ -53,6 +53,16 @@ export interface LookupResult {
   k: number;
 }
 
+/**
+ * Unique outputs (Python `nf.unique`): `uniq` ascending in the input dtype,
+ * `inv` int64 codes (-1 for invalid rows), `ng` distinct valid count.
+ */
+export interface UniqueResult {
+  uniq: Series;
+  inv: Series;
+  ng: number;
+}
+
 const _MAP_OP: Record<string, MapOpName> = {
   add: "add", sub: "sub", mul: "mul", div: "div", pow: "pow",
   floor_div: "floorDiv", mod: "mod",
@@ -387,6 +397,27 @@ export class WasmExecutor implements Executor {
           bufs.set(nd.out, this._reduce(
             a, nd.params.op as string, nd.params.skipna === true,
             (nd.params.ddof as number) ?? 0));
+          break;
+        }
+        case "text_length":
+        case "text_contains":
+        case "text_startswith":
+        case "text_endswith":
+        case "text_equals": {
+          bufs.set(nd.out, this._textExpr(nd));
+          break;
+        }
+        case "unique_inverse": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const r = this._uniqueInverse(a);
+          bufs.set(nd.out, r.uniq);
+          bufs.set(nd.out + "#inv", {
+            data: r.inv, validity: null, dtype: "int64", dictionary: null,
+          });
+          bufs.set(nd.out + "#ng", {
+            data: BigInt64Array.of(BigInt(r.ng)), validity: null,
+            dtype: "int64", dictionary: null,
+          });
           break;
         }
         default:
@@ -1581,17 +1612,24 @@ export class WasmExecutor implements Executor {
   }
 
   /**
-   * Build-probe lookup (Python `nf.lookup`): int32 keys only, unique valid
-   * build keys, positions index the SORTED-UNIQUE build order (miss -1),
-   * `hit` is True on a match, `k` is the distinct valid build count.
+   * Build-probe lookup (Python `nf.lookup`): int32 or int64 keys (both sides
+   * one width), unique valid build keys, positions index the SORTED-UNIQUE
+   * build order (miss -1), `hit` is True on a match, `k` is the distinct
+   * valid build count.
    */
   async lookup(
     build: Series, probe: Series, name?: string,
   ): Promise<LookupResult> {
     for (const [label, s] of [["build", build], ["probe", probe]] as const) {
-      if (s.dtype !== "int32") {
-        throw new ValueError(`lookup ${label} needs int32 keys, got ${s.dtype}`);
+      if (s.dtype !== "int32" && s.dtype !== "int64") {
+        throw new ValueError(
+          `lookup ${label} needs int32/int64 keys, got ${s.dtype}`);
       }
+    }
+    if (build.dtype !== probe.dtype) {
+      throw new ValueError(
+        `lookup build/probe key widths differ: ${build.dtype} vs ` +
+        `${probe.dtype}. Fix: cast both sides to one width.`);
     }
     this._bridge.reset();
     let bb = this._seriesBuf(build);
@@ -1607,8 +1645,8 @@ export class WasmExecutor implements Executor {
         `lookup: build keys are not unique (${m - u.ng} duplicate rows). ` +
         "Fix: dedupe the build side.");
     }
-    const sortedUnique: Buf = { data: u.uniq, validity: null, dtype: "int32",
-                                dictionary: null };
+    const sortedUnique: Buf = { data: u.uniq, validity: null,
+                                dtype: bb.dtype, dictionary: null };
     const pos = this._probePositions(sortedUnique, this._seriesBuf(probe));
     const hit = this._hitMask(pos);
     const tag = name ?? probe.name;
@@ -1661,6 +1699,150 @@ export class WasmExecutor implements Executor {
       this._putData(probe), this._putValidity(probe), n, out);
     if (rc !== 0) throw new RuntimeError(`join/lookup probe rc=${rc}`);
     return this._bridge.i32(out, n).slice();
+  }
+
+  // ------------------------------------------------------------------ text
+  //
+  // The five `nf_text_*` kernels take a UTF-8 blob plus int32 offsets, never
+  // dictionary codes. The IR node carries decoded values (Python's
+  // `ir_text_*` shape), so this encodes them back to the kernel wire.
+
+  /** UTF-8 blob + offsets + validity for one text IR param. */
+  private _textBuffers(values: ReadonlyArray<string | null>): {
+    data: Uint8Array; offs: Int32Array; valid: Uint8Array;
+  } {
+    const enc = new TextEncoder();
+    const n = values.length;
+    const valid = new Uint8Array(n);
+    const offs = new Int32Array(n + 1);
+    const parts: Uint8Array[] = new Array(n);
+    let total = 0;
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      const bytes = typeof v === "string" ? enc.encode(v) : new Uint8Array(0);
+      if (typeof v === "string") valid[i] = 1;
+      parts[i] = bytes;
+      total += bytes.length;
+      offs[i + 1] = total;
+    }
+    const data = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) {
+      data.set(p, at);
+      at += p.length;
+    }
+    return { data, offs, valid };
+  }
+
+  private _textExpr(nd: IRNode): Buf {
+    const values = nd.params.values as ReadonlyArray<string | null>;
+    if (!Array.isArray(values)) {
+      throw new RuntimeError(
+        `WASM executor: ${nd.op} values must be a decoded string array`);
+    }
+    const n = values.length;
+    const { data, offs, valid } = this._textBuffers(values);
+    const validity = valid.includes(0) ? valid : null;
+    const dp = this._bridge.put(data.length > 0 ? data : new Uint8Array(1));
+    const op = this._bridge.put(offs);
+    if (nd.op === "text_length") {
+      const o = this._bridge.alloc(Math.max(n, 1) * 4, 8);
+      const rc = this._num("nf_text_length", dp, data.length, op, n, o);
+      if (rc !== 0) {
+        throw new RuntimeError(`WASM executor: nf_text_length rc=${rc}`);
+      }
+      return {
+        data: this._bridge.i32(o, n).slice(), validity,
+        dtype: "int32", dictionary: null,
+      };
+    }
+    const key = nd.op === "text_contains" ? "substr"
+      : nd.op === "text_startswith" ? "prefix"
+      : nd.op === "text_endswith" ? "suffix" : "key";
+    const needle = nd.params[key];
+    if (typeof needle !== "string") {
+      throw new RuntimeError(
+        `WASM executor: ${nd.op} needs a string '${key}', got ${typeof needle}`);
+    }
+    const nb = new TextEncoder().encode(needle);
+    const np = this._bridge.put(nb.length > 0 ? nb : new Uint8Array(1));
+    const o = this._bridge.alloc(Math.max(n, 1), 8);
+    const rc = this._num(`nf_${nd.op}`, dp, data.length, op, n, np,
+                         nb.length, o);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: nf_${nd.op} rc=${rc}`);
+    const hit = this._bridge.u8v(o, n).slice();
+    // 3VL: a NULL row is never a match, whatever the kernel said about the
+    // empty placeholder it was given.
+    if (validity !== null) {
+      for (let i = 0; i < n; i++) if (!valid[i]) hit[i] = 0;
+    }
+    return { data: hit, validity, dtype: "bool", dictionary: null };
+  }
+
+  // ---------------------------------------------------------------- unique
+
+  /**
+   * Sorted unique + inverse over int32/int64 keys, the kernel's own widths.
+   * `uniq` ascending in the input dtype, `inv` int64 (-1 for invalid rows),
+   * `ng` distinct valid count. Mirrors the Python driver's unique_inverse op.
+   */
+  private _uniqueInverse(a: Buf): {
+    uniq: Buf; inv: BigInt64Array; ng: number;
+  } {
+    if (a.dtype !== "int32" && a.dtype !== "int64") {
+      throw new RuntimeError(
+        `WASM executor: unique needs int32/int64 keys, got ${a.dtype}`);
+    }
+    const n = a.data.length;
+    if (a.validity !== null) {
+      const mask: Buf = {
+        data: a.validity, validity: null, dtype: "bool", dictionary: null,
+      };
+      const compact = this._filter(a, mask);
+      const core = this._uniqueInverse(compact);
+      const inv = new BigInt64Array(n).fill(-1n);
+      let at = 0;
+      for (let i = 0; i < n; i++) if (a.validity[i]) inv[i] = core.inv[at++];
+      return { uniq: core.uniq, inv, ng: core.ng };
+    }
+    if (n === 0) {
+      return {
+        uniq: { ...a, data: a.data.slice(0, 0), validity: null },
+        inv: new BigInt64Array(), ng: 0,
+      };
+    }
+    const lane = a.dtype === "int64" ? "i64" : "i32";
+    const width = a.dtype === "int64" ? 8 : 4;
+    const uniq = this._bridge.alloc(n * width, 8);
+    // The Rust inverse codes are int32 (ng <= n <= i32::MAX); the PUBLIC
+    // contract is int64, so the widening is an explicit cast kernel.
+    const inv32 = this._bridge.alloc(n * 4, 8);
+    const perm = this._bridge.alloc(n * 4, 8);
+    const t0 = this._bridge.alloc(n * width, 8);
+    const t1 = this._bridge.alloc(n * width, 8);
+    const tp = this._bridge.alloc(n * 4, 8);
+    const ng = this._num(`nf_unique_inverse_${lane}`,
+      this._putData(a), n, uniq, inv32, perm, t0, t1, tp);
+    const inv64 = this._bridge.alloc(n * 8, 8);
+    const rc = this._num("nf_cast_i32_i64", inv32, n, inv64);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: unique cast rc=${rc}`);
+    return {
+      uniq: { data: this._take(a.dtype, uniq, ng), validity: null,
+              dtype: a.dtype, dictionary: null },
+      inv: this._bridge.i64(inv64, n).slice(),
+      ng,
+    };
+  }
+
+  /** Python `nf.unique` / `Series.unique`: {uniq, inv int64, ng}. */
+  async unique(series: Series, name?: string): Promise<UniqueResult> {
+    const r = this._uniqueInverse(this._seriesBuf(series));
+    const tag = name ?? series.name;
+    return {
+      uniq: new Series(tag, r.uniq.dtype, r.uniq.data),
+      inv: new Series(tag + "#inv", "int64", r.inv),
+      ng: r.ng,
+    };
   }
 
   private _constI32(n: number, v: number): Buf {

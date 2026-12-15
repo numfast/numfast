@@ -181,5 +181,96 @@
     "periods": "i:1"
    }
   }
+ ],
+ "text_ops": [
+  {
+   "inputs": [],
+   "op": "text_length",
+   "out": "n0",
+   "params": {
+    "values": [
+     "abc",
+     "h\u00e9llo",
+     null
+    ]
+   }
+  },
+  {
+   "inputs": [],
+   "op": "text_contains",
+   "out": "n1",
+   "params": {
+    "substr": "\u00e9",
+    "values": [
+     "abc",
+     "h\u00e9llo",
+     null
+    ]
+   }
+  },
+  {
+   "inputs": [],
+   "op": "text_startswith",
+   "out": "n2",
+   "params": {
+    "prefix": "a",
+    "values": [
+     "abc",
+     "h\u00e9llo",
+     null
+    ]
+   }
+  },
+  {
+   "inputs": [],
+   "op": "text_endswith",
+   "out": "n3",
+   "params": {
+    "suffix": "o",
+    "values": [
+     "abc",
+     "h\u00e9llo",
+     null
+    ]
+   }
+  },
+  {
+   "inputs": [],
+   "op": "text_equals",
+   "out": "n4",
+   "params": {
+    "key": "abc",
+    "values": [
+     "abc",
+     "h\u00e9llo",
+     null
+    ]
+   }
+  }
+ ],
+ "unique_chain": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "int32",
+    "values": {
+     "b64": "AwAAAAEAAAADAAAA",
+     "dtype": "int32",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "unique_inverse",
+   "out": "n1",
+   "params": {}
+  }
  ]
 }

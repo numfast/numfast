@@ -797,6 +797,38 @@ collected in one sweep. `develop/gpu_floatscan` is the sixth instance of that
 pattern, not a new kind of breakage. **The per-extension invocation above is
 the supported one** — it is what the other five extensions document too.
 
+## 15. Native-artifact fallback policy: three classes, never mixed (S11) — **PROVEN**
+
+The native DLL/WASM is one artifact generation per release. It carries an
+ABI generation number (`nf_abi_version`, checked ONCE at load in Python
+`native_cpu._probe` and in the WASM `loadBridge`). A loadable artifact
+without that export, or with another generation, is refused with a NAMED
+`RuntimeError` stating found/required and the fix ("rebuild the DLL /
+reinstall the wheel"). It is never treated as "absent", because "absent"
+is the state that enables the NumPy mirrors.
+
+When a native capability is missing, exactly one of three classes applies:
+
+1. **Native-only lanes -> named error, never NumPy.** Window `rolling_agg`
+   and the S8 relational wrappers (compare/where/gather/mask/select/cumsum/
+   shift/reduce), plus lookup's build/probe. The error names the lane and
+   the backend reason.
+2. **Measured-gate lanes -> NumPy by measurement, never by a missing
+   symbol.** `nf.unique` / `unique_inverse` below `_UNIQUE_NATIVE_MIN`
+   (100 000) or with a validity sidecar, and the fixed-width "U" text
+   dictionary encode. These are recorded size/shape gates (S10) on a
+   healthy artifact; a REFUSED artifact still raises by name, because a
+   stale generation is never a reason to pick the mirror.
+3. **Compatibility mirrors -> only under explicit opt-out.**
+   `NUMFAST_NATIVE_DISABLE=1` enables `rng.py` Philox/MT, `map_round`,
+   `GroupedHashMT`, `join.py` CpuJoin, the probe+gather NumPy join arm and
+   the `unique_inverse` validity path. They are never chosen silently.
+
+Evidence: `tests/fast/test_native_abi_handshake.py` (absent/older artifact
+refused, no NumPy switch), `tests/fast/test_ops_lookup_hash_probe.py`
+(a required symbol made absent is a named error), and
+`numfast-native/ts/test/handshake.test.mjs` for the WASM side.
+
 ## Also true, not enumerated above
 
 * **NULL sort keys are supported and match pandas** (NULL last, input order).

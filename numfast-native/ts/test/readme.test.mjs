@@ -300,7 +300,7 @@ test("the counters the statement is built from are the ones the ABI table assert
   assert.equal(TOTAL_EXPORTS, EXPECTED_FUNC_COUNT,
     "TOTAL_EXPORTS is the number SCOPE.statement and the README both quote");
   const unwrapped = TOTAL_EXPORTS - WRAPPED.length;
-  assert.equal(unwrapped, 187,
+  assert.equal(unwrapped, 188,
     `the README says ${unwrapped} kernels are reachable by name through ` +
     "callRaw; if that is now wrong, the count above changed with the README");
   // The derived sentence states the same arithmetic, so it cannot disagree

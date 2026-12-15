@@ -209,7 +209,7 @@ def test_m7b_unique_inverse_lane_gated_at_1e5(kernel):
                              a["ir_unique_inverse"]("u", "k")])
         ref_u, ref_i = np.unique(keys, return_inverse=True)
         _exact(bufs["u"], ref_u, "uniq n=%d" % n)
-        _exact(bufs["u#inv"], np.asarray(ref_i, dtype=np.int32),
+        _exact(bufs["u#inv"], np.asarray(ref_i, dtype=np.int64),
                "inv n=%d" % n)
         assert int(bufs["u#ng"]) == int(ref_u.size)
         assert np.array_equal(np.asarray(bufs["u"])[bufs["u#inv"]], keys), \
@@ -236,7 +236,7 @@ def test_m7b_unique_inverse_lane_wins_at_every_cardinality(kernel, card):
                          a["ir_unique_inverse"]("u", "k")])
     ref_u, ref_i = np.unique(keys, return_inverse=True)
     _exact(bufs["u"], ref_u, "uniq card=%d" % card)
-    _exact(bufs["u#inv"], np.asarray(ref_i, dtype=np.int32),
+    _exact(bufs["u#inv"], np.asarray(ref_i, dtype=np.int64),
            "inv card=%d" % card)
     assert c.native == 1, (card, c.native)
 
@@ -256,7 +256,7 @@ def test_m7b_unique_inverse_lane_int64_and_all_duplicate(kernel):
                              a["ir_unique_inverse"]("u", "k")])
         ref_u, ref_i = np.unique(keys, return_inverse=True)
         _exact(bufs["u"], ref_u, "uniq %s" % keys.dtype)
-        _exact(bufs["u#inv"], np.asarray(ref_i, dtype=np.int32),
+        _exact(bufs["u#inv"], np.asarray(ref_i, dtype=np.int64),
                "inv %s" % keys.dtype)
         assert c.native == 1, (keys.dtype, c.native)
 
@@ -274,8 +274,8 @@ def test_m7b_unique_inverse_validity_path_never_lanes(kernel):
                          a["ir_unique_inverse"]("u", "k")])
     m = vl.astype(bool)
     ref_u, ref_iv = np.unique(keys[m], return_inverse=True)
-    ref_i = np.full(keys.shape, -1, dtype=np.int32)
-    ref_i[m] = ref_iv.astype(np.int32)
+    ref_i = np.full(keys.shape, -1, dtype=np.int64)
+    ref_i[m] = ref_iv.astype(np.int64)
     _exact(bufs["u"], ref_u, "uniq valid-gap")
     _exact(bufs["u#inv"], ref_i, "inv valid-gap")
     assert c.calls == 0, c.calls

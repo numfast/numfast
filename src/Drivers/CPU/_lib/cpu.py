@@ -40,6 +40,7 @@ from _lib.groupindex import range_probe as _range_probe
 from _lib.groupindex import routed_aggregate as _routed_aggregate
 from _lib.groupindex import MEM_BUDGET_BYTES as _MEM_BUDGET
 from _lib.groupindex import sorted_fused_aggregate as _sorted_fused_aggregate
+from _lib.native_cpu import abi_refusal as _native_abi_refusal
 from _lib.native_cpu import available as _native_available
 from _lib.native_cpu import bsearch_positions as _native_bsearch
 from _lib.native_cpu import carry_build as _native_carry
@@ -143,6 +144,19 @@ def _native_cumsum_lane(a):
     return _native_cumsum(a)
 
 
+def _refuse_stale_abi(op):
+    """A FOUND but ABI-refused artefact is a NAMED error, never a mirror.
+
+    `_AbiRefusal` exists so that a stale artefact cannot silently select a
+    compatibility lane; a broad `except` around a native call would undo
+    exactly that. The measured size gates stay untouched: they are speed
+    choices on a healthy artefact, not stale-artifact fallbacks.
+    """
+    msg = _native_abi_refusal()
+    if msg is not None:
+        raise RuntimeError(f"CPU driver: {op} needs the native backend: {msg}")
+
+
 def _native_unique_lane(keys):
     """M7b: fused radix unique+inverse (nf_unique_inverse_i32/i64) or None.
 
@@ -150,8 +164,10 @@ def _native_unique_lane(keys):
     ascending, `uniq[inv] == keys`, inv returned in the caller's int32 shape.
     Only entered at `keys.size >= _UNIQUE_NATIVE_MIN`; below that the 4-pass
     LSD radix loses to np.unique at small cardinality (measured 0.62-0.82x).
-    None -> NumPy owns it (symbol absent or call failed).
+    None -> NumPy owns it (symbol absent or call failed); an ABI-refused
+    artefact raises by name instead.
     """
+    _refuse_stale_abi("unique_inverse")
     if keys.size < _UNIQUE_NATIVE_MIN:
         return None
     try:
@@ -160,6 +176,8 @@ def _native_unique_lane(keys):
             return None
         return uk, inv.astype(np.int32)
     except Exception:  # noqa: BLE001 -- fallback owns it
+        if _native_abi_refusal() is not None:
+            raise
         return None
 
 
@@ -3212,12 +3230,14 @@ def _unique_sorted(keys):
     argsort+adjacent-dedup chain on small input (measured n=1e4: 0.10-0.91 ms
     vs 0.18-0.20 native vs 0.03-0.73 argsort; n=1e6 low cardinality: 9.8 ms
     vs 16.2 native vs 28.9 argsort; n=1e6 all-distinct: 242 ms vs 17.9
-    native). Any failure -> proven np.unique owns it.
+    native). Any failure -> proven np.unique owns it, EXCEPT a refused ABI:
+    a stale artefact raises by name instead of selecting the mirror.
     """
     keys = np.asarray(keys)
     n = int(keys.size)
     if n == 0:
         return np.unique(keys)
+    _refuse_stale_abi("unique")
     if n >= _UNIQUE_NATIVE_MIN:
         try:
             if keys.dtype == np.dtype(np.int32):
@@ -3227,7 +3247,8 @@ def _unique_sorted(keys):
                 if backend == "native":
                     return uk
         except Exception:  # noqa: BLE001 -- fallback must never raise
-            pass
+            if _native_abi_refusal() is not None:
+                raise
     return np.unique(keys)
 
 
@@ -4468,15 +4489,18 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 got = _native_unique_lane(keys)
                 if got is not None:
                     ukeys, inv = got
-                    inv = np.ascontiguousarray(inv.astype(np.int32))
+                    # S11: the public inverse contract is int64 (-1 for
+                    # invalid rows), the kernel's own codes are int32 and
+                    # widen losslessly; no narrowing back to int32 here.
+                    inv = np.ascontiguousarray(inv.astype(np.int64))
                 else:
                     ukeys, inv = np.unique(keys, return_inverse=True)
-                    inv = np.ascontiguousarray(inv.astype(np.int32))
+                    inv = np.ascontiguousarray(inv.astype(np.int64))
             else:
                 m = np.ascontiguousarray(np.asarray(mv, dtype=bool))
                 ukeys, inv_v = np.unique(keys[m], return_inverse=True)
-                inv = np.full(keys.shape, -1, dtype=np.int32)
-                inv[m] = inv_v.astype(np.int32)
+                inv = np.full(keys.shape, -1, dtype=np.int64)
+                inv[m] = inv_v.astype(np.int64)
             ng = int(ukeys.size)
             bufs[p["out"]] = np.ascontiguousarray(ukeys)
             bufs[p["out"] + "#inv"] = np.ascontiguousarray(inv)
@@ -4509,21 +4533,39 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
         elif op == "lookup":
             # S8 slice 6: the build side is sorted-unique in Rust and the
             # probe is the serial binary search (nf_bsearch_*). S9: the
-            # build side is the value-only radix unique (nf_unique_sorted_i32)
-            # -- the inverse codes the lookup driver used to compute and
-            # discard are not produced at all. No NumPy argsort/searchsorted
-            # lane remains: an absent symbol is a NAMED error, never a
-            # silent NumPy result.
+            # int32 build side is the value-only radix unique
+            # (nf_unique_sorted_i32) -- the inverse codes are not produced at
+            # all; the int64 build side reuses the inverse lane
+            # (nf_unique_inverse_i64) and discards the inverse, because there
+            # is no nf_unique_sorted_i64 export. S11: both key widths travel
+            # unchanged from the facade to the kernel. No NumPy
+            # argsort/searchsorted lane remains: an absent symbol is a NAMED
+            # error, never a silent NumPy result.
             b_raw = np.asarray(bufs[p["inputs"][0]])
             q_raw = np.asarray(bufs[p["inputs"][1]])
             if b_raw.dtype.kind not in "iu" or q_raw.dtype.kind not in "iu":
                 raise err(
                     f"CPU driver: lookup needs int32/int64 keys, got "
                     f"{b_raw.dtype}/{q_raw.dtype}",
-                    fix="encode categoricals to int32 codes first",
+                    fix="encode categoricals to integer codes first",
                 )
-            b = np.ascontiguousarray(b_raw.ravel(), dtype=np.int32)
-            q = np.ascontiguousarray(q_raw.ravel(), dtype=np.int32)
+            if b_raw.dtype != q_raw.dtype:
+                raise err(
+                    f"CPU driver: lookup key widths differ: "
+                    f"{b_raw.dtype}/{q_raw.dtype}",
+                    fix="cast both sides to one width (int32 or int64)",
+                )
+            if b_raw.dtype not in (np.dtype(np.int32), np.dtype(np.int64)):
+                raise err(
+                    f"CPU driver: lookup has no Rust lane for key dtype "
+                    f"{b_raw.dtype}",
+                    fix="encode categoricals to int32/int64 codes first",
+                )
+            # Keep the key width: the S11 contract accepts int64 keys and
+            # the probe/build lanes are bound for both widths. A cast here
+            # would silently compare narrowed keys above 2^31.
+            b = np.ascontiguousarray(b_raw.ravel())
+            q = np.ascontiguousarray(q_raw.ravel())
             u = _native_unique_sorted(b)
             if u.size != b.size:
                 raise err(

@@ -1,5 +1,15 @@
 # numfast-native ABI census
 
+> **S11 update (2026-12-15).** The surface is now 205 functions: `nf_abi_version`
+> (0 params -> i32) was added as the ABI generation handshake. The Python loader
+> (`native_cpu._probe`) and the WASM loader (`bridge.ts` `loadBridge`) read it
+> ONCE at bind time and refuse an artifact whose generation they do not support,
+> with found/required in the message. This is the only check that can detect a
+> STALE artifact which still exports the same names with old semantics. The
+> shipped WASM rebuilt from this tree is
+> `b660e30a361b407c7f9adc57fa2e31a0810d9b67a0b9eed49c4003d39836c47a`
+> (355134 bytes, 206 exports = 205 functions + 1 memory, 0 imports).
+>
 > **S3 update (2026-12-13).** The machine-readable [`census.json`](census.json)
 > now carries 204 symbols: the 86 audited on 2026-10-04 plus the rolling window
 > exports, the relational `compare`/`where`/`gather`/`reduce` atoms, the value

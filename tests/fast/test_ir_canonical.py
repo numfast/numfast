@@ -47,6 +47,20 @@ def fixtures():
         N.ir_compare("p", "m", 25, ">="),
         N.ir_where("w", "p", "m", "a"),
     ]
+    # S11: the five text ops ride params.values (null = NULL) and a scalar
+    # needle; unique_inverse is the one-input IR case behind nf.unique.
+    text_vals = ["abc", "héllo", None]
+    out["text_ops"] = [
+        N.ir_text_length("l", text_vals),
+        N.ir_text_contains("c", text_vals, "é"),
+        N.ir_text_startswith("s", text_vals, "a"),
+        N.ir_text_endswith("e", text_vals, "o"),
+        N.ir_text_equals("q", text_vals, "abc"),
+    ]
+    out["unique_chain"] = [
+        N.ir_series("k", np.array([3, 1, 3], np.int32), "int32"),
+        N.ir_unique_inverse("u", "k"),
+    ]
     return out
 
 

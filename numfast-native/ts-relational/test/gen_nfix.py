@@ -172,6 +172,46 @@ def run_case(op, params, inputs):
             vals = [struct.unpack("<f", struct.pack("<f", v))[0] if v == v else v
                     for v in vals]
         return [Column(p_["out"], dtype, vals, ov)]
+    if op == "text":
+        # S11 Block 2: exact code-point text expressions (no collation).
+        # Length on a NULL row is 0 + invalid; a predicate on a NULL row is
+        # false + invalid (UNKNOWN never matches).
+        a = cols[params["source"]]
+        v = valid_mask(a)
+        fn = params["fn"]
+        if fn == "length":
+            data = [len(a.dictionary[a.values[i]]) if v[i] else 0
+                    for i in range(a.rows)]
+            return [Column(params["out"], "int32", data, v)]
+        needle = params.get("needle")
+
+        def hit(s):
+            if fn == "contains":
+                return needle in s
+            if fn == "startswith":
+                return s.startswith(needle)
+            if fn == "endswith":
+                return s.endswith(needle)
+            if fn == "equals":
+                return s == needle
+            raise ValueError(f"oracle: unknown text fn {fn!r}")
+
+        data = [1 if v[i] and hit(a.dictionary[a.values[i]]) else 0
+                for i in range(a.rows)]
+        return [Column(params["out"], "bool", data, v)]
+    if op == "unique":
+        # S11 Block 3: uniq ascending in the input dtype, inv int64 with -1
+        # for invalid rows, ng = distinct valid count.
+        a = cols[params["source"]]
+        out = params.get("out", params["source"])
+        v = valid_mask(a)
+        vals = [a.values[i] for i in range(a.rows) if v[i]]
+        uniq = sorted(set(vals))
+        rank = {x: i for i, x in enumerate(uniq)}
+        inv = [rank[a.values[i]] if v[i] else -1 for i in range(a.rows)]
+        return [Column(out, a.dtype, uniq),
+                Column(out + "#inv", "int64", inv),
+                Column(out + "#ng", "int64", [len(uniq)])]
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -203,6 +243,10 @@ F32 = Column("f", "float32", [1.5, -0.0, float("inf"), float("-inf")])
 F64 = Column("d", "float64", [1.5, -0.0, float("nan"), float("inf")])
 BOOL = Column("b", "bool", [1, 0, 1, 0])
 TEXT = Column("t", "text", [0, 1, 0, 1], dictionary=["x", "y"])
+#: Non-ASCII, empty and NULL text rows for the S11 text-expression records.
+TEXT_U = Column("t", "text", [0, 1, 2, 3, 4],
+                dictionary=["abc", "héllo", "😀x", "", "z"],
+                validity=[1, 1, 1, 1, 0])
 
 NUM_TABLE = [INT32, I64, F32, F64, BOOL, TEXT]
 
@@ -626,6 +670,39 @@ CASES = [
     ("lookup", "lookup_empty_build", {},
      [Column("build", "int32", []),
       Column("probe", "int32", [1, 2])]),
+    # lookup: int64 keys end to end (S11 Block 1) - above 2^31 and 2^32, the
+    # int64 extremes, beyond float64 exactness, NULL sides and empty sides
+    ("lookup", "lookup_i64_extremes", {},
+     [Column("build", "int64", [I64_MAX, 0, 2 ** 53 + 1, I64_MIN, 2 ** 32]),
+      Column("probe", "int64", [2 ** 53 + 1, 2 ** 53, I64_MIN, 0, 7,
+                               I64_MAX, 2 ** 32, 2 ** 32])]),
+    ("lookup", "lookup_i64_nulls", {},
+     [Column("build", "int64", [30, 10, 20], validity=[1, 0, 1]),
+      Column("probe", "int64", [10, 20, 30], validity=[1, 0, 1])]),
+    ("lookup", "lookup_i64_empty_build", {},
+     [Column("build", "int64", []), Column("probe", "int64", [1, 2])]),
+    ("lookup", "lookup_i64_empty_probe", {},
+     [Column("build", "int64", [1, 2]), Column("probe", "int64", [])]),
+    # text expressions (S11 Block 2): code points, Unicode, empty, NULL
+    ("text", "text_len_unicode",
+     {"fn": "length", "needle": None, "source": "t", "out": "o"}, [TEXT_U]),
+    ("text", "text_contains_unicode",
+     {"fn": "contains", "needle": "é", "source": "t", "out": "o"}, [TEXT_U]),
+    ("text", "text_startswith_unicode",
+     {"fn": "startswith", "needle": "😀", "source": "t", "out": "o"}, [TEXT_U]),
+    ("text", "text_endswith",
+     {"fn": "endswith", "needle": "x", "source": "t", "out": "o"}, [TEXT_U]),
+    ("text", "text_equals_empty",
+     {"fn": "equals", "needle": "", "source": "t", "out": "o"}, [TEXT_U]),
+    ("text", "text_equals_hit",
+     {"fn": "equals", "needle": "abc", "source": "t", "out": "o"}, [TEXT_U]),
+    # unique (S11 Block 3): i32, i64 extremes, NULL rows
+    ("unique", "unique_i32", {"source": "k", "out": "k"},
+     [Column("k", "int32", [3, 1, 3, 2, 1])]),
+    ("unique", "unique_i64_extremes", {"source": "k", "out": "k"},
+     [Column("k", "int64", [I64_MAX, I64_MIN, 0, 2 ** 53 + 1, 0])]),
+    ("unique", "unique_nulls", {"source": "k", "out": "k"},
+     [Column("k", "int32", [7, 7, 5, 9], validity=[1, 0, 1, 1])]),
     # rolling: every aggregate over the lanes, NULLs, NaN and the head
     ("rolling", "rolling_sum_i32_nulls",
      {"agg": "sum", "window": 3, "min_periods": 1, "source": "v", "out": "o"},

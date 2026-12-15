@@ -162,7 +162,7 @@ node --input-type=module -e "
 import { loadKernels, ssspCsr, TOTAL_EXPORTS } from '@numfast/kernels';
 const k = await loadKernels();
 const d = ssspCsr(k, new Uint32Array([0,1,2,3]), new Uint32Array([1,2,0]), new Uint32Array([10,20,30]), 0);
-console.log(TOTAL_EXPORTS, d[1], d[2]);   // 204 10 30
+console.log(TOTAL_EXPORTS, d[1], d[2]);   // 205 10 30
 "
 ```
 

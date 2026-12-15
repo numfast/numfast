@@ -60,6 +60,28 @@ _LEGACY_DLL_DEFAULT = os.path.abspath(os.path.join(
 
 _DLL_DEFAULT = _default_native_dll()
 
+#: ABI generation this package requires. Mirrors `NF_ABI_VERSION` in
+#: numfast-native/src/lib.rs; the two move together.
+ABI_VERSION_REQUIRED = 1
+
+
+class _AbiRefusal:
+    """Stands in for the CDLL when the artefact's ABI generation is not ours.
+
+    Every attribute access raises the NAMED error, and the object is NOT None,
+    so `available()` stays true and no compatibility mirror can be selected
+    just because the artefact is stale. An incompatible artefact must be loud;
+    `NUMFAST_NATIVE_DISABLE=1` stays the explicit opt-out that enables the
+    reference mirrors.
+    """
+
+    def __init__(self, message):
+        self._message = message
+
+    def __getattr__(self, name):
+        raise RuntimeError(self._message)
+
+
 _lib = None
 _why = "unprobed"
 _probe_env = None  # memoized (disable-flag, dll-path); same semantics, no CDLL reload
@@ -139,6 +161,24 @@ def _probe():
     path = os.environ.get("NUMFAST_NATIVE_DLL", _DLL_DEFAULT)
     try:
         lib = ctypes.CDLL(path)
+        # ABI handshake: read the generation ONCE at bind time. An artefact
+        # without the export or with another generation is refused by name -
+        # never silently treated as absent (that would enable the mirrors).
+        try:
+            _ver = lib.nf_abi_version
+            _ver.restype = ctypes.c_uint32
+            found = int(_ver())
+        except (OSError, AttributeError, ValueError):
+            found = None
+        if found != ABI_VERSION_REQUIRED:
+            msg = (
+                "native_cpu: incompatible native ABI version "
+                "(found=%s, required=%d). Fix: rebuild the DLL from this tree "
+                "(cargo build --release in numfast-native) or reinstall the "
+                "wheel whose binary matches this numfast."
+                % ("none" if found is None else found, ABI_VERSION_REQUIRED))
+            _lib, _why = _AbiRefusal(msg), "abi-refused: " + msg
+            return
         lib.nf_group_sum_count.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t] + [ctypes.c_void_p] * 2 + [ctypes.c_size_t]
         lib.nf_group_sum_count.restype = ctypes.c_int32
         lib.nf_group_multi_sum_count.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_size_t] * 2 + [ctypes.c_void_p] * 2 + [ctypes.c_size_t]
@@ -169,6 +209,20 @@ def available():
 def why():
     _probe()
     return _why
+
+
+def abi_refusal():
+    """The ABI refusal message when a found artefact was refused, else None.
+
+    A refused artefact is never a fallback signal: a caller that would
+    otherwise take a compatibility mirror must raise this by name instead.
+    Only the explicit `NUMFAST_NATIVE_DISABLE=1` opt-out enables the mirrors;
+    a missing artefact stays the documented no-native fallback.
+    """
+    _probe()
+    if isinstance(_lib, _AbiRefusal):
+        return _lib._message
+    return None
 
 
 def _req_native():
@@ -2428,6 +2482,9 @@ def unique_inverse(keys):
     uniq[inv] == keys (same convention as every groupindex strategy).
     backend is "native" only when the DLL symbol actually executed,
     else "numpy" (disabled/missing/failed -> proven oracle, exact).
+    A FOUND but ABI-refused artefact is different: it raises the refusal
+    by name, because selecting the mirror there is exactly what the
+    handshake exists to prevent.
     Outputs are owned copies (safe to retain past the next call).
     """
     keys = np.ascontiguousarray(np.asarray(keys))
@@ -2437,6 +2494,9 @@ def unique_inverse(keys):
     n = keys.size
     if n == 0:
         return keys[:0], np.zeros(0, dtype=np.int64), "numpy"
+    msg = abi_refusal()
+    if msg is not None:
+        raise RuntimeError(msg)
     lib = _req_unique()
     if lib is None:
         return _fb_unique(keys) + ("numpy",)
@@ -2452,6 +2512,8 @@ def unique_inverse(keys):
         return uniq[:ng].copy(), inv[:n].copy().astype(np.int64), "native"
     except (OSError, RuntimeError, ValueError, AttributeError,
             MemoryError):
+        if abi_refusal() is not None:
+            raise
         return _fb_unique(keys) + ("numpy",)
 
 
@@ -2738,14 +2800,23 @@ def _req_unique_sorted():
 
 
 def unique_sorted_required(keys):
-    """Sorted distinct int32 keys through Rust -- no NumPy fallback.
+    """Sorted distinct keys through Rust -- no NumPy fallback.
 
     Same values as `np.unique(keys)` (values only, no inverse). Unlike
     unique_inverse(), a missing symbol or unsupported dtype raises a NAMED
-    RuntimeError. Returns an owned int32 copy of the `ng` distinct values.
+    RuntimeError. Returns an owned copy (same dtype as `keys`) of the `ng`
+    distinct values.
+
+    int32 uses the value-only radix kernel (nf_unique_sorted_i32). int64
+    has no value-only export, so it reuses the inverse lane
+    (nf_unique_inverse_i64) and discards the inverse: one N-sized extra
+    allocation, never a narrowing and never a NumPy result.
     """
     keys = np.ascontiguousarray(np.asarray(keys))
     dt = keys.dtype
+    if dt == np.dtype(np.int64):
+        uniq, _inv = unique_inverse_required(keys)
+        return uniq
     if dt != np.dtype(np.int32):
         raise RuntimeError(
             "native_cpu: unique_sorted has no Rust lane for dtype %s" % dt)
@@ -2781,7 +2852,12 @@ def bsearch_positions(sorted_keys, probe, valid=None):
         raise RuntimeError(
             "native_cpu: bsearch has no Rust lane for dtype %s" % s.dtype)
     if q.dtype != s.dtype:
-        q = np.ascontiguousarray(q, dtype=s.dtype)  # exact widen/narrow
+        # No silent widen/narrow: an int64 key above 2^31 must never be
+        # compared as a truncated int32. The public lookup already requires
+        # one width on both sides; direct callers must cast explicitly.
+        raise RuntimeError(
+            "native_cpu: bsearch probe dtype %s != build dtype %s "
+            "(cast both sides to one width explicitly)" % (q.dtype, s.dtype))
     n = int(q.size)
     # Every lane is written by the kernel (-1 for a miss or an invalid row),
     # so no fill is needed.
@@ -2978,7 +3054,10 @@ def hash_positions(sorted_keys, probe, valid=None, mult=None):
         raise RuntimeError(
             "native_cpu: hash has no Rust lane for dtype %s" % s.dtype)
     if q.dtype != s.dtype:
-        q = np.ascontiguousarray(q, dtype=s.dtype)  # exact widen/narrow
+        # Same rule as bsearch_positions: no silent widen/narrow of keys.
+        raise RuntimeError(
+            "native_cpu: hash probe dtype %s != build dtype %s "
+            "(cast both sides to one width explicitly)" % (q.dtype, s.dtype))
     return _hash_run(s, q, _valid_u8(valid, int(q.size)), mult)
 
 
