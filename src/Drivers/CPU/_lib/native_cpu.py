@@ -323,12 +323,6 @@ def _fb_pattern_buffers(data, offs, prefix):
     return codes, valid, width
 
 
-def _fb_sorted(keys, vals):
-    uk, starts = np.unique(keys, return_index=True)
-    n = keys.size
-    return uk.astype(np.int64), np.add.reduceat(vals, starts), np.diff(np.append(starts, n)).astype(np.int64)
-
-
 def _fb_select(values, eff):
     values = np.asarray(values)
     eff = np.asarray(eff, dtype=bool)
@@ -2280,30 +2274,41 @@ def pattern_encode_buffers(data, offs, prefix):
 
 
 def sorted_run(keys, vals):
+    """One-pass run aggregate over NONdecreasing int32 keys.
+
+    Returns (ukeys, sums, counts) or None when the keys are not sorted
+    (the kernel aborts speculatively) or no backend is present. ukeys is
+    int64 (the widened key), sums int64 for integer values / float64 for
+    floats, counts int64. Integer sums wrap exactly like NumPy's int64
+    accumulation; float sums are sequential within each run, so they are
+    bit-identical to np.add.reduceat over the same runs.
+    """
     keys = np.ascontiguousarray(keys, dtype=np.int32)
     n = keys.size
     if vals.dtype.kind in "iu":
         vals = np.ascontiguousarray(vals, dtype=np.int64)
         if not available():
-            return _fb_sorted(keys, vals)
+            return None
         lib = _req_native()
         uk = np.zeros(n, dtype=np.int64)
         s = np.zeros(n, dtype=np.int64)
         c = np.zeros(n, dtype=np.int64)
         ng = int(lib.nf_sorted_run_i64(keys.ctypes.data, vals.ctypes.data, n,
                                        uk.ctypes.data, s.ctypes.data, c.ctypes.data))
-        assert ng >= 0, ng
+        if ng < 0:
+            return None
         return uk[:ng], s[:ng], c[:ng]
     vals = np.ascontiguousarray(vals, dtype=np.float64)
     if not available():
-        return _fb_sorted(keys, vals)
+        return None
     lib = _req_native()
     uk = np.zeros(n, dtype=np.int64)
     s = np.zeros(n, dtype=np.float64)
     c = np.zeros(n, dtype=np.int64)
     ng = int(lib.nf_sorted_run_f64(keys.ctypes.data, vals.ctypes.data, n,
                                    uk.ctypes.data, s.ctypes.data, c.ctypes.data))
-    assert ng >= 0, ng
+    if ng < 0:
+        return None
     return uk[:ng], s[:ng], c[:ng]
 
 

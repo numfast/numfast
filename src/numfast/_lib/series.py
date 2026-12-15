@@ -274,12 +274,13 @@ class Series:
         values unchanged (object-loop comparison), i.e. a wrong
         answer with no error. Supported: ``np.maximum`` /
         ``np.minimum`` with (Series, scalar), (scalar, Series) and
-        (Series, Series) operands. Validity propagates as AND of
-        operand validities; invalid rows keep fill values in
-        storage and are restored as NaN by to_numpy for floats,
-        matching shift/sub semantics. Every other ufunc returns
-        NotImplemented so NumPy raises a loud TypeError instead
-        of a silent wrong result.
+        (Series, Series) operands. Lowered to IR compare + mask +
+        where over the Rust driver kernels (see _maxmin_ir); validity
+        propagates as AND of operand validities; invalid rows keep
+        fill values in storage and are restored as NaN by to_numpy
+        for floats, matching shift/sub semantics. Every other ufunc
+        returns NotImplemented so NumPy raises a loud TypeError
+        instead of a silent wrong result.
         """
         if method != "__call__" or kwargs.get("out") is not None:
             return NotImplemented
@@ -304,16 +305,19 @@ class Series:
 
         operands = []
         series_seen = []
+        series_at = []  # Series or None, one per operand position
         for x in inputs:
             sp = _series_payload(x)
             if sp is not None:
                 operands.append(sp)
                 series_seen.append(x)
+                series_at.append(x)
                 continue
             sv = _scalar(x)
             if sv is None:
                 return NotImplemented
             operands.append((sv, None, None))
+            series_at.append(None)
         if not series_seen:
             return NotImplemented
         arrays = []
@@ -333,8 +337,7 @@ class Series:
         # Promotion is NumPy's own: Series payloads stay in their storage
         # dtype and Python scalars pass through raw, so e.g. a float32
         # Series with scalar 0 stays float32 exactly like the oracle.
-        out = ufunc(arrays[0], arrays[1])
-        result_type = out.dtype
+        result_type = np.dtype(np.result_type(*arrays))
         base = series_seen[0]
         # Dtype policy (rule 02): the result keeps the first Series
         # operand's storage dtype, like add/sub. Silent widening to
@@ -345,10 +348,51 @@ class Series:
                 f"maximum/minimum would widen Series dtype "
                 f"{base._values.dtype} to {result_type}; refused "
                 f"(series dtype stability). Cast the operand yourself.")
-        return Series(base._kernel, base._name,
-                      np.ascontiguousarray(out, dtype=result_type), base._logical,
-                      validity=None if validity is None else np.ascontiguousarray(validity),
-                      backend=None)
+        return self._maxmin_ir(ufunc, arrays, base, validity, series_at)
+
+    def _maxmin_ir(self, ufunc, arrays, base, validity, series_at):
+        """maximum/minimum as IR compare + mask + where (Rust kernels).
+
+        maximum(x, y) = where((x > y) | isnan(x), x, y) and minimum with
+        '<'. Strict compare keeps NumPy's tie rule (the SECOND operand
+        wins, signed zero included); the isnan term is only emitted when
+        the LEFT operand is a float (NaN on the right already wins via the
+        false branch). Output validity is forced to the AND of operand
+        validities (the where contract keeps the chosen branch's, which is
+        not the ufunc's).
+        """
+        a = self._kernel.alias
+        n = len(base)
+        jobs, names = [], []
+        for i, x in enumerate(arrays):
+            tag = f"x{i}"
+            if isinstance(x, np.ndarray):
+                jobs.append(series_at[i]._source(tag))
+            else:
+                const = np.full(n, x, dtype=base._values.dtype)
+                jobs.append(a["ir_series"](tag, values=const,
+                                           dtype=base._logical))
+            names.append(tag)
+        lname, rname = names
+        jobs.append(a["ir_compare"]("cmp", lname, rname,
+                                    ">" if ufunc is np.maximum else "<"))
+        mask = "cmp"
+        if np.asarray(arrays[0]).dtype.kind == "f":
+            jobs.append(a["ir_compare"]("nan", lname, lname, "!="))
+            jobs.append(a["ir_mask"]("mx", "cmp", "nan", op="or"))
+            mask = "mx"
+        jobs.append(a["ir_where"]("w", mask, lname, rname))
+        # `where` is CPU-only, so the graph runs on the CPU driver directly -
+        # the same path shift/cumsum take - instead of Runtime.evaluate, whose
+        # backend selection costs a fixed ~700 ms on this GPU-capable host.
+        graph = a["optimize"](a["compile"](jobs))
+        bufs = a["cpu_execute"](graph["nodes"])
+        out = np.ascontiguousarray(_materialize(bufs["w"]),
+                                   dtype=base._values.dtype)
+        return Series(base._kernel, base._name, out, base._logical,
+                      validity=(None if validity is None else
+                                np.ascontiguousarray(validity)),
+                      backend="cpu")
 
     def clip(self, a_min=None, a_max=None, **kwargs):
         """Clip values to [a_min, a_max] (either bound optional).

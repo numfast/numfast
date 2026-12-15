@@ -19,12 +19,16 @@
   (payload take at int64 positions) and nf_where_i64/i32 (left-join
   effective position and miss zeroing). In those materialisation
   helpers (_select/_gather_payload/_where) NumPy only allocates output
-  buffers; it never selects or assembles a value. Two NumPy selections
-  remain outside them (pre-existing): the probe rank remap
-  (np.where(hit, rank[pos_raw], -1)) and the build sorted images
-  (np.argsort + fancy indexing). int64 keys and positions are never
-  narrowed to int32 (the generic nf_gather_* takes i32 indices and is
-  deliberately not used here).
+  buffers; it never selects or assembles a value. S10 closed the rank
+  remap as well: it is a Rust gather (nf_join_gather_i32) plus
+  nf_where_i32, and the build sort permutation is the shared Rust radix
+  argsort (nf_sort_perm_i64, identical-input measured 2.2x faster than
+  np.argsort at n=1e6). Every selection on this lane is Rust; NumPy only
+  allocates the buffers and scatters the inverse permutation.
+  int64 keys and probe positions stay int64. The int32 lanes are the
+  build permutation, the rank image and the raw right-row positions:
+  right-side rows are int32 positions by the t_pos contract (< 2**31),
+  and the generic nf_gather_* takes int32 indices.
 Dtypes: int64/int32 keys widened caller-side (uint64 past i64::MAX
 rejected, float/bool/text rejected); int32 payloads; int64 pos/chk
 accumulators; u8/bool hits. Contiguous caller-owned buffers; inputs
@@ -158,6 +162,25 @@ _dll = None
 _loaded_path = None
 _why = "unprobed"
 
+# Rank-remap switching threshold on the PROBE size n. The evidence is a
+# RANGE, not a table (two rounds: S10 and a re-measurement with the shipped
+# DLL pinned; production helpers _gather_payload + _where vs np.where;
+# identical random rank image/positions; 60% hits; fresh probe arrays per
+# rep; seeds 42/7/123; median of 15; ratio np.where/native): np.where wins
+# decisively at n=3e5 (0.52-0.59); at n>=1e6 native won on every seed in
+# both rounds (1.22-1.95); at n=900k the outcome depends on k and host -
+# k=0.1M mixed (0.93-1.48), k>=0.5M native (1.02-1.95), the margin growing
+# with the rank image size k (the build's row count, one int32 per entry).
+# The (n,k) surface is host-dependent and is documented, not encoded: a k
+# gate would lose measured wins (k=0.1M: native wins at n=2e6 in both
+# rounds, 1.34-1.95). 900k is a conservative pin, not a sharp optimum;
+# below it NumPy keeps the lane (justified fallback). Integer positions
+# only, no semantics fork.
+_RANK_REMAP_NATIVE_MIN = 900_000
+
+# Cached radix scratch (perm int32 + u64 tmp lanes), reused across builds.
+_SORT_BUF = {}
+
 
 def _lib():
     global _dll, _loaded_path, _why
@@ -199,6 +222,19 @@ def _lib():
                 fn.argtypes = [_ct.c_void_p] * 6 + [_ct.c_size_t] \
                     + [_ct.c_void_p] * 2
                 fn.restype = _ct.c_int32
+        for nm in ("nf_gather_i32", "nf_gather_i64"):
+            fn = getattr(lib, nm, None)
+            if fn is not None:
+                fn.argtypes = [_ct.c_void_p, _ct.c_void_p, _ct.c_size_t,
+                               _ct.c_void_p, _ct.c_size_t, _ct.c_void_p,
+                               _ct.c_void_p]
+                fn.restype = _ct.c_int32
+        sp = getattr(lib, "nf_sort_perm_i64", None)
+        if sp is not None:
+            sp.argtypes = [_ct.c_void_p, _ct.c_size_t, _ct.c_uint8,
+                           _ct.c_void_p, _ct.c_void_p, _ct.c_void_p,
+                           _ct.c_void_p]
+            sp.restype = _ct.c_int32
         _ = lib.nf_join_build_i64  # force Windows lookup now
         _dll, _loaded_path = lib, _DLL_PATH
         _why = "loaded:" + _DLL_PATH
@@ -263,12 +299,77 @@ def _as_i32_payload(arr, label):
     return _np.ascontiguousarray(v, dtype=_np.int32)
 
 
+def _gather(dtype, values, idx):
+    """Rust positional gather: out = values[idx] (idx int32, all-valid)."""
+    lib = _lib()
+    values = _np.ascontiguousarray(values)
+    idx = _np.ascontiguousarray(idx, dtype=_np.int32)
+    n = int(idx.size)
+    out = _np.empty(n, dtype=dtype)
+    if n == 0:
+        return out
+    lane = {_np.dtype(_np.int32): "i32", _np.dtype(_np.int64): "i64"}.get(
+        values.dtype)
+    if lane is None:
+        raise ValueError(f"join-i64 native: no gather lane for {values.dtype}")
+    vv = _ones_u8(values.size)
+    # out_valid is an OUTPUT lane: a fresh writable buffer, never the shared
+    # read-only all-ones view (the kernel writes one byte per row).
+    ov = _np.ones(n, dtype=_np.uint8)
+    fn = _need_symbol(lib, "nf_gather_" + lane)
+    rc = int(fn(values.ctypes.data, vv.ctypes.data, values.size,
+                idx.ctypes.data, n, out.ctypes.data, ov.ctypes.data))
+    if rc != 0:
+        raise RuntimeError(f"nf_gather_{lane} rc={rc}")
+    return out
+
+
+def _sort_perm(keys):
+    """Stable ascending permutation of int64 keys: Rust radix sort.
+
+    nf_sort_perm_i64 is a stable LSD radix (same order as
+    np.argsort(kind="stable")), returning int32 positions. Monotonic input
+    is short-circuited without a DLL call: np.argsort's run detection beats
+    the radix 16x there (3.9 vs 67.8 ms at n=1e6 sorted), and no sort is
+    needed at all. Scratch buffers are cached per lane and reused; the
+    returned permutation is a view into that cache, consumed synchronously
+    by the caller (gathers + inverse scatter) before any other sort call.
+    """
+    keys = _np.ascontiguousarray(keys, dtype=_np.int64)
+    n = int(keys.size)
+    if n == 0:
+        return _np.zeros(0, dtype=_np.int32)
+    if n > 1:
+        if bool(_np.all(keys[1:] >= keys[:-1])):
+            return _np.arange(n, dtype=_np.int32)
+        if bool(_np.all(keys[1:] < keys[:-1])):
+            # strictly decreasing: unique keys, so reversal is the exact
+            # stable ascending order.
+            return _np.arange(n - 1, -1, -1, dtype=_np.int32)
+    lib = _lib()
+    e = _SORT_BUF.get("i64")
+    if e is None or e["cap"] < n:
+        e = {"cap": n,
+             "perm": _np.empty(n, dtype=_np.int32),
+             "tmp0": _np.empty(n, dtype=_np.uint64),
+             "tmp1": _np.empty(n, dtype=_np.uint64),
+             "tmp_p": _np.empty(n, dtype=_np.int32)}
+        _SORT_BUF["i64"] = e
+    fn = _need_symbol(lib, "nf_sort_perm_i64")
+    rc = int(fn(keys.ctypes.data, n, 0, e["perm"].ctypes.data,
+                e["tmp0"].ctypes.data, e["tmp1"].ctypes.data,
+                e["tmp_p"].ctypes.data))
+    if rc != 0:
+        raise RuntimeError(f"nf_sort_perm_i64 rc={rc}")
+    return e["perm"][:n]
+
+
 class NativeJoinBuildI64:
     """Resident right side: Rust hash table + sorted-order images.
 
     t_keys (int64) / t_pos (int32) / t_occ (u8) lanes + cap: native
     table. u (int64 sorted keys) + pu (int32 aligned payloads) +
-    rank (int64 right-pos -> sorted-pos) + k: shared sorted images
+    rank (int32 right-pos -> sorted-pos) + k: shared sorted images
     (native probe maps raw right-pos through rank, so probe output
     indexes the sorted-unique order on every path; the serial
     nf_bsearch_i64 lane reads u directly).
@@ -299,11 +400,22 @@ class NativeJoinBuildI64:
             raise ValueError("I64Join build keys not unique: dupes collapse")
         if rc != 0:
             raise RuntimeError(f"nf_join_build_i64 rc={rc}")
-        order = _np.argsort(rk, kind="stable")
-        self.u = _np.ascontiguousarray(rk[order])
-        self.pu = _np.ascontiguousarray(rv[order])
-        self.rank = _np.empty(s, dtype=_np.int64)
-        self.rank[order] = _np.arange(s, dtype=_np.int64)
+        # Sorted images. The PERMUTATION is the shared Rust radix argsort
+        # (nf_sort_perm_i64) with a monotonic fast path: on IDENTICAL random
+        # int64 keys the full build is 1.10-1.30x faster than with
+        # np.argsort (n=1e5: 17.4 vs 19.1 ms; 3e5: 53.7 vs 64.5; 1e6: 182.6
+        # vs 238.2), while np.argsort only wins on already-sorted input
+        # (0.55x) - and there _sort_perm returns the identity in O(n)
+        # without sorting at all. Everything around it is Rust too:
+        # positional gathers for the key/payload images (nf_gather_i64/i32)
+        # and the int32-rank probe remap (nf_join_gather_i32 +
+        # nf_where_i32). NumPy only allocates the buffers and scatters the
+        # inverse permutation.
+        order = _sort_perm(rk)
+        self.u = _gather(_np.int64, rk, order)
+        self.pu = _gather(_np.int32, rv, order)
+        self.rank = _np.empty(s, dtype=_np.int32)
+        self.rank[order] = _np.arange(s, dtype=_np.int32)
         self.cap = cap
         self.k = s
         self._join_backend = "native-i64"
@@ -382,7 +494,23 @@ def _probe_sorted(build_obj, x_keys, threads=16):
         if rc != 0:
             raise RuntimeError(f"nf_join_probe_i64 rc={rc}")
         hit = _np.ascontiguousarray(hit8.astype(bool))
-        pos = _np.where(hit, build_obj.rank[pos_raw], -1).astype(_np.int64)
+        # Rank remap. Native from the measured crossover (production helpers
+        # _gather_payload + _where vs np.where, identical inputs, seeds
+        # 42/7/123): np.where wins at n=3e5 (0.52-0.59); at n>=1e6 native won
+        # in both rounds (1.22-1.95); at n=900k the outcome depends on k and
+        # host (0.93-1.48 at k=0.1M, 1.02-1.95 for k>=0.5M). The (n,k)
+        # surface is host-dependent and is documented, not encoded (see
+        # _RANK_REMAP_NATIVE_MIN). Below the threshold NumPy keeps the lane
+        # (justified fallback).
+        if n >= _RANK_REMAP_NATIVE_MIN:
+            # Misses carry pos 0, always in range: take the sorted position
+            # for every raw right-row pos with the Rust int64-position
+            # gather, then select -1 on a miss with nf_where_i32. NumPy only
+            # allocates the outputs and widens the final positions.
+            pos = _where(_gather_payload(build_obj.rank, pos_raw, threads),
+                         hit8, _np.full(n, -1, dtype=_np.int32)).astype(_np.int64)
+        else:
+            pos = _np.where(hit, build_obj.rank[pos_raw], -1).astype(_np.int64)
         return (_np.ascontiguousarray(pos),
                 _np.ascontiguousarray(hit))
     raise RuntimeError(

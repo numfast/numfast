@@ -381,6 +381,64 @@ def _coerce_int64_flat(values):
     return (flat, nonnull) if seen else None
 
 
+# Native unique gate, same measured crossover as the CPU driver's
+# _UNIQUE_NATIVE_MIN: the 4-pass LSD radix is not a win below 1e5 (and the
+# values-only kernel is not a win at low cardinality at any n), so NumPy keeps
+# the lane there. At n >= 1e5 the fused radix unique+inverse is 1.0-1.9x faster
+# for int64 dictionary payloads (measured seed 42, cardinality 100..n).
+_UNIQUE_NATIVE_MIN = 100_000
+
+# Resolved native_cpu attributes (function objects only, never None): the
+# wrappers re-probe the DLL environment per call themselves, so caching the
+# function cannot pin a stale backend, while a failed file-location fallback
+# is retried instead of cached.
+_NATIVE_ATTR_CACHE = {}
+
+
+def _native_attr(name):
+    """Attribute `name` from the CPU driver's native_cpu module, or None.
+
+    The CPU driver is a separate Builder extension: its directory is on
+    sys.path only while IT loads, so at call time the same-Extension import
+    can fail; the candidate list and the file-location fallback cover the
+    checkout and the packaged layout. Missing module/symbol -> None and the
+    caller keeps the proven NumPy path (never an error).
+    """
+    got = _NATIVE_ATTR_CACHE.get(name)
+    if got is not None:
+        return got
+    import importlib as _il
+    for _cand in ("_lib.native_cpu",
+                  "Drivers.CPU._lib.native_cpu",
+                  "src.Drivers.CPU._lib.native_cpu"):
+        try:
+            _m = _il.import_module(_cand)
+        except ImportError:
+            continue
+        got = getattr(_m, name, None)
+        if got is not None:
+            _NATIVE_ATTR_CACHE[name] = got
+            return got
+    try:
+        import importlib.util as _ilu
+        import os as _os
+        _nc = _os.path.abspath(_os.path.join(
+            _os.path.dirname(_os.path.abspath(__file__)),
+            "..", "..", "Drivers", "CPU", "_lib", "native_cpu.py"))
+        if _os.path.isfile(_nc):
+            _spec = _ilu.spec_from_file_location("_nf_native_cpu_dedup", _nc)
+            if _spec is not None and _spec.loader is not None:
+                _nm = _ilu.module_from_spec(_spec)
+                _spec.loader.exec_module(_nm)
+                got = getattr(_nm, name, None)
+                if got is not None:
+                    _NATIVE_ATTR_CACHE[name] = got
+                return got
+    except ImportError:
+        pass
+    return None
+
+
 def _encode_int64_impl(flat, nonnull, validity, format_error):
     """Sorted-unique int64 encode: codes int32[N] + lut int64[D] + validity."""
     n = flat.size
@@ -401,7 +459,19 @@ def _encode_int64_impl(flat, nonnull, validity, format_error):
                 "metadata": {"encoding": ENCODING, "d": 0, "n": int(n),
                              "sorted": True, "nulls": int(n - np.count_nonzero(eff))}}
     pos = np.nonzero(nonnull)[0]
-    uniq, inverse = np.unique(flat[nonnull], return_inverse=True)
+    uniq = inverse = None
+    _vals = flat[nonnull]
+    if _vals.size >= _UNIQUE_NATIVE_MIN:
+        _ui = _native_attr("unique_inverse")
+        if _ui is not None:
+            try:
+                _uk, _inv, _be = _ui(_vals)
+                if _be == "native":
+                    uniq, inverse = _uk, _inv.astype(np.int32, copy=False)
+            except Exception:  # noqa: BLE001 -- fallback must never raise
+                uniq = inverse = None
+    if uniq is None:
+        uniq, inverse = np.unique(_vals, return_inverse=True)
     if uniq.size > 2 ** 31 - 1:
         _err(format_error, f"dictionary_encode cardinality {uniq.size} exceeds int32.",
              "use a wider code dtype path")
@@ -933,6 +1003,10 @@ def dictionary_encode_impl(values, validity=None, format_error=None):
         pos = np.nonzero(nonnull)[0]
     else:
         # --- "U" array path: np.unique (C-speed, no Python loop) ---
+        # S10 measured the native alternative (utf8 encode + offsets +
+        # nf_unique_dict_utf8) at 0.25-0.37x of this line for n=1e5..1e6:
+        # the utf8 conversion of a fixed-width U array costs far more than
+        # np.unique's memcmp sort, so NumPy keeps this lane (justified).
         u = np.ascontiguousarray(u_all)
         uniq, inverse = np.unique(u, return_inverse=True)
         pos = np.nonzero(nonnull)[0]

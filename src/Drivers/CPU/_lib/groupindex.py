@@ -56,9 +56,15 @@ import numpy as np
 # and np.unique keeps owning the lane. Same-Extension absolute import, the
 # form the loader explicitly allows (_loader.py `_check_top`, top == "_lib").
 try:
+    from _lib.native_cpu import group_accum as _nat_group_accum
+    from _lib.native_cpu import group_ids_sorted as _nat_group_ids
+    from _lib.native_cpu import sorted_run as _nat_sorted_run
     from _lib.native_cpu import unique_inverse as _nat_unique
 except ImportError:  # noqa: I001 -- loaded by path, no extension dir on path
     _nat_unique = None
+    _nat_sorted_run = None
+    _nat_group_ids = None
+    _nat_group_accum = None
 
 # Same measured crossover the CPU driver applies to this kernel
 # (cpu.py `_UNIQUE_NATIVE_MIN`, rationale in the comment above it): the
@@ -90,11 +96,12 @@ MEM_BUDGET_BYTES = 256 * 1024 * 1024
 
 # NATIVE-ALL: retired JIT kernels deleted. Canonical replacements (same
 # contract, bit-exact):
-# - _is_sorted_nb -> inline np.all in is_sorted_early (C-speed vector pass)
+# - _is_sorted_nb -> the nf_sorted_run_* abort or one vector np.all pass
 # - _hash_fill -> unique_fallback_index (Rust unique_inverse / np.unique)
-# - _sp_* (fused sums) -> np.add.at in fused_sums_by_code (exact, repeats-safe)
-# - _sorted_1i/_sorted_1f -> flatnonzero boundaries + reduceat in
-#   sorted_fused_aggregate (exact, same accumulation order)
+# - _sp_* (fused sums) -> nf_group_accum_* in fused_sums_by_code (exact,
+#   repeats-safe; np.add.at only as the no-backend fallback)
+# - _sorted_1i/_sorted_1f -> nf_sorted_run_* in sorted_fused_aggregate
+#   (exact, same accumulation order; reduceat only as the no-backend fallback)
 
 
 def is_sorted_early(keys):
@@ -269,8 +276,9 @@ def fused_sums_by_code(keys, vcols, m):
     dense_by_code_present). vcols: 1-3 int32/int64 or float columns.
     Returns (ukeys_sorted, counts_compact, sums_compact_list) or None when
     unavailable (unsupported column mix) -- caller keeps the proven bincount
-    path. NATIVE-ALL: accumulation is np.add.at (C-speed, exact for repeated
-    codes, TRUE int64 for integer columns, float64 for float columns).
+    path. Accumulation is native nf_group_accum_* (exact int64 wrapping /
+    float64) when the backend is present, np.add.at otherwise: C-speed, exact
+    for repeated codes, TRUE int64 for integer columns, float64 for floats.
     No N-sized copies, no shift/lut/inverse; presence compacts from counts
     after the single traversal (forward-only).
     """
@@ -290,16 +298,70 @@ def fused_sums_by_code(keys, vcols, m):
     m = int(m)
     try:
         ki = np.ascontiguousarray(keys).astype(np.int64, copy=False)
-        sums_m = [(np.zeros(m, dtype=np.int64) if v.dtype.kind in "iu"
-                   else np.zeros(m, dtype=np.float64)) for v in cols]
-        for s, v in zip(sums_m, cols):
-            np.add.at(s, ki, v)
-        counts_m = np.zeros(m, dtype=np.int64)
-        np.add.at(counts_m, ki, 1)
+        sums_m = None
+        counts_m = None
+        if _nat_group_accum is not None and m <= 2 ** 31 - 1:
+            # Native dense scatter: exact int64 (wrapping) / float64 sums +
+            # counts in one Rust pass per lane, same dense-state contract as
+            # np.add.at (nf_group_accum_* zeroes and overwrites [0, m)).
+            try:
+                k32 = np.ascontiguousarray(ki, dtype=np.int32)
+                sums_m = []
+                for v in cols:
+                    lane = "i64" if v.dtype.kind in "iu" else "f64"
+                    vv = v.astype(np.int64 if lane == "i64" else np.float64,
+                                 copy=False)
+                    acc = _nat_group_accum(k32, vv, None, m, lane)
+                    sums_m.append(acc["sums"])
+                    if counts_m is None:
+                        counts_m = acc["counts"]
+            except (RuntimeError, ValueError):
+                sums_m, counts_m = None, None
+        if sums_m is None:
+            sums_m = [(np.zeros(m, dtype=np.int64) if v.dtype.kind in "iu"
+                       else np.zeros(m, dtype=np.float64)) for v in cols]
+            for s, v in zip(sums_m, cols):
+                np.add.at(s, ki, v)
+            counts_m = np.zeros(m, dtype=np.int64)
+            np.add.at(counts_m, ki, 1)
     except (MemoryError, ValueError, OverflowError):
         return None
     ukeys = np.flatnonzero(counts_m > 0).astype(np.int64)
     return ukeys, counts_m[ukeys], [s[ukeys] for s in sums_m]
+
+
+def _key_i64_ordered(keys):
+    """Order-preserving int64 view of an integer key column (adaptation).
+
+    Signed int64 passes through; uint64 flips the sign bit (its unsigned
+    order becomes the signed order of the flipped words); everything else
+    widens exactly. No value is changed, only the representation.
+    """
+    keys = np.asarray(keys)
+    if keys.dtype == np.int64:
+        return keys
+    if keys.dtype == np.uint64:
+        return (keys ^ np.uint64(1 << 63)).view(np.int64)
+    return keys.astype(np.int64)
+
+
+def _key_i32_ordered(keys):
+    """int32 view preserving order+equality, or None (adaptation only).
+
+    Narrow signed/unsigned dtypes and int32 itself always fit; wider
+    dtypes fit only when the observed range is inside int32.
+    """
+    keys = np.asarray(keys)
+    if keys.dtype == np.int32:
+        return keys
+    if keys.dtype.itemsize <= 2:
+        return keys.astype(np.int32)
+    if keys.size == 0:
+        return keys.astype(np.int32)
+    mn, mx = int(keys.min()), int(keys.max())
+    if mn >= -(2 ** 31) and mx <= 2 ** 31 - 1:
+        return keys.astype(np.int32)
+    return None
 
 
 def sorted_fused_aggregate(keys, vcols):
@@ -312,6 +374,13 @@ def sorted_fused_aggregate(keys, vcols):
     (gi, counts, sums_list) with gi strategy "sorted"; starts is None by
     design (no second traversal needs boundaries -- the fused branch consumes
     sums out-of-band and never calls reduceat).
+
+    Native: one Rust pass (nf_sorted_run_*) both probes sortedness (the
+    kernel aborts on a regressing key) and accumulates the runs; keys
+    representable in int32 take that lane directly. Wider keys take
+    nf_group_id_sorted_i64 + nf_group_accum_* after a vectorized sortedness
+    probe (the id kernel requires sorted input). The NumPy reduceat chain
+    stays only as the no-backend fallback (loaded by path / old DLL).
     """
     import time as _time
     keys = np.asarray(keys)
@@ -326,10 +395,43 @@ def sorted_fused_aggregate(keys, vcols):
     if keys.dtype.kind not in "iu":
         return False, None, 0.0, 0.0
     sig = "i" if v.dtype.kind in "iu" else "f"
-    # NATIVE-ALL: sorted-run aggregation is numpy-native (C-speed, exact):
+    t0 = _time.perf_counter()
+    if _nat_sorted_run is not None:
+        try:
+            k32 = _key_i32_ordered(keys)
+            if k32 is not None:
+                got = _nat_sorted_run(k32, v)
+                if got is None:
+                    return False, None, (_time.perf_counter() - t0) * 1000, 0.0
+                ukeys, sums, counts = got
+                agg_ms = (_time.perf_counter() - t0) * 1000
+                gi = {"strategy": "sorted", "ukeys": ukeys, "starts": None,
+                      "inverse": None, "n": n}
+                return True, (gi, counts, sums), 0.0, agg_ms
+            if _nat_group_ids is not None and _nat_group_accum is not None:
+                if not bool(np.all(keys[1:] >= keys[:-1])):
+                    return False, None, (_time.perf_counter() - t0) * 1000, 0.0
+                k64 = np.ascontiguousarray(_key_i64_ordered(keys))
+                gid, ukey_c, ng = _nat_group_ids(k64, n, 1)
+                uk = ukey_c[0]
+                if keys.dtype == np.uint64:
+                    # The grouping ran on sign-flipped words (unsigned order as
+                    # signed); the public ukey is the plain int64 cast of the
+                    # original key, as the NumPy lane produced.
+                    uk = (uk.view(np.uint64) ^ np.uint64(1 << 63)).view(np.int64)
+                v64 = (v.astype(np.int64) if sig == "i"
+                       else v.astype(np.float64))
+                acc = _nat_group_accum(gid, v64, None, ng,
+                                       "i64" if sig == "i" else "f64")
+                agg_ms = (_time.perf_counter() - t0) * 1000
+                gi = {"strategy": "sorted", "ukeys": uk, "starts": None,
+                      "inverse": None, "n": n}
+                return True, (gi, acc["counts"], acc["sums"]), 0.0, agg_ms
+        except (MemoryError, ValueError, OverflowError, RuntimeError):
+            return False, None, (_time.perf_counter() - t0) * 1000, 0.0
+    # NATIVE-ALL fallback: no backend -> numpy-native chain (C-speed, exact):
     # one vector sortedness check, run boundaries via flatnonzero, per-run
     # sums via reduceat (same accumulation order as the retired kernel).
-    t0 = _time.perf_counter()
     try:
         if not bool(np.all(keys[1:] >= keys[:-1])):
             return False, None, (_time.perf_counter() - t0) * 1000, 0.0

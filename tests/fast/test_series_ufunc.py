@@ -92,10 +92,13 @@ def test_clip_min_max_aliases_and_unknown_kwargs():
         s.clip(0, 1, axis=0)
 
 
-def test_result_backend_is_host_not_cpu():
+def test_result_backend_is_cpu_after_ir_lowering():
+    # S10: maximum/minimum are lowered to IR compare+mask+where and run on
+    # the CPU driver, so the result reports the backend that produced it
+    # (it used to be a pure-NumPy host computation with backend None).
     s = nf.from_numpy(np.array([3.0, -1.0, 2.0], dtype=np.float32))
     got = np.maximum(s, 0)
-    assert got.backend is None
+    assert got.backend == "cpu"
 
 
 def test_dtype_widening_refused():
