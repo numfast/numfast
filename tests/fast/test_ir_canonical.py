@@ -61,6 +61,13 @@ def fixtures():
         N.ir_series("k", np.array([3, 1, 3], np.int32), "int32"),
         N.ir_unique_inverse("u", "k"),
     ]
+    # S12: dictionary membership is one node over int32 codes - O(K) params
+    # {d, ranks}, never the dictionary and never the N values.
+    out["isin_chain"] = [
+        N.ir_series("s", np.array([1, 0, 2, 1], np.int32), "int32",
+                    validity=np.array([1, 0, 1, 1], np.uint8)),
+        N.ir_isin("o", "s", 3, [0, 2]),
+    ]
     return out
 
 

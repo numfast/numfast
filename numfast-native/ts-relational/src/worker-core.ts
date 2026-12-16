@@ -36,6 +36,7 @@ const REQUIRED = [
 export const OPS = [
   "series", "map", "compare", "mask", "filter", "where", "gather", "slice",
   "sort", "cumsum", "shift", "reduce", "group", "join", "lookup", "rolling",
+  "isin",
 ];
 
 export function seriesToWire(s: Series): SeriesWire {

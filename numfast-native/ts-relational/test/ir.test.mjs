@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  canonicalIR, irCompare, irCumsum, irFilter, irMap, irRollingAgg, irSeries,
-  irShift, irText, irUniqueInverse, irWhere, validateIR, IRValidationError,
-  IR_VERSION,
+  canonicalIR, irCompare, irCumsum, irFilter, irIsin, irMap, irRollingAgg,
+  irSeries, irShift, irText, irUniqueInverse, irWhere, validateIR,
+  IRValidationError, IR_VERSION,
 } from "../dist/ir.js";
 
 const GOLDEN = JSON.parse(readFileSync(
@@ -52,6 +52,10 @@ function fixtures() {
     unique_chain: [
       irSeries("k", i32([3, 1, 3]), "int32"),
       irUniqueInverse("u", "k"),
+    ],
+    isin_chain: [
+      irSeries("s", i32([1, 0, 2, 1]), "int32", new Uint8Array([1, 0, 1, 1])),
+      irIsin("o", "s", 3, [0, 2]),
     ],
   };
 }

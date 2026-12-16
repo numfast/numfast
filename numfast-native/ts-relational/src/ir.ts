@@ -181,6 +181,38 @@ export function irUniqueInverse(out: string, inp: string): IRNode {
   return { op: "unique_inverse", inputs: [inp], params: {}, out };
 }
 
+/**
+ * Dictionary membership over int32 codes (Python `ir_isin`).
+ *
+ * `codes` is a TEXT column's int32 dictionary codes in the current row space,
+ * `d` the dictionary length, `ranks` the ascending unique dictionary ranks of
+ * the needles. Params are O(K) ints: the executor builds the D-entry LUT.
+ */
+export function irIsin(out: string, codes: string, d: number, ranks: number[]): IRNode {
+  if (typeof codes !== "string" || codes.length === 0) {
+    throw new IRValidationError("isin input must be a non-empty series name");
+  }
+  if (!Number.isInteger(d) || d < 0) {
+    throw new IRValidationError(`isin d must be an int >= 0, got ${String(d)}`);
+  }
+  let prev = -1;
+  for (const r of ranks) {
+    if (!Number.isInteger(r)) {
+      throw new IRValidationError(`isin ranks must be ints, got ${String(r)}`);
+    }
+    if (r <= prev) {
+      throw new IRValidationError(
+        `isin ranks must be strictly ascending and unique, got [${ranks.join(",")}]`);
+    }
+    if (r >= d) {
+      throw new IRValidationError(
+        `isin rank ${r} is outside the dictionary (d=${d})`);
+    }
+    prev = r;
+  }
+  return { op: "isin", inputs: [codes], params: { d, ranks: [...ranks] }, out };
+}
+
 /** agg: 0 sum, 1 mean, 2 min, 3 max, 4 stddev (ABI v2 typed codes). */
 export function irRollingAgg(out: string, inp: string, agg: number,
                              window: number, minPeriods: number): IRNode {

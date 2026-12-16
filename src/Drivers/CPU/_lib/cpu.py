@@ -1208,6 +1208,13 @@ def _gather_ref(values, indices, err):
     return values[idx]
 
 
+def _first_bad_code(codes, d):
+    """First int32 code outside [0, d), or None (the named isin error detail)."""
+    a = np.asarray(codes)
+    bad = np.flatnonzero((a < 0) | (a >= int(d)))
+    return int(a[bad[0]]) if bad.size else None
+
+
 def _sort_key_array(col, err, what):
     """Sortable key column normalized to a Rust sort lane (C-speed).
 
@@ -3668,6 +3675,80 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             bufs[p["out"]] = r
             if v_valid is not None:
                 bufs[p["out"] + "#validity"] = ov
+        elif op == "isin":
+            # Dictionary membership over int32 codes (Semantic/IR ir_isin):
+            # a D-entry u8 LUT gathered by the codes (nf_gather_u8) and gated
+            # by the codes' validity (nf_mask_and). Memory is O(D), never
+            # O(N) beyond the two output buffers; no new ABI export.
+            src_name = p["inputs"][0]
+            codes = np.asarray(bufs[src_name])
+            if codes.dtype != np.int32:
+                raise err(
+                    f"isin: input must be int32 dictionary codes, got "
+                    f"{codes.dtype}",
+                    fix="pass a TEXT column's codes")
+            d = int(params["d"])
+            ranks = [int(r) for r in params["ranks"]]
+            valid = bufs.get(src_name + "#validity")
+            valid = (None if valid is None
+                     else np.ascontiguousarray(np.asarray(valid, dtype=bool).ravel()))
+            n = int(codes.size)
+            if n == 0:
+                data = np.zeros(0, dtype=bool)
+            elif d == 0:
+                # Empty dictionary (owner decision): no entry can be a member.
+                # An all-NULL column answers all-false and KEEPS its NULL
+                # validity. A VALID row carrying a code is an internal
+                # contract violation - a valid code would have to be in
+                # [0, 0) - and is a NAMED error, never a silent all-false and
+                # never an index into a zero-length LUT (none is built here).
+                if valid is None:
+                    bad = int(codes[0]) if n else 0
+                    raise err(
+                        f"isin: code {bad} is outside the dictionary (d=0)",
+                        fix="pass a column whose dictionary contains its "
+                            "valid codes")
+                if bool(valid.any()):
+                    raise err(
+                        f"isin: code {int(codes[valid][0])} is outside the "
+                        "dictionary (d=0)",
+                        fix="pass a column whose dictionary contains its "
+                            "valid codes")
+                data = np.zeros(n, dtype=bool)
+            else:
+                lut = np.zeros(d, dtype=np.uint8)
+                lut[ranks] = 1
+                try:
+                    data_u8, _ = _native_gather(lut, codes)
+                except (TypeError, ValueError):
+                    # An out-of-range code can sit on a NULL row too, where the
+                    # placeholder is meaningless: retry with invalid rows
+                    # zeroed, and only then is any out-of-range code a real
+                    # violation on a VALID row.
+                    if valid is not None:
+                        codes_safe = _native_zero_invalid(codes, valid)
+                        try:
+                            data_u8, _ = _native_gather(lut, codes_safe)
+                        except (TypeError, ValueError):
+                            bad = _first_bad_code(codes_safe, d)
+                            raise err(
+                                f"isin: code {bad} is outside the dictionary "
+                                f"(d={d})",
+                                fix="pass a column whose dictionary contains "
+                                    "its valid codes") from None
+                    else:
+                        bad = _first_bad_code(codes, d)
+                        raise err(
+                            f"isin: code {bad} is outside the dictionary "
+                            f"(d={d})",
+                            fix="pass a column whose dictionary contains its "
+                                "valid codes") from None
+                data = np.asarray(data_u8, dtype=np.uint8).view(np.bool_)
+                if valid is not None:
+                    data = _native_mask_and(data, valid)
+            bufs[p["out"]] = data
+            if valid is not None:
+                bufs[p["out"] + "#validity"] = valid
         elif op == "sort":
             cols = [_sort_key_array(bufs[i], err, f"sort key '{i}'")
                     for i in p["inputs"]]
@@ -4582,7 +4663,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
         else:
             raise err(
                 f"CPU driver: unsupported op '{op}'",
-                fix="capability covers series/map/compare/filter/mask/where/gather/sort/slice/reduce/rolling_sum/shift/cumsum/groupby/groupby_multi/group_count_distinct/pack_keys/encode_pattern/text_length/text_contains/text_startswith/text_endswith/text_equals/text_regex_replace/rng_fill_i32/rng_fill_f64/rng_sample_no_replace/rng_permutation/rng_compat/map_round/unique_inverse/unique/lookup",
+                fix="capability covers series/map/compare/filter/mask/where/gather/sort/slice/reduce/rolling_sum/shift/cumsum/groupby/groupby_multi/group_count_distinct/pack_keys/encode_pattern/text_length/text_contains/text_startswith/text_endswith/text_equals/text_regex_replace/rng_fill_i32/rng_fill_f64/rng_sample_no_replace/rng_permutation/rng_compat/map_round/unique_inverse/unique/lookup/isin",
             )
     return bufs
 
@@ -4595,7 +4676,8 @@ def cpu_capability_impl():
                 "text_length", "text_contains", "text_startswith", "text_endswith",
                 "text_equals", "text_regex_replace",
                 "rng_fill_i32", "rng_fill_f64", "rng_sample_no_replace", "rng_permutation",
-                "rng_compat", "map_round", "unique_inverse", "unique", "lookup"],
+                "rng_compat", "map_round", "unique_inverse", "unique", "lookup",
+                "isin"],
         "max_dispatch": {"x": 2 ** 31 - 1, "y": 65535, "z": 65535},
         "max_buffer_bytes": 2 ** 31 - 1,
         "chunkable_hints": {"series": True, "map": True, "compare": True,
@@ -4611,6 +4693,7 @@ def cpu_capability_impl():
                             "rng_fill_i32": True, "rng_fill_f64": True,
                             "rng_sample_no_replace": False, "rng_permutation": False,
                             "rng_compat": False, "map_round": True,
-                            "unique_inverse": False, "unique": False, "lookup": False},
+                            "unique_inverse": False, "unique": False, "lookup": False,
+                            "isin": True},
         "note": "skeleton CPU-oracle: permissive placeholder limits",
     }

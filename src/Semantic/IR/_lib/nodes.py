@@ -524,6 +524,49 @@ def ir_text_equals(out, values, key):
             "params": {"values": _keep_column(values), "key": key}, "out": out}
 
 
+def ir_isin(out, codes, d, ranks):
+    """Dictionary membership over int32 codes -> BoolMask.
+
+    Point membership of a TEXT column in a set of strings, resolved to the
+    column's OWN dictionary: `codes` are the int32 dictionary codes of a text
+    column in the CURRENT row space (filter/sort/slice preserve the
+    dictionary), `d` is the dictionary length and `ranks` are the dictionary
+    ranks of the needles - ascending, unique, each in [0, d). Needles absent
+    from the dictionary are dropped by the caller; `[]` is legal and answers
+    all-false.
+
+    Output: bool data plus a validity sidecar equal to the input's (NULL rows
+    stay UNKNOWN with data 0, never a match). Params are O(K) ints, never
+    N-sized, and the executor builds a D-entry LUT - memory proportional to
+    the dictionary, never to the row count.
+
+    Invariants: exactly one input, its codes int32; `d` an int >= 0; `ranks`
+    strictly ascending ints in [0, d). Codes on VALID rows must be in [0, d)
+    (a named error at execute, never an out-of-bounds gather); a NULL row's
+    placeholder code is ignored by the validity gate.
+    """
+    if not isinstance(codes, str) or not codes:
+        raise _err(f"isin input must be a non-empty series name, got {codes!r}.",
+                   "pass the int32 dictionary codes of a text column")
+    if isinstance(d, bool) or not isinstance(d, int) or d < 0:
+        raise _err(f"isin d must be an int >= 0 (dictionary length), got {d!r}.",
+                   "pass len(dictionary)")
+    rk = list(ranks)
+    for r in rk:
+        if isinstance(r, bool) or not isinstance(r, int):
+            raise _err(f"isin ranks must be ints, got {r!r}.",
+                       "pass dictionary ranks (ints)")
+    if rk != sorted(set(rk)):
+        raise _err(f"isin ranks must be strictly ascending and unique, got {rk!r}.",
+                   "pass sorted(set(ranks))")
+    bad = [r for r in rk if r < 0 or r >= d]
+    if bad:
+        raise _err(f"isin rank {bad[0]} is outside the dictionary (d={d}).",
+                   "resolve ranks against the same dictionary as the codes")
+    return {"op": "isin", "inputs": [codes],
+            "params": {"d": d, "ranks": rk}, "out": out}
+
+
 def ir_text_regex_replace(out, values, pattern, repl):
     """TEXT regexp_replace -> TEXT (chunkable=true, CPU-only v1).
 

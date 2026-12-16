@@ -557,8 +557,33 @@ def lookup(columns):
             type(probe)("k", "int64", [len(uniq)])]
 
 
-# ----------------------------------------------------------------- rolling
+# ------------------------------------------------------------------- isin
 
+def isin(columns, source, needles, out=None):
+    """Python contract of the `isin` IR node: decoded-value set membership.
+
+    The node semantics is TOTAL: an empty needle set answers data 0 with the
+    input validity (`x in {}` is false). The public facade adds the empty-list
+    refusal on top - that is a surface rule, not the node's.
+
+    A valid row is a hit iff its decoded dictionary value is in the needle
+    set; a NULL row stays UNKNOWN (data 0, validity 0) and never matches. A
+    NULL needle is refused (SQL `IN (NULL)` would be a second 3VL rule).
+    """
+    col = next(c for c in columns if c.name == source)
+    for v in needles:
+        if v is None:
+            raise ValueError("isin: a NULL needle is refused")
+        if not isinstance(v, str):
+            raise ValueError(f"isin: needle {v!r} is not a str")
+    want = set(needles)
+    v = valid_mask(col)
+    data = [1 if v[i] and col.dictionary[col.values[i]] in want else 0
+            for i in range(col.rows)]
+    return [type(col)(out or source, "bool", data, col.validity)]
+
+
+# ----------------------------------------------------------------- rolling
 def rolling(dtype, values, validity, agg, window, min_periods):
     """Trailing-window aggregate (WINDOW_CONTRACT): NULL rows are skipped,
     min_periods counts VALID observations, a valid NaN is an observation and

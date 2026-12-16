@@ -41,6 +41,7 @@ NODE_ALIAS = {
     "text_startswith": "ir_text_startswith",
     "text_endswith": "ir_text_endswith",
     "text_equals": "ir_text_equals",
+    "isin": "ir_isin",
 }
 
 PREPASS_ALIAS = {

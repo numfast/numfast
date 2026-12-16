@@ -104,6 +104,13 @@
         "key": {"type": "scalar", "required": true}
       }
     },
-    "unique_inverse": {"inputs": 1, "params": {}}
+    "unique_inverse": {"inputs": 1, "params": {}},
+    "isin": {
+      "inputs": 1,
+      "params": {
+        "d": {"type": "int", "required": true},
+        "ranks": {"type": "buffer", "required": true}
+      }
+    }
   }
 }

@@ -420,7 +420,9 @@ still in hand, both before any node is emitted:
   out-of-window int literal, or an out-of-window int64 Series on the right;
 * `Chain._refuse_int32_bin` (`src/Semantic/TableExpr/_lib/chain.py`) — the same
   two integer cases on the `bin` family, reusing the out-of-graph `material()`
-  read that `_bind_isin` and `_refuse_null_key` already perform.
+  read that `_refuse_null_key` already performs (`_bind_isin` performed the
+  same read before S12 replaced its lowering with one `isin` node over
+  dictionary codes).
 
 Both name the offending value (including the value it narrows to, computed and
 shown), the operator, the int32 window, and the fix. The window itself lives in

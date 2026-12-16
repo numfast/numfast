@@ -12,9 +12,10 @@
 import type { LogicalDType } from "./dtypes.js";
 import { c, Expr, exprKey, ROLLING_AGG_CODE, ValueError, type RollingAgg } from "./expr.js";
 import {
-  IRValidationError, irCompare, irCumsum, irFilter, irGather, irMap, irMask,
-  irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort, irText, irWhere,
-  type CmpOp, type IRNode, type MapFn, type MaskOp, type ReduceOp, type TextOp,
+  IRValidationError, irCompare, irCumsum, irFilter, irGather, irIsin, irMap,
+  irMask, irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort, irText,
+  irWhere, type CmpOp, type IRNode, type MapFn, type MaskOp, type ReduceOp,
+  type TextOp,
 } from "./ir.js";
 import type { Series } from "./series.js";
 import { Table } from "./table.js";
@@ -82,6 +83,62 @@ const _GROUP_AGGS = new Set<GroupAgg>(
 const _PROMOTE: LogicalDType[] = [
   "bool", "int32", "int64", "float32", "float64",
 ];
+
+//: S12 adaptive needle->rank threshold (owner decision 2026-12-16). Below it
+//: the O(D) Map stays exactly as before; at or above it the dictionary is
+//: scanned once (O(D) comparisons, no allocation) and - when it is already
+//: ascending, the engine's normal shape - every needle is one binary search.
+//: Measured in Node (S12_ISIN_BENCH.md "Rank resolution"): at D = 100 the
+//: scan+bisect policy is 2-3 us against 5 us for the Map; below it the two
+//: are equal within noise; at D = 1e6 (ascending) it is 12-13 ms against
+//: 175-180 ms. No index is cached here: the scan is cheap and stateless, so
+//: there is no identity/lifetime question.
+const _RANK_SORTED_MIN = 100;
+
+/**
+ * True when `dict` is strictly ascending.
+ *
+ * UTF-16 code-unit order is a total order consistent with string equality, so
+ * it is a valid binary-search order. It is NOT the code-point canonicalization
+ * of a needle set (S12_ISIN_CONTRACT 2.6): ranks are sorted numerically.
+ */
+function _ascendingUnique(dict: readonly string[]): boolean {
+  for (let i = 1; i < dict.length; i++) {
+    if (dict[i - 1] >= dict[i]) return false;
+  }
+  return true;
+}
+
+/** Needle strings -> ascending unique dictionary ranks (exact equality). */
+function _resolveRanks(dict: readonly string[], needles: readonly string[],
+                      name: string): number[] {
+  const d = dict.length;
+  if (d >= _RANK_SORTED_MIN && _ascendingUnique(dict)) {
+    const out = new Set<number>();
+    for (const n of needles) {
+      let lo = 0, hi = d;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (dict[mid] < n) lo = mid + 1; else hi = mid;
+      }
+      if (lo < d && dict[lo] === n) out.add(lo);
+    }
+    return [...out].sort((x, y) => x - y);
+  }
+  const rank = new Map<string, number>();
+  dict.forEach((v, i) => {
+    if (rank.has(v)) {
+      throw new ValueError(
+        `isin: dictionary of text column '${name}' has the ` +
+        `duplicate entry '${v}' (ranks ${rank.get(v)} and ${i}); codes ` +
+        "would be ambiguous. Fix: dedupe the dictionary.");
+    }
+    rank.set(v, i);
+  });
+  return [...new Set(needles.map((v) => rank.get(v))
+    .filter((r): r is number => r !== undefined))].sort((x, y) => x - y);
+}
+
 
 /** NumPy-compatible promotion of two logical dtypes (design D). */
 export function resultType(a: LogicalDType, b: LogicalDType): LogicalDType {
@@ -264,6 +321,7 @@ export class Chain {
         const [op] = expr.arg as [TextOp, string | null];
         return op === "length" ? "int32" : "bool";
       }
+      case "isin": return "bool";
       case "reduce": {
         const [src, op] = expr.arg as [Expr, string];
         const sd = this.dtypeOf(src);
@@ -390,6 +448,30 @@ export class Chain {
           : Uint8Array.from(col.series.validity, (v) => (v ? 0 : 1));
         const out = this._next("nl");
         this._emit(irSeries(out, mask, "bool"));
+        return { node: out, dtype: "bool" };
+      }
+      case "isin": {
+        // Point membership over dictionary codes: the needle strings are
+        // resolved HERE against the column's OWN dictionary into ranks, and
+        // the node carries {d, ranks} - O(K) ints. Codes and dictionary stay
+        // in the same row space through filter/sort/limit (gather/filter/
+        // slice preserve the dictionary), so this works after them, unlike
+        // the text nodes that carry decoded values.
+        const col = this._col(expr.name!);
+        if (col.dtype !== "text") {
+          throw new ValueError(
+            `isin v0 lowers through the dictionary path only; ` +
+            `'${expr.name}' is ${col.dtype}. Fix: filter on a text column.`);
+        }
+        const dict = col.series?.dictionary ?? null;
+        if (dict === null) {
+          throw new ValueError(
+            `isin: text column '${expr.name}' carries no dictionary. ` +
+            "Fix: pass the dictionary with the Series.");
+        }
+        const ranks = _resolveRanks(dict, expr.arg as string[], expr.name!);
+        const out = this._next("isin");
+        this._emit(irIsin(out, col.node, dict.length, ranks));
         return { node: out, dtype: "bool" };
       }
       case "where": {

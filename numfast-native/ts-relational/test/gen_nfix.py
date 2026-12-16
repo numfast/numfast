@@ -17,7 +17,7 @@ from pathlib import Path
 from nfix import Column, OPS, write_record
 from oracle import (
     astype, compare_values, cumsum_values, filter_rows, gather_cols, group,
-    join, lookup, rolling,
+    isin, join, lookup, rolling,
     map_values, mask_not, mask_values, promote, reduce_value, shift_values,
     sort_perm, valid_mask, where_values,
 )
@@ -212,6 +212,12 @@ def run_case(op, params, inputs):
         return [Column(out, a.dtype, uniq),
                 Column(out + "#inv", "int64", inv),
                 Column(out + "#ng", "int64", [len(uniq)])]
+    if op == "isin":
+        # S12: decoded-value set membership. The oracle defines the IR node,
+        # which is TOTAL for an empty needle set; the public facade's refusal
+        # of the empty list is a surface rule, pinned by unit tests.
+        return isin(inputs, params["source"], params["needles"],
+                    params.get("out"))
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -247,6 +253,18 @@ TEXT = Column("t", "text", [0, 1, 0, 1], dictionary=["x", "y"])
 TEXT_U = Column("t", "text", [0, 1, 2, 3, 4],
                 dictionary=["abc", "héllo", "😀x", "", "z"],
                 validity=[1, 1, 1, 1, 0])
+
+#: S12 isin fixtures: text columns are int32 dictionary codes.
+ISIN_TEXT = Column("t", "text", [0, 1, 2, 0, 1], dictionary=["a", "b", "c"])
+ISIN_NULLS = Column("t", "text", [0, 1, 2, 0], validity=[1, 0, 1, 0],
+                    dictionary=["a", "b", "c"])
+#: non-BMP emoji, a combining sequence vs its precomposed form (no
+#: normalization), and the empty string; the last row is NULL.
+ISIN_UNICODE = Column("t", "text", [0, 1, 2, 3, 0], validity=[1, 1, 1, 1, 0],
+                      dictionary=["😀", "e\u0301", "é", ""])
+#: A dictionary whose code order is NOT the text order.
+ISIN_UNSORTED = Column("t", "text", [0, 1, 2], dictionary=["z", "a", "m"])
+ISIN_K64_DICT = [f"v{i}" for i in range(100)]
 
 NUM_TABLE = [INT32, I64, F32, F64, BOOL, TEXT]
 
@@ -775,6 +793,54 @@ CASES = [
      [Column("b", "bool", [1, 0, 1, 1])]),
     ("reduce", "reduce_max_i64", {"op": "max", "source": "l"},
      [Column("l", "int64", [2 ** 63 - 1, -(2 ** 63), 5])]),
+    # ---- isin (S12): dictionary membership over int32 codes ---------------
+    # The public isin resolves needle strings against the column's OWN
+    # dictionary into ranks; the node stores only {d, ranks}. A valid row is
+    # a hit iff its decoded value is in the needle set; a NULL row stays
+    # UNKNOWN (data 0, validity 0). `replay: ir` marks the empty needle set,
+    # which the PUBLIC facade refuses but the IR node defines.
+    ("isin", "isin_basic",
+     {"source": "t", "needles": ["a", "c"], "out": "o"}, [ISIN_TEXT]),
+    ("isin", "isin_no_dictionary_hit",
+     {"source": "t", "needles": ["zzz"], "out": "o"}, [ISIN_TEXT]),
+    ("isin", "isin_nulls",
+     {"source": "t", "needles": ["a", "b"], "out": "o"}, [ISIN_NULLS]),
+    ("isin", "isin_duplicate_needles",
+     {"source": "t", "needles": ["b", "b", "a", "a"], "out": "o"},
+     [ISIN_TEXT]),
+    ("isin", "isin_empty_needles_ir",
+     {"source": "t", "needles": [], "out": "o", "replay": "ir"},
+     [ISIN_TEXT]),
+    ("isin", "isin_empty_column",
+     {"source": "t", "needles": ["a"], "out": "o"},
+     [Column("t", "text", [], dictionary=["a"])]),
+    ("isin", "isin_empty_dictionary",
+     {"source": "t", "needles": ["a"], "out": "o"},
+     [Column("t", "text", [0, 0], validity=[0, 0], dictionary=[])]),
+    ("isin", "isin_empty_strings",
+     {"source": "t", "needles": [""], "out": "o"},
+     [Column("t", "text", [0, 0], validity=[1, 0], dictionary=[""])]),
+    ("isin", "isin_unicode",
+     {"source": "t", "needles": ["😀", "é", ""], "out": "o"}, [ISIN_UNICODE]),
+    ("isin", "isin_mixed_present_absent",
+     {"source": "t", "needles": ["zzz", "a"], "out": "o"}, [ISIN_TEXT]),
+    ("isin", "isin_after_filter",
+     {"source": "t", "needles": ["c", "a"], "out": "o"},
+     [Column("t", "text", [2, 0, 2], dictionary=["a", "b", "c"])]),
+    ("isin", "isin_after_sort_slice",
+     {"source": "t", "needles": ["b", "c"], "out": "o"},
+     [Column("t", "text", [2, 0, 1], validity=[1, 1, 0],
+             dictionary=["a", "b", "c"])]),
+    ("isin", "isin_k64",
+     {"source": "t", "needles": [f"v{i}" for i in range(64)], "out": "o"},
+     [Column("t", "text", [0, 64, 63, 5, 99, 1], dictionary=ISIN_K64_DICT)]),
+    ("isin", "isin_all_hits",
+     {"source": "t", "needles": ["a", "b", "c"], "out": "o"}, [ISIN_TEXT]),
+    ("isin", "isin_unsorted_dictionary",
+     {"source": "t", "needles": ["a", "z"], "out": "o"}, [ISIN_UNSORTED]),
+    ("isin", "isin_null_needle_error",
+     {"source": "t", "needles": ["a", None], "out": "o",
+      "expect_error": "NULL needle"}, [ISIN_TEXT]),
 ]
 
 
@@ -782,7 +848,21 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     manifest = []
     for op, fid, params, inputs in CASES:
-        outputs = run_case(op, params, inputs)
+        if params.get("expect_error"):
+            # An error record pins a REFUSAL: no outputs, and the generator
+            # itself must see the named error (never a silent value).
+            try:
+                run_case(op, params, inputs)
+            except ValueError as e:
+                if params["expect_error"] not in str(e):
+                    raise AssertionError(
+                        f"{fid}: refusal {e!r} does not name "
+                        f"{params['expect_error']!r}") from None
+            else:
+                raise AssertionError(f"{fid}: expected a refusal, none raised")
+            outputs = []
+        else:
+            outputs = run_case(op, params, inputs)
         path = OUT / f"{fid}.nfix"
         write_record(path, OPS.index(op), params, inputs, outputs)
         manifest.append({"file": f"{fid}.nfix", "op": op,

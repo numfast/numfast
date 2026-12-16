@@ -72,6 +72,7 @@ OPS = [
     "rolling",
     "text",
     "unique",
+    "isin",
 ]
 
 

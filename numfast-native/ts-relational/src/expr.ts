@@ -13,7 +13,7 @@
 
 export type ExprKind =
   | "col" | "bin" | "cmp" | "logic" | "where" | "scan" | "rolling"
-  | "null" | "reduce" | "text";
+  | "null" | "reduce" | "text" | "isin";
 
 export type BinFn = "add" | "sub" | "mul" | "truediv" | "mod" | "pow";
 export type CmpFn = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
@@ -109,6 +109,75 @@ export class Expr {
     return new Expr("text", this._textSource(), ["equals", _needle(value, "value")]);
   }
 
+  // -- set membership ---------------------------------------------------
+  /**
+   * Point membership of this TEXT column in a collection of str.
+   *
+   * The needles are a SET: duplicates collapse and order is irrelevant, so
+   * the expression stores the canonical sorted-unique form (code-point
+   * order) and `isin(["b","a","a"])` is the SAME expression as
+   * `isin(["a","b"])` - same `exprKey`, same memo slot, same IR node.
+   *
+   * Refused by name: a bare string (it is a sequence of characters), a NULL
+   * needle (SQL `IN (NULL)` would make non-matches UNKNOWN - a second 3VL
+   * rule on the needle side), a non-str needle, a Series of needles (that is
+   * column-vs-column membership: `lookup`/`join`), a non-iterable scalar and
+   * a derived-expression operand (only a column reference has a dictionary).
+   */
+  isin(values: Iterable<string>): Expr {
+    if (this.kind !== "col" || this.name === null) {
+      throw new ValueError(
+        `isin needs a column reference, got ${this.toString()}: the operand ` +
+        "would be silently ignored. Fix: derive('s', ...) first, then " +
+        "c('s').isin([...]).");
+    }
+    if (typeof values === "string") {
+      throw new ValueError(
+        `isin on column '${this.name}' got the bare string '${values}': a ` +
+        "str is a sequence of characters, so it would split into " +
+        `[${[...values].slice(0, 8).map((x) => `'${x}'`).join(",")}]. ` +
+        `Fix: pass a list, e.g. isin(['${values}']).`);
+    }
+    if (_isSeriesLike(values)) {
+      throw new ValueError(
+        `isin on column '${this.name}' got a Series of needles: v0 does not ` +
+        "convert a Series to an iterable of values (that would hide an " +
+        "expensive materialization and the row-space question). Fix: use " +
+        "lookup/join for column membership, or pass literal str needles.");
+    }
+    const it = (values as unknown as { [Symbol.iterator]?: unknown })
+      ?.[Symbol.iterator];
+    if (typeof it !== "function") {
+      throw new ValueError(
+        `isin on column '${this.name}' needs an iterable of str, got ` +
+        `${_describe(values)}. Fix: pass a list of strings.`);
+    }
+    const raw = [...values] as unknown[];
+    if (raw.length === 0) {
+      throw new ValueError(
+        `isin on column '${this.name}' got an empty needle list. ` +
+        "Fix: pass at least one value, or drop the predicate.");
+    }
+    const set = new Set<string>();
+    raw.forEach((v, i) => {
+      if (v === null || v === undefined) {
+        throw new ValueError(
+          `isin on column '${this.name}' got a NULL needle (${String(v)}). ` +
+          "A NULL needle is refused: SQL IN (NULL) is UNKNOWN for " +
+          "non-matches and this predicate never propagates needle " +
+          "NULL-ness. Fix: drop it, or test it with isNull().");
+      }
+      if (typeof v !== "string") {
+        throw new ValueError(
+          `isin on text column '${this.name}' needs str values, got ` +
+          `${typeof v} (needle ${i}). v0 lowers isin through the dictionary ` +
+          "path only. Fix: pass str values.");
+      }
+      set.add(v);
+    });
+    return new Expr("isin", this.name, [...set].sort(cmpCodePoint));
+  }
+
   private _textSource(): string {
     if (this.kind !== "col" || this.name === null) {
       throw new ValueError(
@@ -166,6 +235,37 @@ function _rolling(agg: number, window: number, mp: number, src: Expr): Expr {
 
 // ------------------------------------------------------------- keys
 
+/** Compare strings by CODE POINT (the order Python/UTF-8 uses). */
+export function cmpCodePoint(a: string, b: string): number {
+  const ia = a[Symbol.iterator]();
+  const ib = b[Symbol.iterator]();
+  for (;;) {
+    const x = ia.next();
+    const y = ib.next();
+    if (x.done || y.done) return x.done === y.done ? 0 : x.done ? -1 : 1;
+    const cx = x.value.codePointAt(0)!;
+    const cy = y.value.codePointAt(0)!;
+    if (cx !== cy) return cx - cy;
+  }
+}
+
+/**
+ * A Series-like needle collection: `list(series)` is not the intended use and
+ * the runtime type is not imported here (Expr stays engine-agnostic).
+ */
+function _isSeriesLike(v: unknown): boolean {
+  if (v === null || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.length === "number" && "data" in o && "validity" in o
+    && "dictionary" in o && "dtype" in o;
+}
+
+function _describe(v: unknown): string {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  return typeof v;
+}
+
 function _operandKey(v: unknown): string {
   if (v instanceof Expr) return exprKey(v);
   if (v === null) return "null";
@@ -214,6 +314,11 @@ export function exprKey(e: Expr): string {
     case "text": {
       const [op, needle] = e.arg as [string, string | null];
       return `text:${op}:${needle === null ? "-" : `s:${needle}`}:${e.name}`;
+    }
+    case "isin": {
+      // The needle list is canonical (sorted unique) and JSON-encoded so no
+      // separator inside a needle can collide with the list structure.
+      return `isin:${e.name}:${JSON.stringify(e.arg)}`;
     }
   }
 }

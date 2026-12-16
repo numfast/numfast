@@ -44,6 +44,13 @@ def test_nfix_goldens_match_the_independent_oracle():
         listed.add(case["file"])
         rec = nfix.read_record(path)
         assert rec["op"] == case["op"], case["file"]
+        if rec["params"].get("expect_error"):
+            # An error record pins a refusal: no outputs, the named error.
+            assert rec["outputs"] == [], case["file"]
+            with pytest.raises(ValueError) as ei:
+                gen.run_case(rec["op"], rec["params"], rec["inputs"])
+            assert rec["params"]["expect_error"] in str(ei.value), case["file"]
+            continue
         got = gen.run_case(rec["op"], rec["params"], rec["inputs"])
         want = rec["outputs"]
         assert len(got) == len(want), case["file"]

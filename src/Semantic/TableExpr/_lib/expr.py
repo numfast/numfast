@@ -11,7 +11,7 @@ stops the facade from becoming a second IR (DESIGN §8.3).
     bin     -> ir_map      (add sub mul div floor_div mod pow)
     cmp     -> ir_compare  (== != < <= > >=)
     logic   -> ir_mask     (and or not)
-    isin    -> out-of-DAG dictionary pre-pass + ir_series(bool) + ir_filter
+    isin    -> ir_isin (int32 dictionary codes + d + needle ranks)
     null    -> validity read OUTSIDE the graph + ir_series(bool)
     text    -> ir_text_*   (length contains startswith endswith equals)
     scan    -> ir_cumsum / ir_shift
@@ -126,18 +126,65 @@ class Expr:
 
     # -- set / null ------------------------------------------------------
     def isin(self, values):
+        """Point membership of this TEXT column in a collection of str.
+
+        The needles are a SET: duplicates collapse and order is irrelevant, so
+        the expression stores the canonical sorted-unique form and
+        `isin(['b','a','a'])` is the SAME expression (same memo/CSE key) as
+        `isin(['a','b'])`.
+
+        Refused by name (never silently reinterpreted): a bare `str` (it is a
+        sequence of characters, so `isin("app")` would mean `['a','p','p']`),
+        a NULL needle (SQL `IN (NULL)` would make non-matches UNKNOWN - a
+        second 3VL rule on the needle side), a non-str needle, a `Series` of
+        needles (that is column-vs-column membership: `lookup`/`join`), and a
+        non-iterable scalar. Only a column reference is a valid operand: a
+        derived expression such as `str_eq(...).isin(...)` has no column name
+        and used to be silently ignored.
+        """
+        if self.kind != "col":
+            raise ValueError(
+                f"isin needs a column reference, got {self!r}: the operand "
+                "would be silently ignored. Fix: derive('s', ...) first, then "
+                "c('s').isin([...]).")
+        if isinstance(values, str):
+            raise ValueError(
+                f"isin on column {self.name!r} got the bare string "
+                f"{values!r}: a str is a sequence of characters, so it would "
+                f"split into {list(values)[:8]!r}... Fix: pass a list, e.g. "
+                f"isin([{values!r}]).")
+        if not hasattr(values, "__iter__"):
+            # A Series is iterable-shaped only by accident (it has __len__ and
+            # no __iter__): name it instead of letting list() raise TypeError.
+            if (hasattr(values, "schema") and hasattr(values, "validity")
+                    and hasattr(values, "backend")):
+                raise ValueError(
+                    f"isin on column {self.name!r} got a Series of needles: "
+                    "v0 does not convert a Series to an iterable of values "
+                    "(that would hide an expensive materialization and the "
+                    "row-space question). Fix: use lookup/join for column "
+                    "membership, or pass literal str needles.")
+            raise ValueError(
+                f"isin on column {self.name!r} needs an iterable of str, got "
+                f"{type(values).__name__}. Fix: pass a list of strings.")
         seq = list(values)
         if not seq:
             raise ValueError(
                 f"isin on column {self.name!r} got an empty needle list. "
                 "Fix: pass at least one value, or drop the predicate.")
         for v in seq:
+            if v is None:
+                raise ValueError(
+                    f"isin on column {self.name!r} got a NULL needle (None). "
+                    "A NULL needle is refused: SQL IN (NULL) is UNKNOWN for "
+                    "non-matches and this predicate never propagates needle "
+                    "NULL-ness. Fix: drop the None, or test it with is_null().")
             if not isinstance(v, str):
                 raise ValueError(
                     f"isin on text column {self.name!r} needs str values, got "
                     f"{type(v).__name__}. v0 lowers isin through the "
                     "dictionary path only. Fix: pass str values.")
-        return Expr("isin", self.name, seq)
+        return Expr("isin", self.name, sorted(set(seq)))
 
     # -- NULL test -- NOT the negation of a predicate --------------------
     def is_null(self):

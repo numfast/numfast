@@ -1694,6 +1694,164 @@
    "outputs": [
     "result"
    ]
+  },
+  {
+   "file": "isin_basic.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_no_dictionary_hit.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_nulls.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_duplicate_needles.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_empty_needles_ir.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_empty_column.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_empty_dictionary.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_empty_strings.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_unicode.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_mixed_present_absent.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_after_filter.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_after_sort_slice.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_k64.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_all_hits.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_unsorted_dictionary.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "isin_null_needle_error.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "isin",
+   "outputs": []
   }
  ],
  "format": "NFIX",

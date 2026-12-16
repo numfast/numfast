@@ -53,7 +53,10 @@ class DictionaryBody:
     .to_list() boundary materialization.
     """
 
-    __slots__ = ("_data", "_offsets", "_vals")
+    # __weakref__ is in the slots so D-scale caches (the S12 rank index in
+    # Semantic/TableExpr) can key on the body's identity WITHOUT extending its
+    # lifetime: the cache entry dies with the dictionary. No data lives here.
+    __slots__ = ("_data", "_offsets", "_vals", "__weakref__")
     dtype = TEXT_DTYPE
     format = BODY_FORMAT
 

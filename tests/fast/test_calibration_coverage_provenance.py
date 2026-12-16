@@ -361,7 +361,7 @@ def test_the_recorded_binary_hash_is_the_binary_that_is_installed(profile):
 def test_every_cpu_only_operation_has_a_published_reason(profile, alias):
     """The twelve that had no reason at all now have one each.
 
-    The engine names nineteen operations that execute on the CPU. Six of
+    The engine names twenty operations that execute on the CPU. Six of
     them carried a reason in the driver's own refusal; twelve did not --
     they reached the driver's generic CPU-only branch, which names no
     cause. The profile now publishes a reason for every one of them, in
@@ -371,7 +371,7 @@ def test_every_cpu_only_operation_has_a_published_reason(profile, alias):
     import numfast as nf
     ops = nf.app().capabilities()["cpu_only_ops"]
     refusals = profile.get("refusals", {})
-    assert len(ops) == 19, ops
+    assert len(ops) == 20, ops
     for op in ops:
         reason = refusals.get(op)
         assert reason, ("the operation '%s' executes on the CPU and the "

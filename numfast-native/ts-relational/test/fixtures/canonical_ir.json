@@ -1,4 +1,42 @@
 {
+ "isin_chain": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "int32",
+    "validity": {
+     "b64": "AQABAQ==",
+     "dtype": "uint8",
+     "shape": [
+      4
+     ]
+    },
+    "values": {
+     "b64": "AQAAAAAAAAACAAAAAQAAAA==",
+     "dtype": "int32",
+     "shape": [
+      4
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "isin",
+   "out": "n1",
+   "params": {
+    "d": "i:3",
+    "ranks": [
+     "i:0",
+     "i:2"
+    ]
+   }
+  }
+ ],
  "map_array_where": [
   {
    "inputs": [],

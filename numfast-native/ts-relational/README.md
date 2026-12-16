@@ -36,6 +36,7 @@ Rust; TypeScript does orchestration, metadata, binding and planning only.
 | shift | int32, int64, float32, float64 | head rows invalid; validity carried |
 | reduce | bool, int32, int64, float32, float64 | sum/count/mean/min/max/var/std; text refused; min/max answer NaN for all-NULL/all-NaN, like the CPU driver |
 | text_* | text | the five `nf_text_*` kernels: code-point length and exact substring/affix/equality; no collation; NULL rows are UNKNOWN (predicate false, length invalid) |
+| isin | text | dictionary membership: needle strings resolve to ranks against the column's OWN dictionary; the D-entry LUT gather reuses `nf_gather_u8` + `nf_mask_and`; NULL rows are UNKNOWN (data 0, validity 0). Codes-based, so it works after filter/sort/limit |
 
 `Chain.reduce` returns exact `bigint` for integer `sum` and `count` (owner
 decision: int64 results are bigint, never narrowed), `number` for float
@@ -50,6 +51,16 @@ The five text expressions (`strLen`, `strContains`, `strStartsWith`,
 the text IR nodes carry decoded values, and a row-space change would make the
 source values wrong. They are exact code-point operations - there is no
 collation, locale or case folding anywhere.
+
+`isin` is the exception among text predicates: its node carries dictionary
+CODES plus the needle RANKS against the column's own dictionary, so it keeps
+working after filter/sort/limit. Needles are an iterable of `str`; duplicates
+collapse; a bare string, a NULL needle, a non-str needle, a Series of needles
+and an empty list are refused by name. A NULL row is UNKNOWN and never a
+match. Needle strings match exactly (no folding, no normalization): a Map
+resolves them for small dictionaries, while a large already-sorted dictionary
+gets one ascending scan and a binary search per needle (no index is cached in
+the TS runtime - the scan is stateless).
 
 Anything outside the table fails with a named `RuntimeError` - a missing
 capability is never a silent fallback.

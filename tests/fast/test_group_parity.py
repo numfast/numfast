@@ -200,6 +200,54 @@ def test_python_text_expressions_match_the_shared_nfix_goldens():
 
 
 @pytest.mark.fast
+def test_python_isin_matches_the_shared_nfix_goldens():
+    """The S12 isin records through the public ``Expr.isin`` (and the IR node).
+
+    The empty needle set is refused by the public facade (S11 pin), so its
+    record is replayed at the IR level: the node is total and answers
+    all-false with the input validity. The NULL-needle record pins the named
+    refusal. Text columns ride their int32 dictionary codes throughout.
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    a = kernel.alias
+    app = nf.app()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] == "isin"]
+    assert cases, "no isin fixtures in the manifest"
+    seen = set()
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        p = rec["params"]
+        if p.get("expect_error"):
+            with pytest.raises(ValueError) as ei:
+                app.c(p["source"]).isin(p["needles"])
+            assert p["expect_error"] in str(ei.value), case["file"]
+            seen.add("error")
+            continue
+        if p.get("replay") == "ir":
+            jobs = [_nfix_series(a, c) for c in rec["inputs"]]
+            src = next(c for c in rec["inputs"] if c.name == p["source"])
+            rank = {v: i for i, v in enumerate(src.dictionary)}
+            ranks = sorted({rank[v] for v in p["needles"] if v in rank})
+            jobs.append(a["ir_isin"](p["out"], p["source"],
+                                     len(src.dictionary), ranks))
+            bufs = a["cpu_execute"](a["compile"](jobs)["nodes"])
+            for expected in rec["outputs"]:
+                _check_nfix_buffer(expected, bufs[expected.name],
+                                   bufs.get(expected.name + "#validity"))
+            seen.add("ir")
+            continue
+        result = (app.query(_table(kernel, rec["inputs"]))
+                  .derive(p["out"], app.c(p["source"]).isin(p["needles"]))
+                  .compile())
+        for expected in rec["outputs"]:
+            _check_column(expected, result.column(expected.name), 0.0)
+        seen.add("public")
+    assert seen == {"public", "ir", "error"}, seen
+
+
+@pytest.mark.fast
 def test_python_unique_matches_the_shared_nfix_goldens():
     """The S11 unique records through the public ``nf.unique`` op.
 

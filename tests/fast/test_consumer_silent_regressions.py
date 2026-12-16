@@ -198,16 +198,24 @@ def test_text_isin_never_matches_a_null_value():
 
 
 @pytest.mark.fast
-def test_text_isin_lowers_through_dict_equal_lut_not_dict_contains_lut():
-    """The primitive is pinned so the recipe cannot drift back to LIKE."""
+def test_text_isin_lowers_to_one_isin_node_with_dictionary_ranks():
+    """The node is pinned so the recipe cannot drift back to LIKE.
+
+    `dict_equal_lut` is the exact-equality primitive (unlike
+    `dict_contains_lut`, which is substring), and the rank is resolved
+    against the column's OWN dictionary.
+    """
     import numfast as nf
     q = nf.app()
     needle = "app"
     t = _text_t("x", ["apple", "banana", "app"])
     ch = t.query().filter(q.c("x").isin([needle]))
-    codes = [j for j in ch.jobs()
-             if j["op"] == "series" and j["params"].get("dtype") == "int32"]
-    assert codes, ch.jobs()
+    isin_nodes = [j for j in ch.jobs() if j["op"] == "isin"]
+    assert len(isin_nodes) == 1, ch.jobs()
+    assert isin_nodes[0]["params"] == {"d": 3, "ranks": [0]}, isin_nodes
+    assert not [j for j in ch.jobs()
+                if j["op"] == "series" and j["params"].get("dtype") == "bool"], \
+        ch.jobs()
     alias = nf.get_kernel().alias
     sidecar = ["app", "apple", "banana"]
     assert alias["dict_equal_lut"](sidecar, needle).tolist() == [
@@ -484,25 +492,24 @@ def test_text_eq_never_matches_null_and_works_on_a_null_free_column():
 
 
 @pytest.mark.fast
-def test_text_eq_lowers_through_dict_equal_lut_and_shares_the_isin_node():
-    """`==` is `isin([needle])` -- same primitive, same codes_lut_mask LIST
-    discipline, and ONE node shared with isin inside a row space (the memo,
-    not CSE, keeps it unique; across a row space the epoch must re-bind it)."""
+def test_text_eq_shares_the_isin_node():
+    """`==` is `isin([needle])` -- same node, no compare node.
+
+    Inside one row space the memo keeps ONE node for both spellings; across
+    a row space the epoch must re-bind it (pinned elsewhere).
+    """
     import numfast as nf
     q = nf.app()
     t, _ = _plans()
     ch = t.query().derive("g", q.c("plan") == "pro").derive(
         "h", q.c("plan") == "pro")
-    masks = [j for j in ch.jobs()
-             if j["op"] == "series" and j["params"].get("dtype") == "bool"]
-    assert len(masks) == 1, ch.jobs()
-    assert masks[0]["params"].get("validity") is not None, masks[0]
+    isins = [j for j in ch.jobs() if j["op"] == "isin"]
+    assert len(isins) == 1, ch.jobs()
     assert not [j for j in ch.jobs() if j["op"] == "compare"], ch.jobs()
     # `==` and isin([needle]) are the same expression, so the same node
     both = t.query().derive("g", q.c("plan") == "pro").derive(
         "h", q.c("plan").isin(["pro"]))
-    assert sum(1 for j in both.jobs()
-               if j["op"] == "series" and j["params"].get("dtype") == "bool") == 1
+    assert sum(1 for j in both.jobs() if j["op"] == "isin") == 1
 
 
 @pytest.mark.fast

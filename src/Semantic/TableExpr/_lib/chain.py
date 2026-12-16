@@ -63,6 +63,10 @@ computes Kleene 3VL validity for AND/OR (NOT preserves it), so `filter(a | b)`
 keeps every row Kleene keeps. See OR_CONTRACT.md.
 """
 
+import bisect
+import weakref
+from itertools import islice
+
 import numpy as np
 
 from _lib import plan
@@ -309,6 +313,151 @@ def _where_literal(value):
 
 
 # --- the chain -------------------------------------------------------------
+
+# -- S12 adaptive needle -> rank resolution ---------------------------
+#
+# Owner decision 2026-12-16: keep BOTH algorithms. The O(D) map is the
+# status-quo path and stays the only one below the threshold; above it the
+# dictionary is sorted once into an index and every needle is one bisect.
+#
+# The threshold comes from the measured sweep (S12_ISIN_BENCH.md
+# "Rank resolution"): at D = 1e4 the sorted lane is at cold parity with the
+# map lane on both measured dictionary shapes (1.03-1.16x on the engine's
+# normal lexicographic dictionary, 0.74x on a maximally unsorted one) and
+# 5x (K=1024) to 400x (K=1) faster on every later bind because the index is
+# cached. Below 1e4 the whole map lane is sub-millisecond, so there is
+# nothing to gain by switching.
+_RANK_SORTED_MIN = 10_000
+
+#: Sorted indexes keyed by id(DictionaryBody). Each entry holds a WEAK
+#: reference to the body plus a callback that pops it when the dictionary
+#: dies: the cache never extends a dictionary's lifetime and a dead id can
+#: never be reused by a new dictionary while a stale entry is alive. A
+#: DictionaryBody is immutable (it exposes no mutator), which is what makes
+#: caching an index for it sound. A plain [str] sidecar is NOT cached: the
+#: facade already copies it per query, so each copy has a new identity and
+#: a cache would never hit (and mutation of the source list could then go
+#: stale).
+_RANK_INDEX_CACHE = {}
+_RANK_INDEX_CACHE_MAX = 2
+
+
+class _DuplicateDictionaryEntry(Exception):
+    """A dictionary with a repeated value: codes would be ambiguous."""
+
+    def __init__(self, value, rank_a, rank_b):
+        super().__init__(value)
+        self.value = value
+        self.rank_a = rank_a
+        self.rank_b = rank_b
+
+
+class _RankIndex:
+    """Sorted dictionary view: `ordered[j]` is the value at rank `order[j]`.
+
+    `order is None` means the dictionary was already ascending, so the
+    rank is the sorted position and no permutation is stored.
+    """
+
+    __slots__ = ("ref", "d", "ordered", "order")
+
+    def __init__(self, ref, d, ordered, order):
+        self.ref = ref
+        self.d = d
+        self.ordered = ordered
+        self.order = order
+
+
+def _build_rank_index(values):
+    """(ordered, order): sort once, then one adjacent pass for duplicates."""
+    d = len(values)
+    ordered = sorted(values)
+    if ordered == values:
+        # Already ascending: list equality short-circuits on identical
+        # objects, so this check is one cheap pass and the rank is the
+        # sorted position (no permutation stored).
+        order = None
+    else:
+        order = sorted(range(d), key=values.__getitem__)
+        ordered = [values[i] for i in order]
+    for j, (a, b) in enumerate(zip(ordered, islice(ordered, 1, None))):
+        if a == b:
+            raise _DuplicateDictionaryEntry(
+                a,
+                j if order is None else order[j],
+                j + 1 if order is None else order[j + 1])
+    return ordered, order
+
+
+def _cached_rank_index(carrier):
+    entry = _RANK_INDEX_CACHE.get(id(carrier))
+    if entry is None or entry.ref() is not carrier:
+        return None
+    return entry
+
+
+def _cache_rank_index(carrier, ordered, order):
+    key = id(carrier)
+
+    def _drop(ref):
+        cur = _RANK_INDEX_CACHE.get(key)
+        if cur is not None and cur.ref is ref:
+            del _RANK_INDEX_CACHE[key]
+
+    ref = weakref.ref(carrier, _drop)
+    while len(_RANK_INDEX_CACHE) >= _RANK_INDEX_CACHE_MAX:
+        _RANK_INDEX_CACHE.pop(next(iter(_RANK_INDEX_CACHE)))
+    _RANK_INDEX_CACHE[key] = _RankIndex(ref, len(ordered), ordered, order)
+
+
+def _bisect_ranks(index, needles):
+    """Ranks of the needles present in `index`, ascending and unique."""
+    ordered, order, d = index.ordered, index.order, index.d
+    out = set()
+    for n in needles:
+        j = bisect.bisect_left(ordered, n)
+        if j < d and ordered[j] == n:
+            out.add(j if order is None else order[j])
+    return sorted(out)
+
+
+def _duplicate_fail(colname, dup):
+    return plan.fail(
+        "filter",
+        f"isin: dictionary of text column {colname!r} has the duplicate "
+        f"entry {dup.value!r} (ranks {dup.rank_a} and {dup.rank_b}); codes "
+        "would be ambiguous.",
+        "dedupe the dictionary (dictionary_encode does)")
+
+
+def _resolve_needle_ranks(colname, sidecar, needles):
+    """Needle strings -> canonical ascending dictionary ranks.
+
+    Exact equality only: no case folding, no normalization, no collation.
+    The dictionary is never mutated (the sorted index is a new list; the
+    permutation is a new range list).
+    """
+    body = _is_body_carrier(sidecar)
+    index = _cached_rank_index(sidecar) if body else None
+    if index is not None:
+        return _bisect_ranks(index, needles)
+    values = sidecar.to_list() if body else list(sidecar)
+    d = len(values)
+    if d >= _RANK_SORTED_MIN:
+        try:
+            ordered, order = _build_rank_index(values)
+        except _DuplicateDictionaryEntry as dup:
+            raise _duplicate_fail(colname, dup) from None
+        if body:
+            _cache_rank_index(sidecar, ordered, order)
+        return _bisect_ranks(_RankIndex(None, d, ordered, order), needles)
+    rank = {}
+    for i, v in enumerate(values):
+        if v in rank:
+            raise _duplicate_fail(
+                colname, _DuplicateDictionaryEntry(v, rank[v], i))
+        rank[v] = i
+    return sorted({rank[n] for n in needles if n in rank})
 
 class Chain:
     """Lazy query chain over one IR node per column."""
@@ -972,9 +1121,10 @@ class Chain:
         measured against the pandas oracle on this exact fixture and agrees
         row for row, so it does not narrow.
 
-        The value read is the SAME out-of-graph `material()` read `_bind_isin`
-        and `_refuse_null_key` already perform, so no new mechanism enters
-        this facade.
+        The value read is the SAME out-of-graph `material()` read `_refuse_null_key`
+        already performs (`_bind_isin` performed it too before S12 replaced its
+        lowering with one `isin` node over dictionary codes), so no new
+        mechanism enters this facade.
         """
         if self._dtype_of(left, op) != "int32":
             return
@@ -1278,16 +1428,23 @@ class Chain:
                           np.ascontiguousarray(np.asarray(validity, dtype=bool)))
 
     def _bind_isin(self, colname, needles):
-        """`c.isin([...])` on TEXT: out-of-DAG pre-pass -> bool series.
+        """`c.isin([...])` on TEXT: ONE `isin` IR node over dictionary codes.
 
-        POINT MEMBERSHIP, so the D-scale predicate is EXACT equality:
-        `dict_equal_lut(values, needle)` is `col = needle`
-        (src/Relational/DomainLUT/_lib/text_lut.py:307). `dict_contains_lut`
-        is `col LIKE '%needle%'` (text_lut.py:276) -- substring containment,
-        and lowering `isin` through it made `isin(['app'])` keep `'apple'`
-        with no error. One LUT per needle, OR-ed here, is the whole
-        composition the engine offers (the engine has no isin node), so the
-        disjunction lives here at D scale (GATE §9).
+        The needle strings are resolved HERE against the column's OWN
+        dictionary (never another column's) into dictionary RANKS; the node
+        carries only `{d, ranks}` - O(K) ints, never the dictionary and never
+        the N values. The driver builds the D-entry LUT and gathers it over the
+        codes with nf_gather_u8, then gates NULL rows with nf_mask_and, so
+        memory is proportional to the dictionary, not to the row count.
+
+        Codes and dictionary stay in the same row space through
+        filter/sort/limit (the sidecar travels with the column), so the ranks
+        are valid in every row space - unlike the old out-of-graph
+        `material()` read, which decoded codes at bind time.
+
+        `d = len(dictionary)`; `ranks` is the canonical sorted-unique set of
+        present needle ranks (needles absent from the dictionary are dropped,
+        `[]` is legal).
         """
         col = self._col(colname, "filter")
         if col.dtype != "text":
@@ -1296,37 +1453,18 @@ class Chain:
                 f"isin v0 lowers through the dictionary path only; "
                 f"{colname!r} is {col.dtype!r}.",
                 "compare with < / == , or filter on a text column")
-        self._codes_node(col)
-        codes, validity = self.material(col)
-        lut = None
-        for needle in needles:
-            one = np.asarray(
-                plan.prepass("dict_equal_lut")(col.sidecar or [], needle),
-                dtype=bool)
-            lut = one if lut is None else np.logical_or(lut, one)
-        # codes_lut_mask(codes, luts, validities): validities is a LIST with
-        # one column per code column. A bare array raises (GATE §2.3), and
-        # omitting it entirely matches NULL rows (L4). [None] is the correct
-        # "no gate" form for a NULL-free column -- np.asarray(None) is the
-        # scalar False that empties the whole mask (L9).
-        mask = np.ascontiguousarray(
-            np.asarray(plan.prepass("codes_lut_mask")(
-                [codes], [lut],
-                [None if validity is None else np.asarray(validity, dtype=bool)]),
-                dtype=bool))
-        # The codes' validity goes onto the mask node as well. codes_lut_mask
-        # gates a NULL row to DATA-False, and a data-False that is not marked
-        # invalid is a hard False: `not_()` would then turn a NULL row into
-        # `True` and `c != 'x'` would KEEP it, where pandas drops it (3VL:
-        # NULL != 'x' is UNKNOWN). Carrying the validity makes the NULL row
-        # UNKNOWN, which `filter` drops and `not_()` preserves. Measured on the
-        # pre-fix tree: `filter(c != 'pro')` returned ['free', None, 'pro ']
-        # where pandas returns ['free', 'pro '].
+        codes_node = self._codes_node(col)
+        sidecar = col.sidecar
+        if sidecar is None:
+            raise plan.fail(
+                "filter",
+                f"isin: text column {colname!r} carries no dictionary.",
+                "ingest the column through from_pandas/from_arrow so it has "
+                "a dictionary")
+        d = len(sidecar)
+        ranks = _resolve_needle_ranks(colname, sidecar, needles)
         out = self._next("isin")
-        if validity is None:
-            return self._emit("series", out, mask, "bool")
-        return self._emit("series", out, mask, "bool",
-                          np.ascontiguousarray(np.asarray(validity, dtype=bool)))
+        return self._emit("isin", out, codes_node, d, ranks)
 
     def _bind_is_null(self, colname):
         """`c.is_null()` -> `ir_series(bool)`, True exactly on NULL rows.

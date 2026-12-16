@@ -93,7 +93,18 @@ Notes that matter:
 * **`pow` is scalar-exponent only.** `app.c("v") ** 2` works;
   `app.c("base") ** app.c("exp")` raises and tells you to put the column on the
   base.
-* **`isin` is point membership, never a substring hit**, and never matches NULL.
+* **`isin` is point membership over a TEXT column**, never a substring hit,
+  and never matches NULL: a NULL row is UNKNOWN (data 0, validity 0), so
+  `filter` drops it and `not_()` keeps it UNKNOWN. Needles are an iterable of
+  `str` (list, tuple, set, generator); duplicates collapse and needle order
+  does not matter. A bare string, a NULL needle, a non-str needle, a `Series`
+  of needles and an empty list are refused by name (column-vs-column
+  membership is `lookup`/`join`). It works after `filter`/`sort`/`limit`: the
+  node carries dictionary codes plus needle ranks, not decoded values. Needle
+  strings resolve against the column's own dictionary with exact Unicode
+  equality (no case folding, no normalization): small dictionaries use a
+  direct value->rank map, large ones a sorted index with binary search whose
+  index is cached per dictionary object (the cache dies with the dictionary).
 
 ### Absent, on purpose
 

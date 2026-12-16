@@ -17,6 +17,7 @@ import type { Bridge, MapOpName } from "@numfast/kernels";
 import type { ExecContext, Executor, GroupSpec } from "./chain.js";
 import { RuntimeError, resultType } from "./chain.js";
 import type { LogicalDType } from "./dtypes.js";
+import { cmpCodePoint as _cmpCodePoint } from "./expr.js";
 import type { IRNode } from "./ir.js";
 import { Series, ValueError, type TypedData } from "./series.js";
 import { Table } from "./table.js";
@@ -116,20 +117,6 @@ function _width(d: LogicalDType): number {
 }
 
 const _SCAN_OK = new Set<LogicalDType>(["int32", "float32", "float64"]);
-
-/** Compare strings by CODE POINT (the order Python/UTF-8 uses). */
-function _cmpCodePoint(a: string, b: string): number {
-  const ia = a[Symbol.iterator]();
-  const ib = b[Symbol.iterator]();
-  for (;;) {
-    const x = ia.next();
-    const y = ib.next();
-    if (x.done || y.done) return x.done === y.done ? 0 : x.done ? -1 : 1;
-    const cx = x.value.codePointAt(0)!;
-    const cy = y.value.codePointAt(0)!;
-    if (cx !== cy) return cx - cy;
-  }
-}
 
 export class WasmExecutor implements Executor {
   private readonly _bridge: Bridge;
@@ -418,6 +405,10 @@ export class WasmExecutor implements Executor {
             data: BigInt64Array.of(BigInt(r.ng)), validity: null,
             dtype: "int64", dictionary: null,
           });
+          break;
+        }
+        case "isin": {
+          bufs.set(nd.out, this._isin(nd, bufs));
           break;
         }
         default:
@@ -895,6 +886,111 @@ export class WasmExecutor implements Executor {
       validity: this._validityOrNull(ov, cnt),
       dtype: a.dtype, dictionary: a.dictionary,
     };
+  }
+
+  // ------------------------------------------------------------------ isin
+
+  /**
+   * Dictionary membership over int32 codes (the shared `isin` node).
+   *
+   * The LUT is D bytes built in wasm memory: memory proportional to the
+   * dictionary, never to the rows or the needle count beyond O(K).
+   * `nf_gather_u8` gathers it by the codes; `nf_mask_and` gates NULL rows to
+   * false and the output validity is a COPY of the input validity (a NULL row
+   * stays UNKNOWN, never a match).
+   */
+  private _isin(nd: IRNode, bufs: Map<string, Buf>): Buf {
+    const a = this._get(bufs, nd, nd.inputs[0]);
+    if (!(a.data instanceof Int32Array)) {
+      throw new RuntimeError(
+        `WASM executor: isin needs int32 dictionary codes, got ${a.dtype}`);
+    }
+    const d = nd.params.d as number;
+    const ranks = nd.params.ranks as number[];
+    if (!Number.isInteger(d) || d < 0 || !Array.isArray(ranks)) {
+      throw new RuntimeError("WASM executor: isin needs params {d, ranks}");
+    }
+    for (const r of ranks) {
+      if (!Number.isInteger(r) || r < 0 || r >= d) {
+        throw new RuntimeError(
+          `WASM executor: isin rank ${String(r)} is outside the dictionary (d=${d})`);
+      }
+    }
+    const n = a.data.length;
+    const validity = a.validity?.slice() ?? null;
+    if (n === 0) {
+      return { data: new Uint8Array(0), validity, dtype: "bool", dictionary: null };
+    }
+    if (d === 0) {
+      // Empty dictionary (owner decision): no entry can be a member. An
+      // all-NULL column answers all-false and KEEPS its NULL validity; a
+      // VALID row carrying a code is an internal contract violation (a valid
+      // code would have to be in [0, 0)) and is a NAMED error - never a
+      // silent all-false and never an index into a zero-length LUT (none is
+      // allocated).
+      const badRow = a.validity === null
+        ? (n > 0 ? 0 : -1)
+        : a.validity.findIndex((v) => v !== 0);
+      if (badRow >= 0) {
+        throw new RuntimeError(
+          `WASM executor: isin code ${String(a.data[badRow])} is outside the dictionary (d=0)`);
+      }
+      return { data: new Uint8Array(n), validity, dtype: "bool", dictionary: null };
+    }
+    const lutPtr = this._bridge.alloc(d, 8);
+    const lut = this._bridge.u8v(lutPtr, d);
+    lut.fill(0);
+    for (const r of ranks) lut[r] = 1;
+    const onesPtr = this._bridge.alloc(d, 8);
+    this._bridge.u8v(onesPtr, d).fill(1);
+    const codesPtr = this._putData(a);
+    const vp = a.validity === null ? -1 : this._putValidity(a);
+    const outPtr = this._bridge.alloc(n, 8);
+    const ovPtr = this._bridge.alloc(n, 8); // gather's out_valid: discarded
+    const gather = (src: number): number =>
+      this._num("nf_gather_u8", lutPtr, onesPtr, d, src, n, outPtr, ovPtr);
+    let rc = gather(codesPtr);
+    if (rc !== 0) {
+      // A NULL row's placeholder code is meaningless (the validity gate
+      // zeroes it), so it is zeroed and the gather retried. Only a code
+      // outside [0, d) on a VALID row is a real violation.
+      const bad = this._firstBadCode(this._bridge.i32(codesPtr, n), a.validity, d);
+      if (bad.row < 0 || bad.valid) {
+        throw new RuntimeError(
+          `WASM executor: isin code ${bad.code} is outside the dictionary (d=${d})`);
+      }
+      const safePtr = this._bridge.alloc(n * 4, 8);
+      if (this._num("nf_zero_invalid_i32", codesPtr, vp, n, safePtr) !== 0) {
+        throw new RuntimeError("WASM executor: isin NULL-placeholder cleanup failed");
+      }
+      rc = gather(safePtr);
+      if (rc !== 0) {
+        throw new RuntimeError(
+          `WASM executor: isin gather failed (rc=${rc}) after NULL-placeholder cleanup`);
+      }
+    }
+    if (a.validity !== null) {
+      const gatedPtr = this._bridge.alloc(n, 8);
+      if (this._num("nf_mask_and", outPtr, vp, n, gatedPtr) !== 0) {
+        throw new RuntimeError("WASM executor: isin validity gate failed");
+      }
+      return { data: this._bridge.u8v(gatedPtr, n).slice(), validity,
+               dtype: "bool", dictionary: null };
+    }
+    return { data: this._bridge.u8v(outPtr, n).slice(), validity,
+             dtype: "bool", dictionary: null };
+  }
+
+  /** First code outside [0, d): its row, value and validity (row -1 = none). */
+  private _firstBadCode(codes: Int32Array, validity: Uint8Array | null,
+                        d: number): { row: number; code: number; valid: boolean } {
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes[i];
+      if (c < 0 || c >= d) {
+        return { row: i, code: c, valid: validity === null || validity[i] !== 0 };
+      }
+    }
+    return { row: -1, code: 0, valid: false };
   }
 
   // ------------------------------------------------------------------ sort

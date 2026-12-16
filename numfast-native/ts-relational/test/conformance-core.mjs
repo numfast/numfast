@@ -180,6 +180,32 @@ async function runOp(nf, app, rec) {
       const table = toTable(nf, rec.inputs);
       return nf.unique(table.column(p.source));
     }
+    case "isin": {
+      if (p.replay === "ir") {
+        // The empty needle set: the PUBLIC facade refuses it (S11 pin), the
+        // IR node is total. Replay the node directly, resolving ranks
+        // against the input column's dictionary exactly like the facade.
+        const dictionaries = new Map();
+        const nodes = [];
+        for (const c of rec.inputs) {
+          nodes.push(nf.ir.irSeries(c.name, TYPED[c.dtype](c.values), c.dtype,
+            c.validity === null ? null : Uint8Array.from(c.validity)));
+          if (c.dtype === "text") dictionaries.set(c.name, c.dictionary);
+        }
+        const src = rec.inputs.find((c) => c.name === p.source);
+        const rank = new Map(src.dictionary.map((v, i) => [v, i]));
+        const ranks = [...new Set(p.needles
+          .map((v) => rank.get(v))
+          .filter((r) => r !== undefined))].sort((a, b) => a - b);
+        nodes.push(nf.ir.irIsin(p.out, p.source, src.dictionary.length, ranks));
+        const bufs = await app.executor.execute(nodes,
+          { [p.out]: { node: p.out, dtype: "bool" } }, { dictionaries });
+        return new nf.Table(bufs);
+      }
+      // The facade's isin: needles resolve against the source column's own
+      // dictionary; works after filter/sort/limit (codes-based IR).
+      return q.derive(p.out, app.c(p.source).isin(p.needles)).toTable();
+    }
     case "reduce":
       return q.reduce(p.op, p.source);
     case "group":
@@ -289,6 +315,25 @@ export async function runCases(nf, cases, loadFixture) {
   for (const entry of cases) {
     const rec = await loadFixture(entry.file); // sync in Node, fetch in a browser
     const problems = [];
+    if (rec.params.expect_error !== undefined) {
+      // An error record pins a REFUSAL: the same named error must surface in
+      // every runtime, never a silent value.
+      let raised = null;
+      try {
+        await runOp(nf, app, rec);
+      } catch (e) {
+        raised = e;
+      }
+      if (raised === null) {
+        problems.push("expected a refusal, none raised");
+      } else if (!String(raised.message).includes(rec.params.expect_error)) {
+        problems.push(
+          `refusal '${raised.message}' does not name '${rec.params.expect_error}'`);
+      }
+      results.push({ file: entry.file, op: rec.op,
+        ok: problems.length === 0, problems });
+      continue;
+    }
     try {
       const out = await runOp(nf, app, rec);
       if (rec.op === "reduce") {
