@@ -381,8 +381,142 @@ test("sort covers f64 (NaN last), bool, text ranks and NULL keys last", async ()
   assert.deepEqual([...byK.column("k").validity], [1, 1, 0, 0]);
 });
 
-// ----------------------------------------------------------- cumsum/shift
+test("multi-key sort is lexicographic with key[0] major", async () => {
+  const tbl = new Table({
+    a: new Series("a", "int32", new Int32Array([2, 1, 2, 1, 2, 1])),
+    b: new Series("b", "int32", new Int32Array([1, 2, 0, 1, 1, 2])),
+    v: new Series("v", "int32", new Int32Array([10, 20, 30, 40, 50, 60])),
+  });
+  const out = await app.query(tbl).sort("a", "b").toTable();
+  assert.deepEqual([...out.column("v").data], [40, 20, 60, 30, 10, 50]);
+});
 
+test("multi-key sort: NULL rows last once, input order, any desc", async () => {
+  const tbl = new Table({
+    a: new Series("a", "int32", new Int32Array([2, 0, 1, 2, 0, 1]),
+      { validity: new Uint8Array([1, 0, 1, 1, 0, 1]) }),
+    b: new Series("b", "int32", new Int32Array([1, 2, 0, 1, 2, 0]),
+      { validity: new Uint8Array([1, 1, 0, 1, 0, 1]) }),
+    v: new Series("v", "int32", new Int32Array([10, 20, 30, 40, 50, 60])),
+  });
+  const asc = await app.query(tbl).sort("a", "b").toTable();
+  // rows 1, 2, 4 are invalid (a or b NULL) and keep their input order
+  assert.deepEqual([...asc.column("v").data], [60, 10, 40, 20, 30, 50]);
+  const desc = await app.query(tbl).sort("a", "b", { desc: true }).toTable();
+  assert.deepEqual([...desc.column("v").data], [10, 40, 60, 20, 30, 50]);
+});
+
+test("text sort orders by VALUE, not by dictionary codes", async () => {
+  // the same strings under two dictionaries: identical row order
+  const mk = (codes, dictionary) => new Table({
+    t: new Series("t", "text", new Int32Array(codes), { dictionary }),
+    v: new Series("v", "int32", new Int32Array([0, 1, 2, 3, 4, 5])),
+  });
+  const a = await app.query(mk([0, 1, 2, 0, 2, 1], ["b", "a", "c"])).sort("t").toTable();
+  const b = await app.query(mk([1, 2, 0, 1, 0, 2], ["c", "b", "a"])).sort("t").toTable();
+  // t = b,a,c,b,c,a -> a,a,b,b,c,c carries v = 1,5,0,3,2,4
+  assert.deepEqual([...a.column("v").data], [1, 5, 0, 3, 2, 4]);
+  assert.deepEqual([...b.column("v").data], [1, 5, 0, 3, 2, 4]);
+  const vals = [...a.column("t").data].map((c) => a.column("t").dictionary[c]);
+  assert.deepEqual(vals, ["a", "a", "b", "b", "c", "c"]);
+});
+
+test("text sort: NULL placeholder codes never index the dictionary", async () => {
+  // codes [1, 7, 0, -1, 2] with validity [1,0,1,0,1] over ["b","a","c"]:
+  // the NULL rows' codes are OUT of [0, d) and must not reach the rank LUT.
+  const tbl = new Table({
+    t: new Series("t", "text", new Int32Array([1, 7, 0, -1, 2]), {
+      validity: new Uint8Array([1, 0, 1, 0, 1]),
+      dictionary: ["b", "a", "c"],
+    }),
+    v: new Series("v", "int32", new Int32Array([10, 20, 30, 40, 50])),
+  });
+  const out = await app.query(tbl).sort("t").toTable();
+  // valid rows a,b,c -> v 10,30,50; NULL rows keep input order -> 20,40
+  assert.deepEqual([...out.column("v").data], [10, 30, 50, 20, 40]);
+});
+
+test("text sort: a VALID row with an out-of-range code is a NAMED error", async () => {
+  // Series refuses it at construction...
+  assert.throws(() => new Series("t", "text", new Int32Array([0, 5]),
+    { dictionary: ["b", "a"] }), /code 5 outside dictionary/);
+  // ... and a hand-built IR node cannot bypass the executor check either.
+  const { irSeries, irSort } = await import("../dist/ir.js");
+  const nodes = [
+    irSeries("t", new Int32Array([0, 5]), "text"),
+    irSort("p", ["t"]),
+  ];
+  await assert.rejects(exec.execute(nodes, { p: { node: "p", dtype: "int32" } },
+    { dictionaries: new Map([["t", ["b", "a"]]]) }),
+  /sort TEXT row 1 has dictionary code 5 outside \[0, 2\)/);
+});
+
+test("text + int multi-key sort with an unsorted dictionary", async () => {
+  const tbl = new Table({
+    t: new Series("t", "text", new Int32Array([0, 1, 2, 0, 2, 1]),
+      { dictionary: ["b", "a", "c"] }),
+    a: new Series("a", "int32", new Int32Array([2, 1, 2, 1, 2, 1])),
+    v: new Series("v", "int32", new Int32Array([10, 20, 30, 40, 50, 60])),
+  });
+  const out = await app.query(tbl).sort("t", "a").toTable();
+  assert.deepEqual([...out.column("v").data], [20, 60, 40, 10, 30, 50]);
+});
+
+test("sort descending is strict in the executor too (no Boolean coercion)", async () => {
+  const { irSeries } = await import("../dist/ir.js");
+  const nodes = [
+    irSeries("a", new Int32Array([2, 1]), "int32"),
+    { op: "sort", inputs: ["a"], params: { descending: [1] }, out: "p" },
+  ];
+  await assert.rejects(
+    exec.execute(nodes, { p: { node: "p", dtype: "int32" } }, {}),
+    /one bool descending flag per key/);
+});
+
+test("multi-key sort: a duplicate key is an allowed no-op pass", async () => {
+  const tbl = new Table({
+    a: new Series("a", "int32", new Int32Array([2, 1, 2, 1])),
+    v: new Series("v", "int32", new Int32Array([0, 1, 2, 3])),
+  });
+  const once = await app.query(tbl).sort("a").toTable();
+  const twice = await app.query(tbl).sort("a", "a").toTable();
+  assert.deepEqual([...twice.column("v").data], [...once.column("v").data]);
+});
+
+test("ir sort honours per-key direction", async () => {
+  const { irGather, irSeries, irSort } = await import("../dist/ir.js");
+  const nodes = [
+    irSeries("a", new Int32Array([2, 1, 2, 1, 2, 1]), "int32"),
+    irSeries("b", new Int32Array([1, 2, 0, 1, 1, 2]), "int32"),
+    irSeries("v", new Int32Array([10, 20, 30, 40, 50, 60]), "int32"),
+    irSort("p", ["a", "b"], [true, false]),
+    irGather("pv", "v", "p"),
+  ];
+  const bufs = await exec.execute(nodes, {
+    pv: { node: "pv", dtype: "int32" },
+  }, {});
+  assert.deepEqual([...bufs.pv.data], [30, 10, 50, 40, 20, 60]);
+});
+
+test("sort of a TEXT key without a dictionary refuses by name", async () => {
+  // only reachable through hand-built IR: the public Series refuses a text
+  // column with no dictionary at construction
+  const { irSeries, irSort } = await import("../dist/ir.js");
+  const nodes = [
+    irSeries("t", new Int32Array([0, 1]), "text"),
+    irSort("p", ["t"]),
+  ];
+  await assert.rejects(
+    exec.execute(nodes, { p: { node: "p", dtype: "int32" } }, {}),
+    /TEXT key needs its dictionary/);
+});
+
+test("Expr.reduce is gone: Chain.reduce is the only reduce", () => {
+  assert.equal(typeof app.c("a").reduce, "undefined");
+  assert.equal(typeof app.query(t).reduce, "function");
+});
+
+// ----------------------------------------------------------- cumsum/shift
 test("cumsum 0-fills invalid rows and keeps the input mask", async () => {
   const tbl = new Table({
     x: new Series("x", "int32", new Int32Array([1, 2, 3, 4]),

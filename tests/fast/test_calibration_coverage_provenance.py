@@ -371,7 +371,7 @@ def test_every_cpu_only_operation_has_a_published_reason(profile, alias):
     import numfast as nf
     ops = nf.app().capabilities()["cpu_only_ops"]
     refusals = profile.get("refusals", {})
-    assert len(ops) == 20, ops
+    assert len(ops) == 21, ops
     for op in ops:
         reason = refusals.get(op)
         assert reason, ("the operation '%s' executes on the CPU and the "

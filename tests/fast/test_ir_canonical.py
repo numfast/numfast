@@ -68,6 +68,12 @@ def fixtures():
                     validity=np.array([1, 0, 1, 1], np.uint8)),
         N.ir_isin("o", "s", 3, [0, 2]),
     ]
+    # S13: validity as a value - one node, and its output has no sidecar.
+    out["is_null_chain"] = [
+        N.ir_series("s", np.array([1, 0, 2], np.int32), "int32",
+                    validity=np.array([1, 0, 1], np.uint8)),
+        N.ir_is_null("m", "s"),
+    ]
     return out
 
 

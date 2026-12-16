@@ -524,6 +524,28 @@ def ir_text_equals(out, values, key):
             "params": {"values": _keep_column(values), "key": key}, "out": out}
 
 
+def ir_is_null(out, values):
+    """Validity as a value -> BoolMask (chunkable=true).
+
+    Reads the input's validity sidecar in the CURRENT row space and answers an
+    ordinary boolean per row: True exactly where the input row is NULL.
+
+    The output is FULLY VALID (no sidecar): "this row is NULL" is a fact about
+    the row, so a NULL input row answers True, never UNKNOWN. That is what
+    makes `is_null().not_()` usable in `filter` and what separates is_null
+    from `not_` (the 3VL negation of a predicate).
+
+    Works after filter/sort/limit/group because the sidecar travels with the
+    row space: the node reads whatever validity its input node carries. A
+    column with no sidecar answers all-False. No new ABI: the validity buffer
+    already reaches the driver.
+    """
+    if not isinstance(values, str) or not values:
+        raise _err(f"is_null input must be a non-empty series name, got {values!r}.",
+                   "pass ir_is_null(out, 'column')")
+    return {"op": "is_null", "inputs": [values], "params": {}, "out": out}
+
+
 def ir_isin(out, codes, d, ranks):
     """Dictionary membership over int32 codes -> BoolMask.
 

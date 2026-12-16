@@ -13,7 +13,7 @@
 
 export type ExprKind =
   | "col" | "bin" | "cmp" | "logic" | "where" | "scan" | "rolling"
-  | "null" | "reduce" | "text" | "isin";
+  | "null" | "text" | "isin";
 
 export type BinFn = "add" | "sub" | "mul" | "truediv" | "mod" | "pow";
 export type CmpFn = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
@@ -89,8 +89,6 @@ export class Expr {
     }
     return _rolling(ROLLING_AGG_CODE[agg], window, mp, this);
   }
-
-  reduce(op: string): Expr { return new Expr("reduce", null, [this, op]); }
 
   // -- text -------------------------------------------------------------
   // The five ops the shared `nf_text_*` kernels really implement. Values are
@@ -307,10 +305,6 @@ export function exprKey(e: Expr): string {
     }
     case "null":
       return `null:${e.name}`;
-    case "reduce": {
-      const [src, op] = e.arg as [Expr, string];
-      return `reduce:${op}:${exprKey(src)}`;
-    }
     case "text": {
       const [op, needle] = e.arg as [string, string | null];
       return `text:${op}:${needle === null ? "-" : `s:${needle}`}:${e.name}`;

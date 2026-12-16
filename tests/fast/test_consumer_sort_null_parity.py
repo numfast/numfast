@@ -174,3 +174,160 @@ def test_group_null_key_still_refuses():
                           "v": [1.0, 2.0, 3.0]})
     with pytest.raises(ValueError, match="key column 'k' has 1 NULL rows"):
         nf.from_pandas(frame).query().group("k", {"v": ("sum",)}).compile()
+
+
+# --- S13: multi-key sort --------------------------------------------------
+#
+# The pinned semantics (owner, 2026-12-16): lexicographic by the given key
+# order, a row with NULL in AT LEAST ONE key moves to the end preserving its
+# input order, stable among fully valid rows on all-key ties, per-key direction
+# at the IR, TEXT by the string VALUE. pandas with na_position="last" is the
+# independent oracle for the facade (one desc flag for all keys).
+
+_MULTI_FRAMES = [
+    ("two_int_keys", ["a", "b"], pd.DataFrame({
+        "a": np.array([2, 1, 2, 1, 2, 1], np.int32),
+        "b": np.array([1, 2, 0, 1, 1, 2], np.int32),
+        "v": np.arange(6, dtype=np.float64)})),
+    ("int_and_text", ["a", "t"], pd.DataFrame({
+        "a": np.array([1, 1, 2, 2, 1], np.int32),
+        "t": pd.array(["b", "a", "c", "a", "b"], dtype="string"),
+        "v": np.arange(5, dtype=np.float64)})),
+    ("full_ties", ["a", "b"], pd.DataFrame({
+        "a": np.array([1, 1, 1, 2, 2], np.int32),
+        "b": np.array([1, 1, 1, 1, 1], np.int32),
+        "v": np.arange(5, dtype=np.float64)})),
+]
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("name,keys,frame", _MULTI_FRAMES,
+                         ids=[f[0] for f in _MULTI_FRAMES])
+@pytest.mark.parametrize("desc", [False, True], ids=["asc", "desc"])
+def test_multi_key_sort_matches_pandas(name, keys, frame, desc):
+    import numfast as nf
+    out = nf.from_pandas(frame).query().sort(*keys, desc=desc).compile()
+    ref = frame.sort_values(keys, ascending=not desc, na_position="last",
+                            kind="stable")
+    for col in frame.columns:
+        want = [None if pd.isna(v) else (v.item() if hasattr(v, "item") else v)
+                for v in ref[col].tolist()]
+        assert _pandas_shaped(out.column(col)) == want, f"{name}/{col}"
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("desc", [False, True], ids=["asc", "desc"])
+def test_multi_key_sort_null_rows_go_last_in_input_order(desc):
+    """A row NULL in ANY key is unsortable and stays in input order at the end.
+
+    This is the owner-pinned rule, NOT pandas' per-pass NULL placement: pandas
+    would interleave row 2 (b NULL, a 1) among the a=1 rows, the engine does
+    not. Rows 0/3 are fully valid ties, rows 1/2/4 are invalid (1, 2, 4).
+    """
+    import numfast as nf
+    frame = pd.DataFrame({
+        "a": pd.array([2, None, 1, 2, None, 1], dtype="Int64"),
+        "b": pd.array([1, 2, None, 1, None, 0], dtype="Int64"),
+        "v": np.arange(6, dtype=np.float64)})
+    out = nf.from_pandas(frame).query().sort("a", "b", desc=desc).compile()
+    want = [0.0, 3.0, 5.0, 1.0, 2.0, 4.0] if desc else [5.0, 0.0, 3.0, 1.0, 2.0, 4.0]
+    assert out.column("v").to_numpy().tolist() == want
+
+
+@pytest.mark.fast
+def test_multi_key_sort_named_errors():
+    import numfast as nf
+    t = nf.from_pandas(pd.DataFrame({"a": np.array([1], np.int32)}))
+    with pytest.raises(ValueError, match="sort needs >=1 key column"):
+        t.query().sort()
+    with pytest.raises(ValueError, match="no column 'zzz'"):
+        t.query().sort("zzz")
+    with pytest.raises(ValueError, match="one desc flag"):
+        t.query().sort("a", desc=[True, False])
+
+
+@pytest.mark.fast
+def test_multi_key_sort_duplicate_key_is_a_no_op_pass():
+    """`sort("a", "a")` is pinned ALLOWED: the second pass is a stable no-op."""
+    import numfast as nf
+    frame = pd.DataFrame({"a": np.array([2, 1, 2, 1], np.int32),
+                          "v": np.arange(4.0)})
+    once = nf.from_pandas(frame).query().sort("a").compile()
+    twice = nf.from_pandas(frame).query().sort("a", "a").compile()
+    assert twice.column("v").to_numpy().tolist() == \
+        once.column("v").to_numpy().tolist() == [1.0, 3.0, 0.0, 2.0]
+
+
+@pytest.mark.fast
+def test_multi_key_sort_text_order_does_not_depend_on_dictionary_history():
+    """Same strings, different dictionaries: the row order is identical."""
+    import numfast as nf
+    codes_a = np.array([0, 1, 2, 0, 2, 1], np.int32)
+    codes_b = np.array([1, 2, 0, 1, 0, 2], np.int32)  # same strings, other codes
+    v = np.arange(6, dtype=np.float64)
+    dict_a = ["b", "a", "c"]
+    dict_b = ["c", "b", "a"]
+
+    def run(codes, dictionary):
+        kernel = nf.get_kernel()
+        series = nf.Series(kernel, "t", codes, "text",
+                           sidecar={"values": list(dictionary)})
+        tbl = nf.Table(kernel, {"t": series, "v": nf.from_numpy(v, name="v")})
+        return nf.app().query(tbl).sort("t").compile()
+
+    a, b = run(codes_a, dict_a), run(codes_b, dict_b)
+    # t = b,a,c,b,c,a -> sorted a,a,b,b,c,c carries v = 1,5,0,3,2,4
+    assert a.column("v").to_numpy().tolist() == \
+        b.column("v").to_numpy().tolist() == [1.0, 5.0, 0.0, 3.0, 2.0, 4.0]
+    assert a.column("t").to_numpy().tolist() == \
+        ["a", "a", "b", "b", "c", "c"]
+
+
+@pytest.mark.fast
+def test_ir_sort_descending_is_strictly_bool():
+    """The reference validation the TS irSort/validateIR must match exactly."""
+    import numfast as nf
+    a = nf.get_kernel().alias
+    with pytest.raises(ValueError, match="descending must be bool"):
+        a["ir_sort"]("p", "k", "k", descending=[True, 1])
+    with pytest.raises(ValueError, match="descending must be bool"):
+        a["ir_sort"]("p", "k", descending="yes")
+    node = a["ir_sort"]("p", "k", descending=[True])
+    assert node["params"]["descending"] == [True]
+
+
+@pytest.mark.fast
+def test_text_sort_null_rows_with_out_of_range_codes_never_index_the_dictionary():
+    """A NULL row's code is a placeholder: it must not participate at all.
+
+    Codes [1, 7, 0, -1, 2] with validity [1, 0, 1, 0, 1] over the UNSORTED
+    dictionary ["b", "a", "c"]: the valid rows are a, b, c and the NULL rows
+    keep their input order at the end. The old rank remap silently wrapped
+    -1 to the last entry (and 7 would have been an IndexError).
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    series = nf.Series(kernel, "t", np.array([1, 7, 0, -1, 2], np.int32),
+                       "text", validity=np.array([1, 0, 1, 0, 1], bool),
+                       sidecar={"values": ["b", "a", "c"]})
+    payload = nf.from_numpy(np.arange(5, dtype=np.float64), name="v")
+    tbl = nf.Table(kernel, {"t": series, "v": payload})
+    out = nf.app().query(tbl).sort("t").compile()
+    assert out.column("v").to_numpy().tolist() == [0.0, 2.0, 4.0, 1.0, 3.0]
+
+
+@pytest.mark.fast
+def test_text_valid_row_with_an_invalid_code_is_a_named_error():
+    """A VALID text row must carry code in [0, d): named error, never a wrap.
+
+    The facade checks codes when it adopts a resident dictionary column
+    (`_source_col`), so the named refusal comes from dictionary_decode before
+    any sort node is built; the IR sort node itself carries no dictionary.
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    series = nf.Series(kernel, "t", np.array([0, 5], np.int32), "text",
+                       sidecar={"values": ["b", "a"]})
+    tbl = nf.Table(kernel, {"t": series})
+    with pytest.raises(ValueError, match="code 5 out of range"):
+        nf.app().query(tbl).sort("t")

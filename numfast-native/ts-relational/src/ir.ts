@@ -108,14 +108,43 @@ export function irGather(out: string, values: string, indices: string): IRNode {
   return { op: "gather", inputs: [values, indices], params: {}, out };
 }
 
+/**
+ * Validity as a value (Python `ir_is_null`): True exactly where the input row
+ * is NULL, as an ordinary fully-valid boolean. The output has NO validity
+ * sidecar - a NULL input row answers True, never UNKNOWN - so the result is
+ * usable in `filter`, `not_()` and after any row-space change.
+ */
+export function irIsNull(out: string, values: string): IRNode {
+  if (!values) throw new IRValidationError("is_null needs an input series name");
+  return { op: "is_null", inputs: [values], params: {}, out };
+}
+
 export function irSort(out: string, keys: string[],
                        descending: boolean | boolean[] = false): IRNode {
   if (keys.length === 0) throw new IRValidationError("sort needs >=1 key series");
-  const desc = typeof descending === "boolean"
-    ? keys.map(() => descending) : descending;
-  if (desc.length !== keys.length) {
+  // Strict bools, exactly like Python ir_sort (nodes.py): no implicit
+  // coercion of 0/1/"" - a flag that is not a bool is a NAMED error.
+  let desc: boolean[];
+  if (typeof descending === "boolean") {
+    desc = keys.map(() => descending);
+  } else if (Array.isArray(descending)) {
+    if (descending.length !== keys.length) {
+      throw new IRValidationError(
+        `sort descending must be bool or per-key bools for ${keys.length} keys, ` +
+        `got ${descending.length} flags`);
+    }
+    descending.forEach((d, i) => {
+      if (typeof d !== "boolean") {
+        throw new IRValidationError(
+          `sort descending[${i}] must be a bool, got ${String(d)} ` +
+          `(${typeof d})`);
+      }
+    });
+    desc = [...descending];
+  } else {
     throw new IRValidationError(
-      `sort descending must be bool or per-key bools for ${keys.length} keys`);
+      `sort descending must be bool or per-key bools for ${keys.length} keys, ` +
+      `got ${String(descending)}`);
   }
   return { op: "sort", inputs: [...keys], params: { descending: desc }, out };
 }
@@ -380,6 +409,13 @@ export function validateIR(nodes: IRNode[]): void {
       if (ps.type === "enum" && !(ps.values as unknown[]).includes(v as never)) {
         throw new IRValidationError(
           `${nd.op}: param '${name}' = ${String(v)} not in ${JSON.stringify(ps.values)}`);
+      }
+      if (ps.type === "bool[]"
+          && (!Array.isArray(v) || v.some((x) => typeof x !== "boolean"))) {
+        // Same strict rule as Python ir_sort: 0/1 is not a bool.
+        throw new IRValidationError(
+          `${nd.op}: param '${name}' must be an array of bools, got ` +
+          JSON.stringify(v));
       }
     }
     for (const name of Object.keys(nd.params)) {

@@ -59,7 +59,28 @@ test("init handshake reports capabilities", async () => {
   assert.ok(ex.capabilities.funcCount > 100);
   assert.ok(ex.capabilities.ops.includes("rolling"));
   assert.ok(ex.capabilities.ops.includes("join"));
+  assert.ok(ex.capabilities.ops.includes("is_null"));
+  assert.ok(ex.capabilities.ops.includes("text"));
   ex.close();
+});
+
+test("the capability families cover every executor op (no silent drift)", async () => {
+  const { OPS, OPS_BY_FAMILY } = await import("../dist/worker-core.js");
+  // The IR ops are the `case "..."` labels of WasmExecutor.execute's switch,
+  // read from the source (one region, so dtype switches elsewhere do not
+  // count); the direct entry points are methods, not switch cases.
+  const src = readFileSync(
+    new URL("../src/executor.ts", import.meta.url), "utf8");
+  const start = src.indexOf("async execute(");
+  const end = src.indexOf(
+    "// ------------------------------------------------------------------- map");
+  assert.ok(start > 0 && end > start, "executor.ts shape changed");
+  const ran = new Set([...src.slice(start, end)
+    .matchAll(/case "([a-z_]+)":/g)].map((m) => m[1]));
+  for (const entry of ["group", "join", "lookup", "unique"]) ran.add(entry);
+  const covered = new Set(Object.values(OPS_BY_FAMILY).flat());
+  assert.deepEqual([...ran].filter((op) => !covered.has(op)), []);
+  assert.deepEqual(Object.keys(OPS_BY_FAMILY), OPS);
 });
 
 test("execute runs a chain inside the worker", async () => {

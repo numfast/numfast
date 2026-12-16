@@ -119,6 +119,15 @@ def map_round(kernel, series, ndigits=0, name=None):
             f"map_round needs a NumFast Series, got {type(series).__name__}. "
             "Fix: pass nf.from_numpy(arr)."
         )
+    if series.dtype == "text":
+        # TEXT data are dictionary CODES: rounding them would silently turn
+        # ranks into numbers (measured: ["b","a","c"] -> [1.0, 0.0, 2.0]).
+        # Refuse BEFORE any numeric processing, naming the column and dtype.
+        raise ValueError(
+            f"map_round: column {series.name!r} is text (dictionary codes are "
+            "ranks, not numbers). Fix: decode the text first "
+            "(to_numpy()) or round a numeric column."
+        )
     jobs = [series._source("s"), a["ir_map_round"]("m", "s", ndigits)]
     graph = a["optimize"](a["compile"](jobs))
     bufs = a["cpu_execute"](graph["nodes"])

@@ -3675,6 +3675,18 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             bufs[p["out"]] = r
             if v_valid is not None:
                 bufs[p["out"] + "#validity"] = ov
+        elif op == "is_null":
+            # Validity as a value: the answer is a FACT per row, so the output
+            # is fully valid (no sidecar) - a NULL input row answers True.
+            src_name = p["inputs"][0]
+            src = bufs[src_name]
+            n = src.n if isinstance(src, _BitPack) else np.asarray(src).size
+            valid = bufs.get(src_name + "#validity")
+            if valid is None:
+                bufs[p["out"]] = np.zeros(n, dtype=bool)
+            else:
+                bufs[p["out"]] = np.ascontiguousarray(
+                    ~np.asarray(valid, dtype=bool).ravel())
         elif op == "isin":
             # Dictionary membership over int32 codes (Semantic/IR ir_isin):
             # a D-entry u8 LUT gathered by the codes (nf_gather_u8) and gated
@@ -4663,7 +4675,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
         else:
             raise err(
                 f"CPU driver: unsupported op '{op}'",
-                fix="capability covers series/map/compare/filter/mask/where/gather/sort/slice/reduce/rolling_sum/shift/cumsum/groupby/groupby_multi/group_count_distinct/pack_keys/encode_pattern/text_length/text_contains/text_startswith/text_endswith/text_equals/text_regex_replace/rng_fill_i32/rng_fill_f64/rng_sample_no_replace/rng_permutation/rng_compat/map_round/unique_inverse/unique/lookup/isin",
+                fix="capability covers series/map/compare/filter/mask/where/gather/sort/slice/reduce/rolling_sum/shift/cumsum/groupby/groupby_multi/group_count_distinct/pack_keys/encode_pattern/text_length/text_contains/text_startswith/text_endswith/text_equals/text_regex_replace/rng_fill_i32/rng_fill_f64/rng_sample_no_replace/rng_permutation/rng_compat/map_round/unique_inverse/unique/lookup/isin/is_null",
             )
     return bufs
 
@@ -4677,7 +4689,7 @@ def cpu_capability_impl():
                 "text_equals", "text_regex_replace",
                 "rng_fill_i32", "rng_fill_f64", "rng_sample_no_replace", "rng_permutation",
                 "rng_compat", "map_round", "unique_inverse", "unique", "lookup",
-                "isin"],
+                "isin", "is_null"],
         "max_dispatch": {"x": 2 ** 31 - 1, "y": 65535, "z": 65535},
         "max_buffer_bytes": 2 ** 31 - 1,
         "chunkable_hints": {"series": True, "map": True, "compare": True,
@@ -4694,6 +4706,6 @@ def cpu_capability_impl():
                             "rng_sample_no_replace": False, "rng_permutation": False,
                             "rng_compat": False, "map_round": True,
                             "unique_inverse": False, "unique": False, "lookup": False,
-                            "isin": True},
+                            "isin": True, "is_null": True},
         "note": "skeleton CPU-oracle: permissive placeholder limits",
     }

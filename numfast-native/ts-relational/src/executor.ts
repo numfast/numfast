@@ -407,6 +407,11 @@ export class WasmExecutor implements Executor {
           });
           break;
         }
+        case "is_null": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          bufs.set(nd.out, this._isNull(a));
+          break;
+        }
         case "isin": {
           bufs.set(nd.out, this._isin(nd, bufs));
           break;
@@ -891,6 +896,27 @@ export class WasmExecutor implements Executor {
   // ------------------------------------------------------------------ isin
 
   /**
+   * Validity as a value: True exactly where the input row is NULL.
+   *
+   * The answer is a FACT per row, so the output is fully valid (no sidecar):
+   * a NULL row answers True, never UNKNOWN. `nf_mask_not` is the kernel -
+   * the validity bytes are an ordinary boolean vector and NOT of it is the
+   * answer; an absent sidecar means "no NULL rows" (all ones in).
+   */
+  private _isNull(a: Buf): Buf {
+    const n = a.data.length;
+    const src = a.validity === null ? new Uint8Array(n).fill(1) : a.validity;
+    const sp = this._bridge.put(src);
+    const o = this._bridge.alloc(Math.max(n, 1), 8);
+    const rc = this._num("nf_mask_not", sp, n, o);
+    if (rc !== 0) throw new RuntimeError(`WASM executor: is_null rc=${rc}`);
+    return {
+      data: this._bridge.u8v(o, n).slice(), validity: null,
+      dtype: "bool", dictionary: null,
+    };
+  }
+
+  /**
    * Dictionary membership over int32 codes (the shared `isin` node).
    *
    * The LUT is D bytes built in wasm memory: memory proportional to the
@@ -996,13 +1022,131 @@ export class WasmExecutor implements Executor {
   // ------------------------------------------------------------------ sort
 
   private _sort(nd: IRNode, bufs: Map<string, Buf>): Buf {
-    if (nd.inputs.length !== 1) {
+    const rawKeys = nd.inputs.map((i) => this._get(bufs, nd, i));
+    const keys = rawKeys.map((k) => this._textSortKey(k));
+    const raw = nd.params.descending;
+    // Strict bools, no Boolean() coercion: the Python ir_sort contract.
+    let desc: boolean[];
+    if (typeof raw === "boolean") {
+      desc = keys.map(() => raw);
+    } else if (Array.isArray(raw) && raw.length === keys.length
+               && raw.every((d) => typeof d === "boolean")) {
+      desc = [...raw] as boolean[];
+    } else {
       throw new RuntimeError(
-        "WASM executor: multi-key sort is not in this slice (the public " +
-        "Chain.sort takes one key)");
+        `WASM executor: sort needs one bool descending flag per key ` +
+        `(${keys.length}), got ${String(raw)}`);
     }
-    return this._sortKey(this._get(bufs, nd, nd.inputs[0]),
-      (nd.params.descending as boolean[])[0]);
+    const n = keys[0].data.length;
+    for (const k of keys) {
+      if (k.data.length !== n) {
+        throw new RuntimeError(
+          `WASM executor: sort keys size mismatch ${k.data.length} != ${n}`);
+      }
+    }
+    if (n === 0) {
+      return { data: new Int32Array(), validity: null,
+               dtype: "int32", dictionary: null };
+    }
+    // A row is sortable only if EVERY key is valid. Stamping that combined
+    // mask on every key makes each pass's nf_valid_last park the same rows at
+    // the end, and each pass is stable, so that block keeps its input order
+    // across passes: the pinned NULL-last-once rule, with no split and no
+    // final remap.
+    let valid: Uint8Array | null = null;
+    for (const k of keys) {
+      if (k.validity === null) continue;
+      if (valid === null) {
+        valid = k.validity.slice();
+      } else {
+        for (let i = 0; i < n; i++) valid[i] = valid[i] & k.validity[i];
+      }
+    }
+    if (valid !== null && !valid.includes(0)) valid = null;
+    const stamped: Buf[] = valid === null
+      ? keys : keys.map((k): Buf => ({ ...k, validity: valid }));
+    return this._sortKeysWithDesc(stamped, desc);
+  }
+
+  /**
+   * A TEXT key with its codes remapped to the rank in the SORTED dictionary.
+   *
+   * Sort order is the lexicographic order of the text VALUES (owner decision
+   * 2026-12-13), never of whatever code numbers a caller-supplied dictionary
+   * happens to use. Engine-built dictionaries are already ascending, so this
+   * is the identity there; a hand-built one is remapped by one Rust gather
+   * (`nf_gather_i32` over the rank LUT) and the returned buffer carries the
+   * SORTED dictionary, so a second normalization is the identity.
+   *
+   * Code discipline (both runtimes, S13):
+   * - a NULL row does NOT participate: its code is a placeholder (-1 or any
+   *   invalid value), zeroed by `nf_zero_invalid_i32` before the gather, so
+   *   it can never index the dictionary (no `gather rc=-2`);
+   * - a VALID row must carry a code in [0, d); the gather is the check and a
+   *   failure is rethrown as a NAMED sort error with row and code, never a
+   *   bare rc.
+   */
+  private _textSortKey(k: Buf): Buf {
+    if (k.dtype !== "text") return k;
+    const dict = k.dictionary ?? null;
+    if (dict === null) {
+      throw new RuntimeError(
+        "WASM executor: sort of a TEXT key needs its dictionary. " +
+        "Fix: pass the dictionary with the Series.");
+    }
+    const d = dict.length;
+    const n = k.data.length;
+    // NULL placeholders never index the dictionary: zero them first.
+    let codes: Buf = {
+      data: k.data, validity: k.validity, dtype: "int32", dictionary: null,
+    };
+    if (k.validity !== null && n > 0) {
+      const cp = this._putData(codes);
+      const vp = this._bridge.put(k.validity);
+      const safePtr = this._bridge.alloc(n * 4, 8);
+      if (this._num("nf_zero_invalid_i32", cp, vp, n, safePtr) !== 0) {
+        throw new RuntimeError(
+          "WASM executor: sort TEXT NULL-placeholder cleanup failed");
+      }
+      codes = { ...codes, data: this._bridge.i32(safePtr, n).slice() };
+    }
+    if (d === 0) {
+      // A valid row cannot carry a code in [0, 0): only all-NULL is legal.
+      if (n > 0) {
+        const vp = this._bridge.put(this._validityOf(k));
+        if (this._num("nf_select_count", vp, n) !== 0) {
+          throw new RuntimeError(
+            "WASM executor: sort TEXT key has a valid row but the dictionary " +
+            "is empty (a valid code must be in [0, 0))");
+        }
+      }
+      return { ...k, data: codes.data };
+    }
+    const sorted = [...dict].sort(_cmpCodePoint);
+    const rank = new Map(sorted.map((v, i) => [v, i]));
+    const lut: Buf = {
+      data: Int32Array.from(dict, (v) => rank.get(v)!),
+      validity: null, dtype: "int32", dictionary: null,
+    };
+    let gathered: Buf;
+    try {
+      gathered = this._gather(lut, codes);
+    } catch (e) {
+      const bad = this._firstBadCode(codes.data as Int32Array, null, d);
+      if (bad.row < 0) throw e;
+      throw new RuntimeError(
+        `WASM executor: sort TEXT row ${bad.row} has dictionary code ` +
+        `${bad.code} outside [0, ${d}); a valid row must carry a real ` +
+        "dictionary code (rebuild it with dictionary_encode)");
+    }
+    if (sorted.every((v, i) => v === dict[i])) {
+      // Already rank-ordered: the gather proved every valid code is real.
+      return { ...k, data: codes.data };
+    }
+    return {
+      ...gathered, validity: k.validity,
+      dtype: "text", dictionary: sorted,
+    };
   }
 
   /** Stable sort of one key column; returns the int32 permutation. */
@@ -1010,9 +1154,8 @@ export class WasmExecutor implements Executor {
     let k = key;
     if (key.dtype === "bool") k = this._cast(key, "int32");
     else if (key.dtype === "float32") k = this._cast(key, "float64");
-    // TEXT sorts by dictionary RANK (its int32 codes). In group() the
-    // dictionary is normalized to sorted order first, so there the rank IS
-    // the lexicographic text value; a plain sort keeps the input dictionary.
+    // TEXT arrives here as int32 dictionary codes; the VALUE order is already
+    // applied by _textSortKey (plain sort) or by group()'s rank normalization.
     const n = k.data.length;
     const lane = k.dtype === "int64" ? "i64"
       : k.dtype === "float64" ? "f64" : "i32";
@@ -1444,10 +1587,23 @@ export class WasmExecutor implements Executor {
 
   /** Lexicographic stable sort of the key tuple; returns the int32 perm. */
   private _sortKeys(keyBufs: Buf[]): Buf {
-    let perm = this._sortKey(keyBufs[keyBufs.length - 1], false);
+    return this._sortKeysWithDesc(keyBufs, keyBufs.map(() => false));
+  }
+
+  /**
+   * Lexicographic stable sort with one direction per key.
+   *
+   * Successive stable passes from the LAST key to the first (lexicographic by
+   * stability), key[0] major. A caller with NULL keys hands every key the same
+   * combined validity (see `_sort`): `_sortKey` parks invalid rows last on
+   * every pass, and since each pass is stable that block keeps its input order.
+   */
+  private _sortKeysWithDesc(keyBufs: Buf[], descs: boolean[]): Buf {
+    let perm = this._sortKey(keyBufs[keyBufs.length - 1],
+                             descs[descs.length - 1]);
     for (let c = keyBufs.length - 2; c >= 0; c--) {
       const keyInPerm = this._gather(keyBufs[c], perm);
-      const p = this._sortKey(keyInPerm, false);
+      const p = this._sortKey(keyInPerm, descs[c]);
       perm = this._gather(perm, p);
     }
     return perm;

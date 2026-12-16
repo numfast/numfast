@@ -11,6 +11,7 @@ const OPS = [
   "identity", "map_scalar", "map_array", "compare_scalar", "compare_array",
   "mask", "where", "filter", "gather", "sort", "cumsum", "shift", "slice",
   "reduce", "group", "join", "lookup", "rolling", "text", "unique", "isin",
+  "is_null",
 ];
 
 export function readNFix(buf) {

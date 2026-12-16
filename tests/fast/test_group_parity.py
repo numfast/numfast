@@ -248,6 +248,87 @@ def test_python_isin_matches_the_shared_nfix_goldens():
 
 
 @pytest.mark.fast
+def test_python_sort_matches_the_shared_nfix_goldens():
+    """S13 sort records through the public ``Chain.sort`` (and the IR node).
+
+    The pinned contract: lexicographic by the key order (key[0] major), a row
+    with ANY NULL key goes last in input order independent of direction,
+    stable among fully valid rows, per-key direction at the IR, TEXT by the
+    string VALUE whatever the dictionary order. The per-key-desc record is
+    replayed at the IR level because the v0 facade takes ONE desc flag.
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    a = kernel.alias
+    app = nf.app()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] == "sort"]
+    assert cases, "no sort fixtures in the manifest"
+    seen = set()
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        p = rec["params"]
+        keys = p.get("keys") or [p["key"]]
+        if p.get("replay") == "ir":
+            bufs = a["cpu_execute"](a["compile"](_nfix_jobs(a, rec))["nodes"])
+            for expected in rec["outputs"]:
+                _check_nfix_buffer(expected, bufs[expected.name],
+                                   bufs.get(expected.name + "#validity"))
+            seen.add("ir")
+            continue
+        result = (app.query(_table(kernel, rec["inputs"]))
+                  .sort(*keys, desc=p.get("desc", False)).compile())
+        for expected in rec["outputs"]:
+            _check_column(expected, result.column(expected.name), 0.0)
+        seen.add("multi" if len(keys) > 1 else "single")
+    assert seen == {"ir", "multi", "single"}, seen
+
+
+@pytest.mark.fast
+def test_python_is_null_matches_the_shared_nfix_goldens():
+    """S13 is_null records through the public ``Expr.is_null``.
+
+    Each record may pin a row-space pre-op (sort/filter/slice) that the public
+    chain runs first: the mask must describe the CURRENT rows, and its output
+    is fully valid (a NULL row answers True, never UNKNOWN).
+    """
+    import numfast as nf
+    kernel = nf.get_kernel()
+    app = nf.app()
+    manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+    cases = [c for c in manifest["cases"] if c["op"] == "is_null"]
+    assert cases, "no is_null fixtures in the manifest"
+    seen = set()
+    for case in cases:
+        rec = nfix.read_record(FIXTURES / case["file"])
+        p = rec["params"]
+        q = app.query(_table(kernel, rec["inputs"]))
+        pre = p.get("pre")
+        if pre:
+            if pre["op"] == "sort":
+                q = q.sort(*(pre.get("keys") or [pre["key"]]),
+                           desc=pre.get("desc", False))
+            elif pre["op"] == "filter":
+                pr = pre["predicate"]
+                q = q.filter(_cmp_expr(app, pr["op"], pr["source"], pr["value"]))
+            elif pre["op"] == "slice":
+                q = q.limit(pre["limit"], pre.get("offset", 0))
+            else:  # pragma: no cover - the manifest owns the pre-op set
+                raise AssertionError(pre["op"])
+            seen.add("pre_" + pre["op"])
+        result = q.derive(p["out"], app.c(p["source"]).is_null()).compile()
+        for expected in rec["outputs"]:
+            _check_column(expected, result.column(expected.name), 0.0)
+    assert {"pre_sort", "pre_filter", "pre_slice"} <= seen, seen
+
+
+def _cmp_expr(app, op, left, right):
+    e = app.c(left)
+    return {"==": e == right, "!=": e != right, "<": e < right,
+            "<=": e <= right, ">": e > right, ">=": e >= right}[op]
+
+
+@pytest.mark.fast
 def test_python_unique_matches_the_shared_nfix_goldens():
     """The S11 unique records through the public ``nf.unique`` op.
 
@@ -275,11 +356,11 @@ def test_python_unique_matches_the_shared_nfix_goldens():
 
 
 #: S8 elementwise records: the ops migrated to the Rust relational lanes.
+#: Sort records are replayed separately through the public Chain.sort
+#: (test_python_sort_matches_the_shared_nfix_goldens) because TEXT key order
+#: is a facade concern the raw driver does not implement.
 _REL_OPS = ("compare_scalar", "compare_array", "map_scalar", "map_array",
             "mask", "where", "filter", "gather")
-
-#: S8 sort records: single-key stable sort + gather of every output column.
-_SORT_OPS = ("sort",)
 
 
 def _nfix_series(a, col):
@@ -337,8 +418,9 @@ def _nfix_jobs(a, rec):
             jobs.append(a["ir_gather"](expected.name, expected.name,
                                        p["indices"]))
     elif op == "sort":
-        jobs.append(a["ir_sort"]("__perm", p["key"],
-                                 descending=bool(p.get("desc", False))))
+        keys = p.get("keys") or [p["key"]]
+        jobs.append(a["ir_sort"]("__perm", *keys,
+                                 descending=p.get("desc", False)))
         for expected in rec["outputs"]:
             jobs.append(a["ir_gather"](expected.name, expected.name, "__perm"))
     elif op == "cumsum":
@@ -411,7 +493,7 @@ def test_python_relational_matches_the_shared_nfix_goldens():
     import numfast as nf
     a = nf.get_kernel().alias
     manifest = json.loads((FIXTURES / "manifest.json").read_text(encoding="utf-8"))
-    cases = [c for c in manifest["cases"] if c["op"] in _REL_OPS + _SORT_OPS]
+    cases = [c for c in manifest["cases"] if c["op"] in _REL_OPS]
     assert cases, "no relational fixtures in the manifest"
     for case in cases:
         rec = nfix.read_record(FIXTURES / case["file"])

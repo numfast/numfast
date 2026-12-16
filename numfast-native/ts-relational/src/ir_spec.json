@@ -105,6 +105,7 @@
       }
     },
     "unique_inverse": {"inputs": 1, "params": {}},
+    "is_null": {"inputs": 1, "params": {}},
     "isin": {
       "inputs": 1,
       "params": {

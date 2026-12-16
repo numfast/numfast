@@ -264,31 +264,62 @@ def filter_rows(cols, mask, mask_valid):
 
 # ------------------------------------------------------------------ sort
 
+def _sort_value(col, i):
+    """The orderable value of row i: TEXT by its string VALUE, never the code."""
+    v = col.values[i]
+    if col.dtype in ("float32", "float64"):
+        return (1 if v != v else 0, v)  # NaN last ascending
+    if col.dtype == "text":
+        return (0, col.dictionary[v])
+    return (0, v)
+
+
+def _same_sort_value(col, i, j):
+    a, b = col.values[i], col.values[j]
+    if col.dtype == "text":
+        a, b = col.dictionary[a], col.dictionary[b]
+    return _same_key(a, b)
+
+
+def _sort_pass(col, indices, desc):
+    """One stable pass of one key over `indices` (the CPU driver's rule)."""
+    ordered = sorted(indices, key=lambda i: _sort_value(col, i))
+    if not desc:
+        return ordered
+    # Descending is the stable inverse: reverse GROUPS of equal keys and keep
+    # the input order inside each group (NaN group included).
+    groups = []
+    for i in ordered:
+        if groups and _same_sort_value(col, groups[-1][0], i):
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    return [i for g in reversed(groups) for i in g]
+
+
 def sort_perm(key, key_valid, desc=False):
     n = key.rows
     valid = key_valid if key_valid is not None else [1] * n
-    idx = list(range(n))
+    valid_idx = [i for i in range(n) if valid[i]]
+    invalid_idx = [i for i in range(n) if not valid[i]]
+    return _sort_pass(key, valid_idx, desc) + invalid_idx
 
-    def sortable(i):
-        v = key.values[i]
-        if key.dtype in ("float32", "float64"):
-            return (1 if v != v else 0, v)  # NaN last ascending
-        return (1, v)
 
-    valid_idx = [i for i in idx if valid[i]]
-    invalid_idx = [i for i in idx if not valid[i]]
-    valid_idx.sort(key=sortable)  # ascending; NaN last
-    if desc:
-        # The CPU driver's _stable_desc_idx reverses GROUPS of equal keys and
-        # keeps the input order inside each group (NaN group included).
-        groups = []
-        for i in valid_idx:
-            if groups and _same_key(key.values[groups[-1][0]], key.values[i]):
-                groups[-1].append(i)
-            else:
-                groups.append([i])
-        valid_idx = [i for g in reversed(groups) for i in g]
-    return valid_idx + invalid_idx
+def sort_perm_multi(columns, keys, descs):
+    """Lexicographic stable permutation of several keys, the pinned contract.
+
+    key[0] is major; each key has its own direction; a row whose value is NULL
+    in AT LEAST ONE key is unsortable and goes LAST in input order (once,
+    independent of any desc); TEXT orders by the string value.
+    """
+    n = columns[0].rows
+    by_name = {c.name: c for c in columns}
+    key_cols = [by_name[k] for k in keys]
+    valid = [all(valid_mask(kc)[i] for kc in key_cols) for i in range(n)]
+    idx = [i for i in range(n) if valid[i]]
+    for kc, desc in zip(reversed(key_cols), reversed(descs)):
+        idx = _sort_pass(kc, idx, desc)
+    return idx + [i for i in range(n) if not valid[i]]
 
 
 def _same_key(a, b):
@@ -581,6 +612,20 @@ def isin(columns, source, needles, out=None):
     data = [1 if v[i] and col.dictionary[col.values[i]] in want else 0
             for i in range(col.rows)]
     return [type(col)(out or source, "bool", data, col.validity)]
+
+
+# ----------------------------------------------------------------- is_null
+
+def is_null(columns, source, out):
+    """Python contract of the `is_null` IR node: validity as a value.
+
+    An ordinary boolean per row, True exactly where the input row is NULL,
+    with NO validity sidecar on the output: a NULL input row answers True,
+    never UNKNOWN. A column without a sidecar answers all-False.
+    """
+    col = next(c for c in columns if c.name == source)
+    v = valid_mask(col)
+    return [type(col)(out, "bool", [0 if m else 1 for m in v])]
 
 
 # ----------------------------------------------------------------- rolling

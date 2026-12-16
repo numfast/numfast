@@ -44,14 +44,13 @@ contract note (5), all recorded in DESIGN §2.2a / §2.2b / §3.3:
    rebind in a new row space misses the cache instead of hitting it. The
    memo still does its real job inside one row space -- see `_spawn`.
 
-5. `is_null()` is the guard's own reader, returned instead of refused.
-   Deviation 2 reads validity OUTSIDE the graph (`material()`) in order to
-   raise. `is_null()` reuses that exact helper and turns the answer into an
-   `ir_series(bool)` (`_bind_is_null`), so the §2.2b advice "filter those rows
-   out before group()" is executable from the public surface. It is NOT
-   `not_()`: `not_` is a 3VL negation of a predicate and is correct as it
-   stands; `is_null` is a null test whose answer is hard True/False on every
-   row, so the mask carries no validity sidecar.
+5. `is_null()` is one shared IR node (`is_null`, validity as a value).
+   The node reads the column's validity in the CURRENT row space and answers
+   a fully valid boolean per row, so the §2.2b advice "filter those rows out
+   before group()" is executable from the public surface after any row-space
+   change. It is NOT `not_()`: `not_` is a 3VL negation of a predicate and is
+   correct as it stands; `is_null` is a null test whose answer is hard
+   True/False on every row, so the mask carries no validity sidecar.
 
 `window` is NOT here and must not be added: the v1 `ir_rolling_sum` surface
 is float64 with NaN for absent rows (no validity sidecar) and silently loses
@@ -66,6 +65,7 @@ keeps every row Kleene keeps. See OR_CONTRACT.md.
 import bisect
 import weakref
 from itertools import islice
+from operator import eq
 
 import numpy as np
 
@@ -226,9 +226,22 @@ def _source_col(kernel, name, series):
                 dict_values = _svals if int(_svals.d) > 0 else [""]
             else:
                 dict_values = list(_svals) or [""]
-            if codes_arr.size == 0 or (
-                    int(codes_arr.min()) >= 0
-                    and int(codes_arr.max()) < len(dict_values)):
+            d = len(dict_values)
+            # A NULL row does not participate: only VALID rows are checked.
+            # Its placeholder code (-1 or anything) never indexes the
+            # dictionary, so it is normalized to 0 before the column is
+            # adopted. A VALID out-of-range code is a caller error and falls
+            # back to the decode path, which refuses it by name.
+            vbool = (None if validity is None
+                     else np.asarray(validity, dtype=bool).reshape(-1))
+            bad = (codes_arr < 0) | (codes_arr >= d)
+            if vbool is not None:
+                bad &= vbool
+            if codes_arr.size == 0 or not bool(bad.any()):
+                if codes_arr.size and bool((codes_arr < 0).any()
+                                           or (codes_arr >= d).any()):
+                    codes_arr = codes_arr.copy()
+                    codes_arr[~vbool] = 0
                 return Col(name, dtype, None, validity=validity,
                            sidecar=dict_values, codes=codes_arr)
         values = np.asarray(series.to_numpy(), dtype=object)
@@ -369,23 +382,30 @@ class _RankIndex:
 
 
 def _build_rank_index(values):
-    """(ordered, order): sort once, then one adjacent pass for duplicates."""
+    """(ordered, order): one value sort; the permutation only if it differs.
+
+    `ordered = sorted(values)` doubles as the ascending test, and Timsort is
+    linear on an already-sorted list (the engine's normal dictionary shape)
+    as well as on a reversed one. When `ordered == values` the rank IS the
+    sorted position, so no permutation is stored. Only a genuinely unsorted
+    dictionary pays the index sort, and `ordered` is never rebuilt from it.
+
+    The duplicate pass is one C-level adjacent comparison over the sorted
+    view (the error path then walks to name the pair - exceptional only).
+    """
     d = len(values)
     ordered = sorted(values)
     if ordered == values:
-        # Already ascending: list equality short-circuits on identical
-        # objects, so this check is one cheap pass and the rank is the
-        # sorted position (no permutation stored).
         order = None
     else:
         order = sorted(range(d), key=values.__getitem__)
-        ordered = [values[i] for i in order]
-    for j, (a, b) in enumerate(zip(ordered, islice(ordered, 1, None))):
-        if a == b:
-            raise _DuplicateDictionaryEntry(
-                a,
-                j if order is None else order[j],
-                j + 1 if order is None else order[j + 1])
+    if any(map(eq, ordered, islice(ordered, 1, None))):
+        for j, (a, b) in enumerate(zip(ordered, islice(ordered, 1, None))):
+            if a == b:
+                raise _DuplicateDictionaryEntry(
+                    a,
+                    j if order is None else order[j],
+                    j + 1 if order is None else order[j + 1])
     return ordered, order
 
 
@@ -670,7 +690,7 @@ class Chain:
         col.validity = None
         return out
 
-    def _text_key_lex(self, kcol):
+    def _text_key_lex(self, kcol, what="sort"):
         """TEXT key with codes remapped to the rank in the SORTED dictionary.
 
         Group/sort order for text keys is the lexicographic order of the text
@@ -679,19 +699,46 @@ class Chain:
         dictionaries are already sorted, so this returns the same column
         untouched there; only a hand-built Series with an unsorted sidecar
         changes, and its grouped output carries the sorted dictionary.
+
+        Code discipline (both runtimes, S13):
+        - a NULL row does NOT participate in rank resolution. Its code is a
+          placeholder (-1 or any invalid value) and is never used to index
+          the dictionary; it is replaced by a safe rank before the remap and
+          its validity is carried unchanged;
+        - a VALID row must carry a code in [0, d). Anything else is a NAMED
+          error here, never a silent -1 wrap (`rank[-1]`) or an IndexError.
         """
         if kcol.dtype != "text" or not kcol.sidecar:
             return kcol
         values = list(kcol.sidecar)
-        order = sorted(range(len(values)), key=lambda i: values[i])
-        if all(i == order[i] for i in range(len(values))):
-            return kcol
-        rank = np.empty(len(values), dtype=np.int32)
-        rank[order] = np.arange(len(values), dtype=np.int32)
+        d = len(values)
         node = self._need(kcol)
         codes, validity = self._buffer(node)
-        new_codes = np.ascontiguousarray(
-            rank[np.asarray(codes, dtype=np.int64)])
+        codes = np.asarray(codes).reshape(-1)
+        valid = (None if validity is None
+                 else np.asarray(validity, dtype=bool).reshape(-1))
+        bad = (codes < 0) | (codes >= d)
+        if valid is not None:
+            bad &= valid
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            raise plan.fail(
+                what,
+                f"TEXT row {row} has dictionary code {int(codes[row])} outside "
+                f"[0, {d}) for {d} dictionary entries; a valid row must carry "
+                "a real dictionary code.",
+                "rebuild the column with dictionary_encode so the codes "
+                "index the column's own dictionary")
+        order = sorted(range(d), key=lambda i: values[i])
+        if all(i == order[i] for i in range(d)):
+            return kcol
+        rank = np.empty(d, dtype=np.int32)
+        rank[order] = np.arange(d, dtype=np.int32)
+        safe = codes
+        if valid is not None and not valid.all():
+            safe = codes.copy()
+            safe[~valid] = 0          # NULL placeholder: never a dictionary index
+        new_codes = np.ascontiguousarray(rank[safe.astype(np.int64)])
         out = self._next(f"tk_{kcol.name}")
         if validity is None:
             out = self._emit("series", out, new_codes, "int32")
@@ -718,22 +765,13 @@ class Chain:
     def _validity_of(self, col):
         """Validity of a column without materializing its values.
 
-        Internal validity-only readers (NULL-key guard, is_null) must not
-        pay a text decode for a resident-codes source column.
+        Internal validity-only readers (the NULL-key guard) must not pay a
+        text decode for a resident-codes source column.
         """
         if col.node is None:
             return col.validity
         _, validity = self._buffer(col.node)
         return plan.as_validity(validity)
-
-    def _len_of(self, col):
-        """Row count of a column without materializing its values."""
-        if col.node is None:
-            if col.codes is not None:
-                return len(col.codes)
-            return len(col.values)
-        buf, _ = self._buffer(col.node)
-        return len(plan.as_array(buf))
 
     def material(self, col):
         """(values, validity) of a column in the CURRENT row space."""
@@ -1467,53 +1505,27 @@ class Chain:
         return self._emit("isin", out, codes_node, d, ranks)
 
     def _bind_is_null(self, colname):
-        """`c.is_null()` -> `ir_series(bool)`, True exactly on NULL rows.
+        """`c.is_null()` -> one `is_null` IR node, True exactly on NULL rows.
 
-        THE SAME `material()` THE NULL-KEY GUARD ALREADY CALLS, and that is
-        the whole justification for shipping the verb. `_refuse_null_key` does
-        exactly
+        The node reads the column's validity sidecar in the CURRENT row space
+        and answers a fully valid boolean per row: "this row is NULL" is a
+        fact, so a NULL row answers True, never UNKNOWN. That is what keeps
+        `is_null().not_()` usable in `filter`, and it is why this is not `not_`
+        (the 3VL negation of a predicate).
 
-            _, validity = self.material(col)
-            n_null = plan.null_count(validity)
+        Row-space generality is by construction: after `sort`/`filter`/`limit`
+        the Col's `node` is the post-op gather/filter/slice node, and the
+        validity sidecar was gathered/filtered/sliced with it, so the driver
+        reads post-op rows. A sort AFTER this verb gathers the mask column like
+        any other column. A column with no sidecar answers all-False.
 
-        and it runs in production on every `group()` build, so an out-of-graph
-        validity read is already how this facade answers "is this row NULL" --
-        it was answering it in order to REFUSE. `is_null()` returns
-        that answer instead. A second materialisation helper would have destroyed
-        the argument for shipping: it would be a new mechanism, not a
-        composition of existing ones.
-
-        `material()` returns HOST arrays when `col.node is None` (a source
-        column), so a source column costs zero executions; it reads the node's
-        `#validity` buffer once the column has a DAG node. Both row-space
-        directions hold for free: after `sort`/`filter`/`limit` the Col's `node`
-        is already the post-op gather/filter/slice node, so the read sees
-        post-op rows, and a `sort` AFTER this verb emits
-        `ir_gather(nul_N, perm_M)` over the mask column like any other column.
-        No extra node, no new op, no FROZEN component touched.
-
-        No validity sidecar on the mask node, deliberately. "This row is NULL"
-        is a fact about the row, so the answer is hard False on every non-NULL
-        row -- and a sidecar would make those rows UNKNOWN under 3VL, so
-        `is_null().not_()` would drop them in `filter` and the guard's own advice
-        would not work. (`_bind_isin` is the opposite case: there the predicate
-        really is UNKNOWN on a NULL row, so it carries the codes' validity.)
-
-        Per-row types, as pinned by `test_is_null_agrees_with_the_pandas_oracle`:
-        a sidecar-bearing column gives `~validity`; a column with no sidecar
-        (NULL-free source, aggregate output of `group`, empty column) gives
-        all-False; a TEXT column's sidecar is `Series.validity`, measured equal
-        to `dictionary_encode(...)['validity']` row for row, which is the second
-        observer §2.2b names.
+        The mask node carries NO validity sidecar, deliberately: a sidecar
+        would make non-NULL rows UNKNOWN under 3VL and `is_null().not_()`
+        would drop them in `filter`.
         """
         col = self._col(colname, "filter")
-        validity = self._validity_of(col)
-        if validity is None:
-            mask = np.zeros(self._len_of(col), dtype=bool)
-        else:
-            mask = np.ascontiguousarray(~np.asarray(validity, dtype=bool))
         out = self._next("nul")
-        return self._emit("series", out, mask, "bool")
+        return self._emit("is_null", out, self._need(col))
 
     # -- the chain vocabulary (07:60) ------------------------------------
     def filter(self, expr):
@@ -1595,7 +1607,7 @@ class Chain:
                     "group(['id1', 'id2'], {'v1': ('sum', 'count')})")
             return self._group_composite(list(keys), aggs)
         key = _single_key(keys)
-        kcol = self._text_key_lex(self._col(key, "group"))
+        kcol = self._text_key_lex(self._col(key, "group"), what="group")
         if not isinstance(aggs, dict) or not aggs:
             raise plan.fail(
                 "group",
@@ -1793,7 +1805,8 @@ class Chain:
                 "group",
                 f"duplicate key columns in {key_names!r}.",
                 "name each key column once")
-        kcols = [self._text_key_lex(self._col(column_name(k, "group"), "group"))
+        kcols = [self._text_key_lex(self._col(column_name(k, "group"), "group"),
+                                    what="group")
                  for k in key_names]
         for kcol in kcols:
             if kcol.dtype not in ("int32", "int64", "text"):

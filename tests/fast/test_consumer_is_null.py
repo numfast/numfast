@@ -246,8 +246,7 @@ def test_is_null_after_sort_follows_the_rows_in_both_orders():
     # and the pre-pass node is genuinely gathered by the sort
     gathers = [(j["inputs"][0], j["inputs"][1]) for j in before.jobs()
                if j["op"] == "gather"]
-    mask_node = [j["out"] for j in before.jobs()
-                 if j["op"] == "series" and j["params"].get("dtype") == "bool"]
+    mask_node = [j["out"] for j in before.jobs() if j["op"] == "is_null"]
     assert len(mask_node) == 1, before.jobs()
     assert (mask_node[0], gathers[0][1]) in gathers, (mask_node, gathers)
 
@@ -262,11 +261,9 @@ def test_two_is_null_in_a_row_emit_one_node_and_agree():
         .derive("m1", _c("v").is_null()) \
         .derive("m2", _c("v").is_null())
     oracle = frame["v"].isna().tolist()
-    bool_series = [j for j in chain.jobs()
-                   if j["op"] == "series" and j["params"].get("dtype") == "bool"]
-    # one node, not two: two IDENTICAL ir_series nodes would be merged by the
-    # Planner's CSE and the duplicate's `out` rewritten under `_buffer`
-    assert len(bool_series) == 1, chain.jobs()
+    null_nodes = [j for j in chain.jobs() if j["op"] == "is_null"]
+    # one node, not two: the memo keys the identical expression to one bind
+    assert len(null_nodes) == 1, chain.jobs()
     out = chain.compile().to_pandas()
     assert out["m1"].tolist() == out["m2"].tolist() == oracle
 
@@ -417,27 +414,32 @@ def test_group_guard_fires_and_sort_needs_no_guard():
         "k")["k"].tolist() == ["a", "b", "c"]
 
 
-# --- 16: the mask is an ordinary chunkable `ir_series`; `ir_where` absent --
+# --- 16: the mask is an ordinary chunkable `is_null` node; `ir_where` absent -
 
 @pytest.mark.fast
-def test_is_null_mask_is_a_chunkable_series_and_ir_where_stays_absent():
+def test_is_null_mask_is_a_chunkable_node_and_ir_where_stays_absent():
     import numfast as nf
     frame = pd.DataFrame({"v": pd.array([1.0, None, 3.0], dtype="Float64")})
     chain = nf.from_pandas(frame).query().derive("m", _c("v").is_null())
     nodes = [j for j in chain.jobs() if j["out"].startswith("nul_")]
     assert len(nodes) == 1, chain.jobs()
-    assert nodes[0]["op"] == "series", nodes
-    assert nodes[0]["params"]["dtype"] == "bool", nodes
-    assert nodes[0]["params"].get("validity") is None, nodes
+    assert nodes[0]["op"] == "is_null", nodes
+    assert nodes[0]["params"] == {}, nodes
+    assert len(nodes[0]["inputs"]) == 1, nodes
     caps = nf.app().capabilities()
     hints = caps["chunkable_hints"]
-    # the key is the bare op name; `ir_series` is the node constructor
+    # the key is the bare op name; `ir_is_null` is the node constructor
     assert hints["series"] is True
-    assert len(hints) == 33, len(hints)
-    assert len(caps["ops"]) == 35, len(caps["ops"])
+    assert hints["is_null"] is True
+    assert len(hints) == 34, len(hints)
+    assert len(caps["ops"]) == 36, len(caps["ops"])
     assert "where" not in hints and "ir_where" not in hints
     assert "fill_null" not in NAMES.V0
     assert "ir_where" not in [j["op"] for j in chain.jobs()]
+    # the answer is an ordinary fully-valid boolean: no sidecar
+    mask = chain.compile().column("m")
+    assert mask.validity is None
+    assert mask.to_numpy().tolist() == [False, True, False]
 
 
 # --- the surface bookkeeping ----------------------------------------------

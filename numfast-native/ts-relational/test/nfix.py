@@ -73,6 +73,7 @@ OPS = [
     "text",
     "unique",
     "isin",
+    "is_null",
 ]
 
 

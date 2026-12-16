@@ -141,8 +141,11 @@ test("sibling chains do not share the bind memo", () => {
   assert.notEqual(sx[0].inputs[0], sy[0].inputs[0]);
 });
 
-test("is_null is refused after a row-space change", () => {
-  const q = app.query(table()).filter(app.c("i32").gt(0));
-  assert.throws(() => q.derive("n", app.c("i32").isNull()),
-    /after filter\/sort\/limit/);
+test("is_null works after a row-space change: one is_null node, no refusal", () => {
+  const q = app.query(table()).filter(app.c("i32").gt(0)).sort("i32", "i64");
+  const r = q.derive("n", app.c("i32").isNull());
+  const nodes = r.jobs().filter((j) => j.op === "is_null");
+  assert.equal(nodes.length, 1);
+  assert.deepEqual(nodes[0].params, {});
+  assert.equal(r.dtypeOf(app.c("i32").isNull()), "bool");
 });

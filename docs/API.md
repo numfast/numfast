@@ -89,7 +89,9 @@ Notes that matter:
   every row. `not_` is the correct three-valued negation of a predicate. They
   share no code path and both are in the registry; `is_null()` is what makes
   `filter(app.c("k").is_null().not_())` the documented way to drop NULL keys
-  before a `group`.
+  before a `group`. It lowers to the shared `is_null` node, which reads the
+  column's validity in the CURRENT row space and answers a fully valid
+  boolean, so it works after `filter`/`sort`/`limit`/`group` too.
 * **`pow` is scalar-exponent only.** `app.c("v") ** 2` works;
   `app.c("base") ** app.c("exp")` raises and tells you to put the column on the
   base.
@@ -151,7 +153,7 @@ Three functions exist so that nothing about the runtime has to be guessed:
 
 >>> caps = nf.app().capabilities()
 >>> caps["op_count"], caps["gpu_op_count"], caps["cpu_only_op_count"]
-(33, 15, 18)
+(36, 15, 21)
 
 >>> nf.gpu_capabilities()["ops"]          # the 15
 ['series', 'pack_keys', 'compare', 'mask', 'filter', 'gather', 'reduce',
@@ -265,7 +267,8 @@ preserved end to end; an int64 key above 2^31 never narrows.
 window)`, `nf.returns(s)` and the `nf.rng_*` family (`rng_seed`, `rng_fill_f64`,
 `rng_fill_i32`, `rng_permutation`, `rng_sample`, `rng_compat`) are in the same
 layer. Every RNG entry point takes an explicit `seed`, and the same seed with
-the same stream and offset reproduces the same values.
+the same stream and offset reproduces the same values. `map_round` refuses a
+TEXT column by name (dictionary codes are ranks, not numbers).
 
 ### `fused`
 

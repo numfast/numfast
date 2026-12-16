@@ -104,6 +104,25 @@ function mapExpr(app, fn, left, right) {
   }
 }
 
+/**
+ * The row-space pre-op some golden records pin (is_null after a row change):
+ * the SAME public verbs a user would chain, never a private shortcut.
+ */
+function applyPre(app, q, pre) {
+  if (!pre) return q;
+  switch (pre.op) {
+    case "sort":
+      return q.sort(pre.keys ?? [pre.key], { desc: pre.desc ?? false });
+    case "filter":
+      return q.filter(cmpExpr(app, pre.predicate.op, pre.predicate.source,
+        param(pre.predicate.value)));
+    case "slice":
+      return q.limit(pre.limit, pre.offset ?? 0);
+    default:
+      throw new Error(`conformance: unknown pre-op '${pre.op}'`);
+  }
+}
+
 async function runOp(nf, app, rec) {
   const p = rec.params;
   if (rec.op === "join" || rec.op === "lookup") {
@@ -154,8 +173,24 @@ async function runOp(nf, app, rec) {
       const bufs = await app.executor.execute(nodes, outputs, { dictionaries });
       return new nf.Table(bufs);
     }
-    case "sort":
-      return q.sort(p.key, { desc: p.desc ?? false }).toTable();
+    case "sort": {
+      if (p.replay === "ir") {
+        // Per-key direction is an IR contract the v0 facade does not expose
+        // (one desc flag): replay irSort directly, like the Python test.
+        const nodes = rec.inputs.map((c) => nf.ir.irSeries(c.name,
+          TYPED[c.dtype](c.values), c.dtype,
+          c.validity === null ? null : Uint8Array.from(c.validity)));
+        nodes.push(nf.ir.irSort("__perm", p.keys ?? [p.key], p.desc ?? false));
+        for (const o of rec.outputs) {
+          nodes.push(nf.ir.irGather(o.name, o.name, "__perm"));
+        }
+        const outputs = {};
+        for (const o of rec.outputs) outputs[o.name] = { node: o.name, dtype: o.dtype };
+        const bufs = await app.executor.execute(nodes, outputs, {});
+        return new nf.Table(bufs);
+      }
+      return q.sort(p.keys ?? [p.key], { desc: p.desc ?? false }).toTable();
+    }
     case "cumsum":
       return q.derive(p.out, app.c(p.source).cumsum()).toTable();
     case "shift":
@@ -205,6 +240,12 @@ async function runOp(nf, app, rec) {
       // The facade's isin: needles resolve against the source column's own
       // dictionary; works after filter/sort/limit (codes-based IR).
       return q.derive(p.out, app.c(p.source).isin(p.needles)).toTable();
+    }
+    case "is_null": {
+      // Validity as a value: the mask must follow the row space the pre-op
+      // produced, not the source buffer.
+      const qq = applyPre(app, q, p.pre);
+      return qq.derive(p.out, app.c(p.source).isNull()).toTable();
     }
     case "reduce":
       return q.reduce(p.op, p.source);

@@ -10,12 +10,12 @@ from outside would itself be the PRIVATE access §2.1 forbids.
 exactly the four `tableexpr_*` aliases of TableExpr.toml, independently of
 which methods the chain happens to have.
 
-The delta is 7, not 4. TableExpr contributes four and Router -- wired in
-`full.toml` after this file was written -- contributes three
-(`router_route`, `router_available`, `RouterPlan`). The 126 baseline is the
-public alias count before TableExpr; both Extensions add to it. Keeping the
-count rather than loosening the assertion to `>= 4` is the point: a new
-Extension that registers aliases without updating this number fails here.
+The delta grows with every Extension that registers aliases: TableExpr's
+four, Router's three, then the CPU/driver, TensorGPU, Join and IR aliases
+recorded at ALIASES_ADDED. The 126 baseline is the public alias count
+before TableExpr. Keeping an exact count rather than loosening the
+assertion to `>= 4` is the point: a new Extension that registers aliases
+without updating this number fails here.
 """
 
 import importlib.util
@@ -64,22 +64,28 @@ def check_no_internal_leak():
     return True
 
 
-#: TableExpr's four tableexpr_* aliases plus Router's three, plus the
-#: CPU driver's parallel_copy (Wave-1 slice 4: snapshot-copy helper),
-#: plus TensorGPU's three (Stage S5-A: tensor_create / tensor_run_into /
-#: tensor_backend), plus the device-sharing seam's two (gpu_device in
-#: the GPU driver, tensor_device in TensorGPU; owner unfreeze 2026-12-07),
-#: plus gpu_pipeline (ABI v2 shared pipeline cache, same decision), plus
-#: Python Kernel/Graph and groups (tensor_kernel_create /
-#: tensor_graph_create / tensor_groups), plus JoinMaterial's five
-#: (2026-12-08 promotion slice).
-#: NOTE (2026-12-08): this test currently observes after-before=25 on
-#: this machine (151 total): 22 documented above plus a +3 environment
-#: delta in the count of non-underscore kernel aliases (pre-existing,
-#: recorded in .opencode/ENV_NOTES.md; unrelated to any Extension here).
-#: The constant stays at the documented 22; do not bump it to absorb
-#: environment drift.
-ALIASES_ADDED = 22
+#: The exact public alias surface added since the 126 baseline, one entry
+#: per registered Extension alias (all declared in an Extension's .toml):
+#: - TableExpr's four tableexpr_*;
+#: - Router's three (router_route, router_available, RouterPlan);
+#: - the CPU driver's parallel_copy (Wave-1 slice 4: snapshot-copy helper);
+#: - TensorGPU's three (tensor_create, tensor_run_into, tensor_backend);
+#: - the device-sharing seam's two (gpu_device, tensor_device; owner
+#:   unfreeze 2026-12-07) plus gpu_pipeline (ABI v2 pipeline cache);
+#: - Python Kernel/Graph and groups (tensor_kernel_create,
+#:   tensor_graph_create, tensor_groups);
+#: - JoinMaterial's five (materialise_join, materialise_left_join,
+#:   Q3_COLUMNS, Q3_LEFT_COLUMNS, Q3_RIGHT_COLUMNS; 2026-12-08);
+#: - Join's three int64 lanes (join_build_i64, join_inner_i64,
+#:   join_left_i64; S8 i64 join payload);
+#: - IR's three node constructors added after the baseline
+#:   (ir_rolling_agg, ir_isin S12, ir_is_null S13).
+#: Sum: 22 + 3 + 3 = 28; total measured 154 = 126 + 28 (153 at S12 HEAD,
+#: 154 after S13). The old 2026-12-08 note claimed a "+3 environment
+#: delta" - that was wrong: the three were Join's i64 aliases, a real
+#: public-surface change, not environment drift. The count is
+#: deterministic; do not re-introduce an "environment" excuse.
+ALIASES_ADDED = 28
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

@@ -479,6 +479,166 @@
    ]
   },
   {
+   "file": "sort_multi_int_asc.nfix",
+   "inputs": [
+    "a",
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_int_desc_mixed.nfix",
+   "inputs": [
+    "a",
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_null_key1.nfix",
+   "inputs": [
+    "a",
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_null_key2.nfix",
+   "inputs": [
+    "a",
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_null_both.nfix",
+   "inputs": [
+    "a",
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_full_ties.nfix",
+   "inputs": [
+    "a",
+    "b",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "b",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_text_unsorted.nfix",
+   "inputs": [
+    "t",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "t",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_text_null_placeholder.nfix",
+   "inputs": [
+    "t",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "t",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_text_alt_dict.nfix",
+   "inputs": [
+    "t",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "t",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_text_int.nfix",
+   "inputs": [
+    "t",
+    "a",
+    "v"
+   ],
+   "op": "sort",
+   "outputs": [
+    "t",
+    "a",
+    "v"
+   ]
+  },
+  {
+   "file": "sort_multi_three_mixed.nfix",
+   "inputs": [
+    "a",
+    "f",
+    "t"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "f",
+    "t"
+   ]
+  },
+  {
+   "file": "sort_multi_empty.nfix",
+   "inputs": [
+    "a",
+    "t"
+   ],
+   "op": "sort",
+   "outputs": [
+    "a",
+    "t"
+   ]
+  },
+  {
    "file": "cumsum_i32_nulls.nfix",
    "inputs": [
     "i"
@@ -1852,6 +2012,99 @@
    ],
    "op": "isin",
    "outputs": []
+  },
+  {
+   "file": "is_null_plain.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_after_sort.nfix",
+   "inputs": [
+    "k",
+    "o"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_after_filter.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_after_slice.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_on_mask.nfix",
+   "inputs": [
+    "m"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_all_null.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_no_null.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_empty.nfix",
+   "inputs": [
+    "k"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
+  },
+  {
+   "file": "is_null_text.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "is_null",
+   "outputs": [
+    "n"
+   ]
   }
  ],
  "format": "NFIX",

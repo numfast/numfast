@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  canonicalIR, irCompare, irCumsum, irFilter, irIsin, irMap, irRollingAgg,
-  irSeries, irShift, irText, irUniqueInverse, irWhere, validateIR,
-  IRValidationError, IR_VERSION,
+  canonicalIR, irCompare, irCumsum, irFilter, irIsin, irIsNull, irMap,
+  irRollingAgg, irSeries, irShift, irSort, irText, irUniqueInverse, irWhere,
+  validateIR, IRValidationError, IR_VERSION,
 } from "../dist/ir.js";
 
 const GOLDEN = JSON.parse(readFileSync(
@@ -57,6 +57,10 @@ function fixtures() {
       irSeries("s", i32([1, 0, 2, 1]), "int32", new Uint8Array([1, 0, 1, 1])),
       irIsin("o", "s", 3, [0, 2]),
     ],
+    is_null_chain: [
+      irSeries("s", i32([1, 0, 2]), "int32", new Uint8Array([1, 0, 1])),
+      irIsNull("m", "s"),
+    ],
   };
 }
 
@@ -87,6 +91,28 @@ test("canonicalIR refuses a forward reference", () => {
 test("validateIR accepts the fixtures and pins the spec version", () => {
   assert.equal(IR_VERSION, 2);
   for (const nodes of Object.values(fixtures())) validateIR(nodes);
+});
+
+test("sort descending is strictly bool, never coerced (Python ir_sort parity)", () => {
+  // The constructor: every entry must be a real boolean.
+  assert.throws(() => irSort("p", ["a", "b"], [true, 1]),
+    /descending\[1\] must be a bool/);
+  assert.throws(() => irSort("p", ["a"], [0]),
+    /descending\[0\] must be a bool/);
+  assert.throws(() => irSort("p", ["a"], "yes"),
+    /must be bool or per-key bools/);
+  assert.throws(() => irSort("p", ["a", "b"], [true]),
+    /per-key bools for 2 keys/);
+  // The validator: a hand-built node with a coerced flag is refused too.
+  assert.throws(() => validateIR([
+    { op: "series", inputs: [], params: { values: new Int32Array([1]) }, out: "s" },
+    { op: "sort", inputs: ["s"], params: { descending: [1] }, out: "p" },
+  ]), /'descending' must be an array of bools/);
+  // ... while the real booleans pass.
+  validateIR([
+    { op: "series", inputs: [], params: { values: new Int32Array([1]) }, out: "s" },
+    { op: "sort", inputs: ["s"], params: { descending: [true] }, out: "p" },
+  ]);
 });
 
 test("validateIR refuses an unknown op, a bad enum and an undeclared param", () => {

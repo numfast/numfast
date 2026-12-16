@@ -162,6 +162,23 @@ def test_round_half_even(nf):
     print(f"\nround stages ms: total={(time.perf_counter()-t0)*1000:.2f}")
 
 
+def test_map_round_refuses_text_by_name(nf):
+    """TEXT is refused BEFORE any numeric processing of its dictionary codes.
+
+    Measured before the guard: ["b","a","c"] -> [1.0, 0.0, 2.0], the rounded
+    CODES. The refusal names the column and the dtype, carries a Fix:, and
+    does not depend on ndigits (there is nothing to round).
+    """
+    s = nf.from_numpy(np.array(["b", "a", "c"], dtype=object))
+    assert s.dtype == "text"
+    for ndigits in (0, 3):
+        with pytest.raises(ValueError) as ei:
+            nf.map_round(s, ndigits)
+        msg = str(ei.value)
+        assert "'v'" in msg and "text" in msg and "Fix:" in msg, msg
+        assert "codes are" in msg and "ranks" in msg, msg
+
+
 def test_unique_contract(nf):
     t0 = time.perf_counter()
     keys = np.array([3, 1, 3, 2, 1, 3], dtype=np.int32)

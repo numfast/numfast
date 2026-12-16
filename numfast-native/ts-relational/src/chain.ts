@@ -12,10 +12,10 @@
 import type { LogicalDType } from "./dtypes.js";
 import { c, Expr, exprKey, ROLLING_AGG_CODE, ValueError, type RollingAgg } from "./expr.js";
 import {
-  IRValidationError, irCompare, irCumsum, irFilter, irGather, irIsin, irMap,
-  irMask, irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort, irText,
-  irWhere, type CmpOp, type IRNode, type MapFn, type MaskOp, type ReduceOp,
-  type TextOp,
+  IRValidationError, irCompare, irCumsum, irFilter, irGather, irIsin, irIsNull,
+  irMap, irMask, irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort,
+  irText, irWhere, type CmpOp, type IRNode, type MapFn, type MaskOp,
+  type ReduceOp, type TextOp,
 } from "./ir.js";
 import type { Series } from "./series.js";
 import { Table } from "./table.js";
@@ -322,16 +322,6 @@ export class Chain {
         return op === "length" ? "int32" : "bool";
       }
       case "isin": return "bool";
-      case "reduce": {
-        const [src, op] = expr.arg as [Expr, string];
-        const sd = this.dtypeOf(src);
-        if (op === "count") return "int64";
-        if (op === "sum") {
-          return sd === "float32" || sd === "float64" ? "float64" : "int64";
-        }
-        if (op === "mean" || op === "var" || op === "std") return "float64";
-        return sd; // min / max keep the lane (bool stays bool)
-      }
       default: return null; // bin: no declared dtype in v0
     }
   }
@@ -434,20 +424,11 @@ export class Chain {
       }
       case "null": {
         const col = this._col(expr.name!);
-        // The shared IR has no validity-as-value node, so is_null can only be
-        // answered from the source buffer. After filter/sort/limit the row
-        // space changed and the old validity would be WRONG, so refuse.
-        if (col.seriesNode === undefined || col.node !== col.seriesNode) {
-          throw new ValueError(
-            `is_null() on column '${expr.name}' after filter/sort/limit is not ` +
-            "in this slice: the shared IR has no validity-as-value node. " +
-            "Fix: inspect the source column before row-changing ops.");
-        }
-        const mask = col.series.validity === null
-          ? new Uint8Array(col.series.length)
-          : Uint8Array.from(col.series.validity, (v) => (v ? 0 : 1));
+        // Validity as a value: the node reads the input's validity in the
+        // CURRENT row space and answers a fully valid boolean - so it works
+        // after filter/sort/limit like any other column (Python ir_is_null).
         const out = this._next("nl");
-        this._emit(irSeries(out, mask, "bool"));
+        this._emit(irIsNull(out, col.node));
         return { node: out, dtype: "bool" };
       }
       case "isin": {
@@ -555,11 +536,32 @@ export class Chain {
     return this._spawn(cols, this._order, jobs, true);
   }
 
-  sort(name: string, opts: { desc?: boolean } = {}): Chain {
+  /**
+   * Stable multi-key sort (Python `Chain.sort(*keys, desc=False)`).
+   *
+   * Keys in order, key[0] major; the facade takes ONE desc flag for all keys
+   * (the IR is per-key). Accepted spellings: `sort("a")`, `sort("a", "b")`,
+   * `sort(["a", "b"])`, each with an optional trailing `{ desc }`.
+   */
+  sort(...args: (string | string[] | { desc?: boolean })[]): Chain {
     this._branch();
-    const col = this._col(name);
+    const names: string[] = [];
+    let opts: { desc?: boolean } = {};
+    for (const a of args) {
+      if (typeof a === "string") names.push(a);
+      else if (Array.isArray(a)) names.push(...a);
+      else if (a !== null && typeof a === "object") opts = a;
+      else throw new ValueError(`sort: key must be a column name, got ${String(a)}`);
+    }
+    if (names.length === 0) {
+      throw new ValueError("sort needs >=1 key column");
+    }
+    const keyNodes = names.map((nm) => this._col(nm).node);
     const perm = this._next("perm");
-    this._emit(irSort(perm, [col.node], opts.desc ?? false));
+    // One ir_sort node for the whole key tuple (key[0] major): the executor
+    // composes one stable radix pass per key, from the LAST key to the first,
+    // and normalizes TEXT keys to their value order.
+    this._emit(irSort(perm, keyNodes, opts.desc ?? false));
     const cols = new Map<string, Column>();
     const jobs = this._jobs;
     for (const nm of this._order) {

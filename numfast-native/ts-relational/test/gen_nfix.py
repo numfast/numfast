@@ -17,9 +17,9 @@ from pathlib import Path
 from nfix import Column, OPS, write_record
 from oracle import (
     astype, compare_values, cumsum_values, filter_rows, gather_cols, group,
-    isin, join, lookup, rolling,
+    is_null, isin, join, lookup, rolling,
     map_values, mask_not, mask_values, promote, reduce_value, shift_values,
-    sort_perm, valid_mask, where_values,
+    sort_perm, sort_perm_multi, valid_mask, where_values,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -48,6 +48,44 @@ def map_out_dtype(source, fn, other_dtype):
     if source in ("float32", "float64"):
         return source
     return promote(source, "int64" if other_dtype == "scalar-int" else "float64")
+
+
+def apply_pre(columns, pre):
+    """Apply a row-space-changing pre-op to the oracle columns.
+
+    The is_null records pin the point that the answer is read in the CURRENT
+    row space: the same sort/filter/slice the public chain runs first.
+    """
+    if not pre:
+        return columns
+    kind = pre["op"]
+    if kind == "sort":
+        keys = pre.get("keys") or [pre["key"]]
+        desc = pre.get("desc", False)
+        descs = [desc] * len(keys) if isinstance(desc, bool) else list(desc)
+        return gather_cols(columns, sort_perm_multi(columns, keys, descs))
+    if kind == "filter":
+        pr = pre["predicate"]
+        src = next(c for c in columns if c.name == pr["source"])
+        if src.dtype == "text":
+            want = pr["value"]
+            code = src.dictionary.index(want) if want in src.dictionary else -1
+            mask = ([0] * src.rows if code < 0 else
+                    compare_values("int32", src.values, "int32", code,
+                                   pr["op"], scalar=True))
+        else:
+            lane = "int32" if isinstance(pr["value"], int) else "float64"
+            mask = compare_values(src.dtype, src.values, lane, pr["value"],
+                                  pr["op"], scalar=True)
+        return filter_rows(columns, mask, src.validity)
+    if kind == "slice":
+        start = min(pre.get("offset", 0), columns[0].rows)
+        end = (columns[0].rows if pre.get("limit") is None
+               else min(columns[0].rows, start + pre["limit"]))
+        return [Column(c.name, c.dtype, c.values[start:end],
+                       None if c.validity is None else c.validity[start:end],
+                       c.dictionary) for c in columns]
+    raise ValueError(f"oracle: unknown pre-op {kind!r}")
 
 
 def run_case(op, params, inputs):
@@ -131,8 +169,12 @@ def run_case(op, params, inputs):
         values = [c for c in inputs if c.name != params["indices"]]
         return gather_cols(values, idx.values)
     if op == "sort":
-        key = cols[params["key"]]
-        perm = sort_perm(key, mask_of(key), params.get("desc", False))
+        # Single-key records keep the legacy {"key", "desc"} shape; multi-key
+        # records carry {"keys": [...], "desc": bool | [bool per key]}.
+        keys = params.get("keys") or [params["key"]]
+        desc = params.get("desc", False)
+        descs = [desc] * len(keys) if isinstance(desc, bool) else list(desc)
+        perm = sort_perm_multi(inputs, keys, descs)
         return gather_cols(inputs, perm)
     if op == "cumsum":
         a = cols[params["source"]]
@@ -218,6 +260,10 @@ def run_case(op, params, inputs):
         # of the empty list is a surface rule, pinned by unit tests.
         return isin(inputs, params["source"], params["needles"],
                     params.get("out"))
+    if op == "is_null":
+        # S13: validity as a value, read AFTER the optional row-space pre-op.
+        return is_null(apply_pre(inputs, params.get("pre")), params["source"],
+                       params["out"])
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -265,6 +311,31 @@ ISIN_UNICODE = Column("t", "text", [0, 1, 2, 3, 0], validity=[1, 1, 1, 1, 0],
 #: A dictionary whose code order is NOT the text order.
 ISIN_UNSORTED = Column("t", "text", [0, 1, 2], dictionary=["z", "a", "m"])
 ISIN_K64_DICT = [f"v{i}" for i in range(100)]
+
+#: S13 multi-key sort fixtures: repeats, NULLs and two dictionaries over the
+#: SAME strings (the result must not depend on the dictionary build history).
+SORT_A = Column("a", "int32", [2, 1, 2, 1, 2, 1])
+SORT_B = Column("b", "int32", [1, 2, 0, 1, 1, 2])
+SORT_V = Column("v", "int32", [10, 20, 30, 40, 50, 60])
+SORT_A_NULL = Column("a", "int32", [2, 0, 1, 2, 0, 1], validity=[1, 0, 1, 1, 0, 1])
+SORT_B_NULL = Column("b", "int32", [1, 2, 0, 1, 2, 0], validity=[1, 1, 0, 1, 0, 1])
+#: codes [0,1,2,0,2,1] decode to b,a,c,b,c,a under ["b","a","c"]
+SORT_T_ASC = Column("t", "text", [0, 1, 2, 0, 2, 1], dictionary=["b", "a", "c"])
+#: the same strings under ["c","b","a"]: a different code order for equal values
+SORT_T_ALT = Column("t", "text", [1, 2, 0, 1, 0, 2], dictionary=["c", "b", "a"])
+SORT_F = Column("f", "float64", [1.5, float("nan"), -2.5, 0.5, 1.5, -2.5])
+#: S13 text rank remap: an UNSORTED dictionary plus NULL rows whose placeholder
+#: codes are outside [0, d) (-1 and 7 for d=3). A NULL row never participates in
+#: rank resolution, so the answer is the valid rows by string VALUE and the
+#: NULL rows last in input order -- never an index into the dictionary.
+SORT_T_NULL = Column("t", "text", [1, 7, 0, -1, 2, 2],
+                     validity=[1, 0, 1, 0, 1, 0],
+                     dictionary=["b", "a", "c"])
+
+#: S13 is_null fixtures: validity shapes and a row-space pre-op.
+NULL_MIX = Column("k", "int32", [1, 2, 3, 4], validity=[1, 0, 1, 0])
+NULL_SORT_KEY = Column("o", "int32", [4, 3, 2, 1])
+NULL_MASK = Column("m", "bool", [1, 0, 1, 1], validity=[1, 0, 1, 1])
 
 NUM_TABLE = [INT32, I64, F32, F64, BOOL, TEXT]
 
@@ -401,6 +472,45 @@ CASES = [
       Column("v", "int32", [1, 2, 3, 4])]),
     ("sort", "sort_empty", {"key": "k"},
      [Column("k", "int32", []), Column("s", "text", [], dictionary=["a"])]),
+    # ---- S13 multi-key sort: the pinned shared semantics -------------------
+    # key[0] major (2,0) is after every (1,*) row
+    ("sort", "sort_multi_int_asc", {"keys": ["a", "b"]},
+     [SORT_A, SORT_B, SORT_V]),
+    # per-key direction at the IR: descending on a, ascending on b
+    ("sort", "sort_multi_int_desc_mixed",
+     {"keys": ["a", "b"], "desc": [True, False], "replay": "ir"},
+     [SORT_A, SORT_B, SORT_V]),
+    # NULL in key 1 only
+    ("sort", "sort_multi_null_key1", {"keys": ["a", "b"]},
+     [SORT_A_NULL, SORT_B, SORT_V]),
+    # NULL in key 2 only
+    ("sort", "sort_multi_null_key2", {"keys": ["a", "b"]},
+     [SORT_A, SORT_B_NULL, SORT_V]),
+    # NULL in both: the invalid block keeps its INPUT order
+    ("sort", "sort_multi_null_both", {"keys": ["a", "b"]},
+     [SORT_A_NULL, SORT_B_NULL, SORT_V]),
+    # every key equal: the input order survives
+    ("sort", "sort_multi_full_ties", {"keys": ["a", "b"]},
+     [Column("a", "int32", [1, 1, 1, 2, 2]),
+      Column("b", "int32", [1, 1, 1, 1, 1]),
+      Column("v", "int32", [1, 2, 3, 4, 5])]),
+    # TEXT by VALUE with an unsorted dictionary
+    ("sort", "sort_text_unsorted", {"key": "t"}, [SORT_T_ASC, SORT_V]),
+    # ... plus NULL rows whose placeholder codes are OUTSIDE [0, d): they must
+    # never index the dictionary (no Python rank[-1] wrap, no TS gather rc=-2)
+    ("sort", "sort_text_null_placeholder", {"key": "t"},
+     [SORT_T_NULL, SORT_V]),
+    # ... and the SAME strings through a different dictionary: same v order
+    ("sort", "sort_text_alt_dict", {"key": "t"}, [SORT_T_ALT, SORT_V]),
+    # text + int multi-key with the unsorted dictionary
+    ("sort", "sort_multi_text_int", {"keys": ["t", "a"]},
+     [SORT_T_ASC, SORT_A, SORT_V]),
+    # K = 3 mixed lanes (int32, float64 with a NaN, text)
+    ("sort", "sort_multi_three_mixed", {"keys": ["a", "f", "t"]},
+     [SORT_A, SORT_F, SORT_T_ASC]),
+    # empty table, several keys
+    ("sort", "sort_multi_empty", {"keys": ["a", "t"]},
+     [Column("a", "int32", []), Column("t", "text", [], dictionary=["b", "a"])]),
     # cumsum / shift
     ("cumsum", "cumsum_i32_nulls", {"source": "i", "out": "c"},
      [Column("i", "int32", [1, 2, 3, 4], validity=[1, 0, 1, 1])]),
@@ -841,6 +951,40 @@ CASES = [
     ("isin", "isin_null_needle_error",
      {"source": "t", "needles": ["a", None], "out": "o",
       "expect_error": "NULL needle"}, [ISIN_TEXT]),
+    # ---- is_null (S13): validity as a value, in every row space -----------
+    # Plain: the answer is fully valid (no sidecar) even on NULL rows.
+    ("is_null", "is_null_plain", {"source": "k", "out": "n"},
+     [NULL_MIX, Column("v", "int32", [10, 20, 30, 40])]),
+    # Row space changed by sort: the mask must follow k's rows through the
+    # permutation, not the source validity. Sorted by o: k = 4,3,2,1 ->
+    # validity 0,1,0,1 -> n = 1,0,1,0 (the source mask was 0,1,0,1).
+    ("is_null", "is_null_after_sort",
+     {"source": "k", "out": "n", "pre": {"op": "sort", "keys": ["o"]}},
+     [NULL_MIX, NULL_SORT_KEY]),
+    # ... by filter: kept rows are v > 10 -> k = 2,3,4 (validity 0,1,0).
+    ("is_null", "is_null_after_filter",
+     {"source": "k", "out": "n",
+      "pre": {"op": "filter",
+              "predicate": {"source": "v", "op": ">", "value": 10}}},
+     [NULL_MIX, Column("v", "int32", [5, 15, 25, 35])]),
+    # ... by slice: rows 1-2 -> k = 2,3 (validity 0,1).
+    ("is_null", "is_null_after_slice",
+     {"source": "k", "out": "n",
+      "pre": {"op": "slice", "limit": 2, "offset": 1}}, [NULL_MIX]),
+    # A mask column: NULL-ness of a boolean predicate.
+    ("is_null", "is_null_on_mask", {"source": "m", "out": "n"}, [NULL_MASK]),
+    # Every row NULL, no row NULL, an empty column.
+    ("is_null", "is_null_all_null", {"source": "k", "out": "n"},
+     [Column("k", "int32", [5, 6, 7], validity=[0, 0, 0])]),
+    ("is_null", "is_null_no_null", {"source": "k", "out": "n"},
+     [Column("k", "int64", [5, 6, 7])]),
+    ("is_null", "is_null_empty", {"source": "k", "out": "n"},
+     [Column("k", "float64", [])]),
+    # TEXT: the validity sidecar is the answer; the dictionary order is
+    # irrelevant (this one is unsorted on purpose).
+    ("is_null", "is_null_text", {"source": "t", "out": "n"},
+     [Column("t", "text", [0, 1, 2], validity=[1, 0, 1],
+             dictionary=["b", "a", "c"])]),
 ]
 
 

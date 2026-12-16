@@ -258,6 +258,7 @@ seed = 42
 [refusals]
 encode_pattern = "no GPU kernel: the driver refuses it explicitly (encode_pattern CPU-only, explicit error); the pattern encode is a host-side string operation over int32 codes"
 group_count_distinct = "global ordering: a distinct count per group needs the sorted (key,value) traversal and one vector scan over the compact (CPU sorted_dedup kernel); no GPU kernel exists for it"
+is_null = "no GPU kernel: validity as a value reads the row-space validity sidecar and inverts it (one bool vector); the GPU driver has no is_null node, and the old series-over-host-mask shape is exactly what was wrong after a row-space change"
 isin = "no GPU kernel: dictionary membership gathers a D-entry LUT by int32 codes and gates it by validity; the GPU driver has no isin node (eq/or_ composition is the GPU-eligible form)"
 lookup = "no positions kernel: the GPU semi-lookup (lookup_mask/LookupTable) is mask-only with dupe-collapse set semantics, a different contract from this node (unique keys, positions+hit, dupe=error), and the driver refuses it by name"
 map_round = "explicit-f64 contract: banker's rounding produces float64 and the GPU map lanes are int32/float32; f64 needs the CPU"

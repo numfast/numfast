@@ -32,12 +32,42 @@ const REQUIRED = [
   "nf_select_count", // filter
 ];
 
+/**
+ * Logical family -> the IR ops (or direct entry points) it covers.
+ *
+ * The list is EXHAUSTIVE by contract, not a subset: every op in
+ * `WasmExecutor.execute`'s switch and every direct executor entry point
+ * (`group`, `join`, `lookup`, `unique`) appears here exactly once. Families
+ * are logical names (`rolling` covers `rolling_agg`), not raw IR op names.
+ * The `capabilities` drift test extracts the switch labels from executor.ts
+ * and fails when an op has no family, so a new op cannot ship unadvertised.
+ */
+export const OPS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
+  series: ["series"],
+  map: ["map"],
+  compare: ["compare"],
+  mask: ["mask"],
+  where: ["where"],
+  filter: ["filter"],
+  gather: ["gather"],
+  slice: ["slice"],
+  sort: ["sort"],
+  cumsum: ["cumsum"],
+  shift: ["shift"],
+  reduce: ["reduce"],
+  rolling: ["rolling_agg"],
+  text: ["text_length", "text_contains", "text_startswith", "text_endswith",
+         "text_equals"],
+  is_null: ["is_null"],
+  isin: ["isin"],
+  unique: ["unique_inverse", "unique"],
+  group: ["group"],
+  join: ["join"],
+  lookup: ["lookup"],
+};
+
 /** Logical ops this runtime executes (the capability list the App sees). */
-export const OPS = [
-  "series", "map", "compare", "mask", "filter", "where", "gather", "slice",
-  "sort", "cumsum", "shift", "reduce", "group", "join", "lookup", "rolling",
-  "isin",
-];
+export const OPS = Object.keys(OPS_BY_FAMILY);
 
 export function seriesToWire(s: Series): SeriesWire {
   return {

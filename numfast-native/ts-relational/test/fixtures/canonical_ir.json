@@ -1,4 +1,36 @@
 {
+ "is_null_chain": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "int32",
+    "validity": {
+     "b64": "AQAB",
+     "dtype": "uint8",
+     "shape": [
+      3
+     ]
+    },
+    "values": {
+     "b64": "AQAAAAAAAAACAAAA",
+     "dtype": "int32",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "is_null",
+   "out": "n1",
+   "params": {}
+  }
+ ],
  "isin_chain": [
   {
    "inputs": [],

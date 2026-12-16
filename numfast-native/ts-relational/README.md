@@ -31,7 +31,7 @@ Rust; TypeScript does orchestration, metadata, binding and planning only.
 | filter | any value lane | only TRUE mask rows; UNKNOWN excluded |
 | gather | any value lane | int32 indices; out of range is a loud error |
 | slice | any | metadata glue |
-| sort | bool, int32, int64, float32, float64, text keys | stable radix sort, NaN last ascending, NULL keys last; TEXT orders by dictionary rank (no collation) |
+| sort | bool, int32, int64, float32, float64, text keys | one key or a key tuple: lexicographic, key[0] major, one direction per key at the IR (the facade takes one desc flag), stable radix passes; NaN last ascending; a row NULL in ANY key goes last ONCE in input order, independent of direction; TEXT orders by its string VALUE (codes remapped through the sorted dictionary; no collation) |
 | cumsum | int32, float32, float64 | invalid rows contribute 0; validity carried |
 | shift | int32, int64, float32, float64 | head rows invalid; validity carried |
 | reduce | bool, int32, int64, float32, float64 | sum/count/mean/min/max/var/std; text refused; min/max answer NaN for all-NULL/all-NaN, like the CPU driver |
@@ -41,10 +41,14 @@ Rust; TypeScript does orchestration, metadata, binding and planning only.
 `Chain.reduce` returns exact `bigint` for integer `sum` and `count` (owner
 decision: int64 results are bigint, never narrowed), `number` for float
 aggregates, and the lane's own scalar for min/max (`boolean` for bool).
+`Expr.reduce` does not exist: the only aggregate is the terminal
+`Chain.reduce` (a per-row aggregate context with broadcast is a separate,
+unimplemented feature).
 
-`is_null()` is answered from the source buffer and is refused after
-filter/sort/limit: the shared IR has no validity-as-value node, and the old
-validity would be wrong in the new row space.
+`is_null()` lowers to the `is_null` validity-as-value node, so it works after
+filter/sort/limit like any other column: the answer is an ordinary fully valid
+boolean (a NULL row answers `true`, never UNKNOWN), which is why
+`is_null().not_()` is safe in `filter`.
 
 The five text expressions (`strLen`, `strContains`, `strStartsWith`,
 `strEndsWith`, `strEq`) follow the same source-only rule for the same reason:
