@@ -75,7 +75,7 @@ gi = G["_generic_group_index"]     # __module__ == "_lib.groupindex"
 The same loader behaviour is why an `import` inside a function body cannot work
 here: it raises `ModuleNotFoundError` at call time, and a call-site
 `except Exception: pass` swallows it — which is how a shipped native kernel can
-be present in the DLL, 204 exported symbols and all, and never be called. Bind
+be present in the DLL, 213 exported symbols and all, and never be called. Bind
 at module scope, where the extension directory *is* on `sys.path`.
 
 ---
@@ -90,7 +90,7 @@ the drivers implement — `series`, `compare`, `mask`, `filter`, `gather`, `redu
 and a few specialised ones.
 
 `app().capabilities()["ops"]` enumerates the live set at run time:
-**34 operations**, each with a dtype contract and a `chunkable` hint.
+**41 operations**, each with a dtype contract and a `chunkable` hint.
 
 Two properties worth knowing:
 
@@ -276,13 +276,13 @@ The split is by operation, declared at run time, not by wish:
 ```python
 >>> caps = nf.app().capabilities()
 >>> caps["op_count"], caps["gpu_op_count"], caps["cpu_only_op_count"]
-(33, 15, 18)
+(41, 15, 26)
 ```
 
 * **15 operations have a GPU implementation.** `series`, `pack_keys`, `compare`,
   `mask`, `filter`, `gather`, `reduce`, `groupby`, `groupby_multi`, `sort`,
   `slice`, `shift`, `map`, `cumsum`, `rng_fill_i32`.
-* **19 are CPU-only**, and asking for the GPU on a graph that uses one raises and
+* **26 are CPU-only**, and asking for the GPU on a graph that uses one raises and
   names it.
 * Several GPU operations are **hybrids**: `reduce` computes GPU partials and
   finishes in int64/float64 on the host; `groupby` accumulates WGSL partial
@@ -303,16 +303,16 @@ kernels, and `numfast-native/ts/` packages it as `@numfast/kernels`.
 
 | Property | Value | Where it comes from |
 |---|---|---|
-| function exports | **204** | derived from the `#[no_mangle]` bodies in `src/{lib.rs,router.rs,series/*.rs}` and recorded in `numfast-native/abi/census.json`, each with the `FuncType` the compiler emitted |
+| function exports | **213** | derived from the `#[no_mangle]` bodies in `src/{lib.rs,router.rs,series/*.rs}` and recorded in `numfast-native/abi/census.json`, each with the `FuncType` the compiler emitted |
 | memory | **1** | the module's memory section |
 | imports | **0** | the module imports nothing |
 | typed wrappers | **17** | `WRAPPED` in `ts/kernels.ts`, each validating lengths before the call and resolving the per-symbol return code |
-| reachable by name | **187 more** | `callRaw(bridge, symbol, ...)`, deliberately unwrapped |
+| reachable by name | **196 more** | `callRaw(bridge, symbol, ...)`, deliberately unwrapped |
 
 **This is a portable kernel library, not a compute core.** There is no executor,
 no graph runtime, no IR dispatch and no buffer allocator inside the `.wasm` —
-orchestration, buffer ownership and the type layer stay in the host. 24 of the
-204 exports touch `i64`, and the wrappers refuse a JavaScript `Number` for those
+orchestration, buffer ownership and the type layer stay in the host. 25 of the
+213 exports touch `i64`, and the wrappers refuse a JavaScript `Number` for those
 rather than truncating it.
 
 Eleven of the exports trap on every non-empty call on wasm32: the join and

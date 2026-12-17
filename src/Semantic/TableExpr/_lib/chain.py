@@ -63,6 +63,7 @@ keeps every row Kleene keeps. See OR_CONTRACT.md.
 """
 
 import bisect
+import re
 import weakref
 from itertools import islice
 from operator import eq
@@ -71,9 +72,11 @@ import numpy as np
 
 from _lib import plan
 from _lib import stream as _stream
-from _lib.expr import Expr, _CMP_TO_NODE, column_name, expr_key, ref
+from _lib.expr import (DT_COMPONENTS, DT_UNITS, Expr, _CMP_TO_NODE, column_name,
+                       expr_key, ref)
 
-_NUMERIC_LOGICAL = ("int32", "int64", "float32", "float64", "bool")
+_NUMERIC_LOGICAL = ("int32", "int64", "float32", "float64", "bool",
+                    "timestamp")
 
 # A scalar operand ir_map / ir_compare can actually carry. `bool` is a
 # subclass of `int`, so it is deliberately IN: pandas defines `True + 1`, and
@@ -179,6 +182,9 @@ def _kernel_series(kernel, col, values, validity, backend="cpu"):
                          buf.astype(np.int32, copy=False), "text",
                          validity=valid, sidecar={"values": sidecar})
     logical = plan.logical_of(buf) or col.dtype
+    if col.dtype == "timestamp" and buf.dtype == np.dtype(np.int64):
+        # The timestamp lane IS int64; the boundary label must survive.
+        logical = "timestamp"
     if logical not in _NUMERIC_LOGICAL:
         raise plan.fail(
             "compile",
@@ -281,6 +287,28 @@ def _single_key(keys):
         "for composite groupby")
 
 
+def _dictionary_list(sidecar):
+    """Dictionary sidecar -> plain [str] for an IR param (D-scale only).
+
+    Accepts the list lane and the native DictionaryBody carrier (which
+    materializes its D strings explicitly, never per row).
+    """
+    if sidecar is None:
+        return [""]
+    if isinstance(sidecar, list):
+        return sidecar
+    return sidecar.to_list()
+
+
+def _check_ddof_arg(ddof):
+    """ddof domain check at the facade (S14 B6): int >= 0, never a bool."""
+    if isinstance(ddof, bool) or not isinstance(ddof, int) or ddof < 0:
+        raise plan.fail(
+            "group", f"ddof must be a non-negative int, got {ddof!r}.",
+            "pass ddof=0 (population) or ddof=1 (sample)")
+    return ddof
+
+
 def _rolling_dtype(src_dtype, agg):
     """Contract result dtype of `rolling(agg)` over `src_dtype`.
 
@@ -323,6 +351,159 @@ def _where_literal(value):
     else:
         return None, None
     return lit, np.dtype(np.asarray(lit).dtype).name
+
+
+def _timestamp_scalar_us(value):
+    """datetime scalar -> int64 us (naive only), or None.
+
+    Mirrors the Series helper deliberately (this Extension cannot import the
+    numfast package): np.datetime64 / datetime / date are accepted, a
+    tz-aware datetime is refused by name, NaT is None.
+    """
+    import datetime as _dt
+    if isinstance(value, np.datetime64):
+        if np.isnat(value):
+            return None
+        return int(value.astype("datetime64[us]").astype(np.int64))
+    if isinstance(value, _dt.datetime):
+        if value.tzinfo is not None:
+            raise plan.fail(
+                "derive",
+                f"the tz-aware datetime {value!r} is refused: v1 has no "
+                "timezone model, and dropping the offset would change the "
+                "instant.",
+                "convert it to naive UTC yourself and pass that")
+        return int(np.datetime64(value).astype("datetime64[us]").astype(np.int64))
+    if isinstance(value, _dt.date):
+        return int(np.datetime64(value).astype("datetime64[us]").astype(np.int64))
+    return None
+
+
+# -- S14 Block 5: the str_to_number grammar --------------------------------
+#
+# Contract section 6: the WHOLE value must match; no surrounding whitespace,
+# no inf/nan words, no hex, no underscores, no grouping. One grammar for
+# Python and TS so a parsed value can never disagree between runtimes.
+_NUM_INT_RE = re.compile(r"[+-]?[0-9]+\Z")
+_NUM_FLOAT_RE = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
+
+
+def _parse_number(value, dtype):
+    """One TEXT value -> a number of `dtype`, or ValueError (never a guess).
+
+    Overflow is a ValueError ("overflow"), so the caller's `errors` rule
+    decides between the named error and NULL. Underflow rounds per IEEE.
+    """
+    if dtype in ("int32", "int64"):
+        if not _NUM_INT_RE.match(value):
+            raise ValueError("not an integer")
+        iv = int(value)
+        lo, hi = ((plan.INT32_MIN, plan.INT32_MAX) if dtype == "int32"
+                  else (_I64_MIN, _I64_MAX))
+        if not lo <= iv <= hi:
+            raise ValueError(f"overflow: {iv} does not fit {dtype}")
+        return iv
+    if not _NUM_FLOAT_RE.match(value):
+        raise ValueError("not a number")
+    fv = float(value)
+    if not np.isfinite(fv):
+        raise ValueError(f"overflow: {value!r} is not a finite float64")
+    if dtype == "float32":
+        f32 = np.float32(fv)
+        if not np.isfinite(f32):
+            raise ValueError(f"overflow: {value!r} does not fit float32")
+        return f32
+    return fv
+
+
+# -- S14: the ONE promotion matrix -------------------------------------------
+#
+# Contract: _specs/numfast/S14_B1_ARITHMETIC_PROMOTION_CONTRACT.md. The
+# primitive `map` computes on its LEFT operand and casts the result back to
+# it, so a frontend that needs a wider lane must CAST the operand first --
+# never let the primitive truncate. This table is that decision, in one place.
+_PROMOTE_RANK = {"bool": 0, "int32": 1, "int64": 2, "float32": 3, "float64": 4}
+_I64_MIN, _I64_MAX = -(2 ** 63), 2 ** 63 - 1
+#: Logical lane -> numpy dtype of a `series` node carrying it (Block 5).
+_LANE_NP = {"int32": np.int32, "int64": np.int64, "float32": np.float32,
+            "float64": np.float64, "bool": np.bool_}
+#: The exact whitespace set str_trim strips (Block 5 contract section 5).
+_ASCII_WS = " \t\n\r\v\f"
+
+
+def _promote(a, b):
+    """The one promotion matrix for two VALUE lanes (text passes through).
+
+    Rules (contract section 2): the higher rank wins, except
+    `int32/int64 x float32 -> float64` (a float32 mantissa cannot hold a
+    32-bit integer) and `bool x bool -> bool` (boolean arithmetic is logical).
+    """
+    if a is None or b is None:
+        return None
+    if a == "text" or b == "text":
+        return "text"
+    if a == "float32" and b not in ("float32", "bool"):
+        return "float64"
+    if b == "float32" and a not in ("float32", "bool"):
+        return "float64"
+    return max((a, b), key=lambda d: _PROMOTE_RANK[d])
+
+
+def _f32_exact(value):
+    """True when `value` survives a float32 round trip exactly."""
+    if isinstance(value, float) and value != value:
+        return False
+    try:
+        return float(np.float32(value)) == float(value)
+    except (OverflowError, ValueError):
+        return False
+
+
+def _literal_lane(value, other=None):
+    """Logical lane of a scalar literal (contract section 3).
+
+    An integer is int32 when it fits that window and int64 otherwise -- it
+    NEVER wraps, and beyond int64 it is refused by name. A float is float64,
+    except the one weak rule: with a float32 counterpart and an exactly
+    representable value it stays float32 (no silent precision loss either
+    way). `other` is the counterpart's lane, or None when unknown.
+    """
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        if plan.INT32_MIN <= value <= plan.INT32_MAX:
+            return "int32"
+        if _I64_MIN <= value <= _I64_MAX:
+            return "int64"
+        raise plan.fail(
+            "derive",
+            f"the integer literal {value} fits no value lane (int32 window "
+            f"{[plan.INT32_MIN, plan.INT32_MAX]}, int64 "
+            f"[{_I64_MIN}, {_I64_MAX}]): it would wrap silently.",
+            "split the value across several columns, or use a float when the "
+            "approximation is acceptable")
+    if isinstance(value, float):
+        if other == "float32" and _f32_exact(value):
+            return "float32"
+        return "float64"
+    return None
+
+
+def _target_lane(ld, rd):
+    """The lane a binary op computes in, given the operands' declared lanes.
+
+    Known x known: the matrix. Unknown on one side: float64, the only lane
+    that can hold ANY unknown operand without truncating it (an unknown could
+    always be float; int64 -> float64 is exact to 2^53 and is the documented
+    bound). Both unknown: float64 as well, so the op always has a lane.
+    """
+    p = _promote(ld, rd)
+    if p is not None:
+        return p
+    if ld is None or rd is None:
+        return "float64"
+    return None
 
 
 # --- the chain -------------------------------------------------------------
@@ -483,7 +664,7 @@ class Chain:
     """Lazy query chain over one IR node per column."""
 
     def __init__(self, kernel, cols, nrows, jobs=None, pending=None, seq=0,
-                 bufs=None, memo=None, space=0, emitted=None):
+                 bufs=None, memo=None, space=0, emitted=None, sidecars=None):
         self._kernel = kernel
         self._cols = dict(cols)
         self._order = list(self._cols)
@@ -501,6 +682,12 @@ class Chain:
         # NOT the row-space epoch's job: this is about the Planner's CSE, which
         # sees IR nodes and not expressions. See `_emit`.
         self._emitted = dict(emitted or {})
+        # node name -> dictionary sidecar, for TEXT nodes a bind produced
+        # (S14 Block 5). `_bind` answers (node, dtype); the sidecar has no slot
+        # there, and `derive` must record it or the column would lose its
+        # dictionary the moment it is derived. Keyed by the EFFECTIVE node
+        # name `_emit` returned, shared across spawns like the memo.
+        self._sidecars = sidecars if sidecars is not None else {}
 
     # -- construction ---------------------------------------------------
     @classmethod
@@ -571,7 +758,7 @@ class Chain:
         return Chain(self._kernel, cols, self._n if nrows is None else nrows,
                      self._jobs, pending, self._seq, self._bufs, self._memo,
                      self._space + 1 if new_space else self._space,
-                     self._emitted)
+                     self._emitted, self._sidecars)
 
     def _col(self, name, op="query"):
         col = self._cols.get(name)
@@ -603,7 +790,39 @@ class Chain:
                 source = expr.arg[2] if len(expr.arg) == 3 else expr.name
                 return self._dtype_of(source, op)
             if expr.kind == "text":
-                return "int32" if expr.arg[0] == "str_len" else "bool"
+                if expr.arg[0] == "str_len":
+                    return "int32"
+                if expr.arg[0] in ("str_upper", "str_lower", "str_trim"):
+                    return "text"
+                return "bool"
+            if expr.kind == "cleantext":
+                return "text"
+            if expr.kind == "tonum":
+                return expr.arg[0]
+            if expr.kind == "fill":
+                # Block 5: the lane of "NULL becomes value" is the column's,
+                # promoted with the literal for numbers.
+                ld = self._dtype_of(expr.name, op)
+                if ld in (None, "text", "timestamp", "bool"):
+                    return ld
+                return _target_lane(ld, _literal_lane(expr.arg, ld))
+            if expr.kind == "coalesce":
+                ld = self._dtype_of(expr.name, op)
+                rd = (self._dtype_of(expr.arg, op) if isinstance(expr.arg, Expr)
+                      else _literal_lane(expr.arg, ld))
+                if ld == "text" or rd == "text":
+                    return "text"
+                if ld == "timestamp" or rd == "timestamp":
+                    return "timestamp" if ld == rd else None
+                return _target_lane(ld, rd)
+            if expr.kind == "replace":
+                ld = self._dtype_of(expr.name, op)
+                lane = ld
+                for _k, v in expr.arg:
+                    if v is None:
+                        continue
+                    lane = _promote(lane, _literal_lane(v, lane))
+                return lane
             if expr.kind == "cmp" or expr.kind == "logic":
                 return "bool"
             if expr.kind == "where":
@@ -627,6 +846,26 @@ class Chain:
                 return "bool"
             if expr.kind == "null":
                 return "bool"
+            if expr.kind == "bin":
+                # S14: the promoted lane of the one matrix. truediv is always
+                # float64. Text is refused at bind, so it declares nothing.
+                fn, left, right = expr.arg
+                left = self._const_operand(left)
+                right = self._const_operand(right)
+                if fn == "truediv":
+                    return "float64"
+                ld = self._dtype_of(left, op)
+                rd = (self._dtype_of(right, op) if isinstance(right, Expr)
+                      else _literal_lane(right, ld))
+                if ld == "text" or rd == "text":
+                    return None
+                return _target_lane(ld, rd)
+            if expr.kind == "cast":
+                return expr.arg[1]
+            if expr.kind == "dt":
+                return "int64"
+            if expr.kind == "dt_offset":
+                return "timestamp"
             if expr.kind == "rolling":
                 source = expr.arg[3] if len(expr.arg) == 4 else expr.name
                 return _rolling_dtype(self._dtype_of(source, op), expr.arg[0])
@@ -746,6 +985,23 @@ class Chain:
             out = self._emit("series", out, new_codes, "int32", validity)
         return Col(kcol.name, "text", out,
                    sidecar=[values[i] for i in order])
+
+    def _partition_node(self, part, op):
+        """Partition key codes for a window op: any groupable column, NULL-free.
+
+        TEXT travels as its sorted-dictionary ranks (the `group` rule), so a
+        partition never compares codes across dictionaries. Returns the DAG
+        node of the key codes.
+        """
+        pcol = self._text_key_lex(self._col(part, op), what=op)
+        if pcol.dtype not in ("int32", "int64", "bool", "text", "timestamp"):
+            raise plan.fail(
+                op,
+                f"partition_by column {part!r} has dtype {pcol.dtype!r}; v1 "
+                "partitions need integer, timestamp, bool or text.",
+                "encode the key to int32 codes first")
+        self._refuse_null_key(pcol)
+        return self._need(pcol)
 
     def _need(self, col):
         """DAG node of a column (sources are materialized on demand)."""
@@ -915,68 +1171,6 @@ class Chain:
         # isin() of the same needle and the row-space epoch still applies.
         return self._bind(needle, op)[0]
 
-    def _refuse_int_div(self, left, op):
-        """`truediv` whose LEFT operand is an integer.
-
-        `ir_map(..., 'div')` computes in float64 and then ROUNDS THE QUOTIENT
-        BACK to the left operand's integer dtype
-        (`Drivers/CPU/_lib/cpu.py:3109-3111`):
-
-            r = (a.astype(np.float64) / b)
-            if np.issubdtype(a.dtype, np.integer):
-                r = np.rint(r).astype(a.dtype)
-
-        The trigger is the LEFT operand's dtype, not "both are integers":
-        `int64 / float_literal` rounds too (measured `i / 2.0` ->
-        `[0,1,2]` where pandas gives `[0.5,1.0,1.5]`). So the guard keys on the
-        left, and it refuses on an UNDECLARED left dtype as well: the facade
-        cannot prove a derived expression is float, and the engine rounds
-        whenever it is not.
-
-        Not worked around by materialising a float64 copy of the column
-        outside the DAG -- rule 02 (float64 at display only, never for series
-        data), and it would make a column's dtype depend on which expression
-        happened to consume it, which is a different lie.
-        """
-        ltype = self._dtype_of(left, op)
-        if ltype not in ("int32", "int64", None):
-            return
-        colname = (left.name if isinstance(left, Expr) else left) \
-            if isinstance(left, (Expr, str)) else repr(left)
-        # The honest fix, because v0 has NO dtype-promotion verb: no cast, no
-        # where, and a float LITERAL does not promote either -- ir_map casts
-        # add/sub/mul back to the left dtype too
-        # (Drivers/CPU/_lib/cpu.py:3133), measured `int64 * 2.0` -> int64.
-        promote = ("v0 has no dtype-promotion verb: no cast and no where, and "
-                   "a float literal does not promote either (ir_map casts "
-                   "add/sub/mul back to the left dtype, "
-                   "Drivers/CPU/_lib/cpu.py:3133), so an int column cannot "
-                   "become a float column inside the DAG. Load the column as "
-                   "float (from_pandas / from_numpy with float values), or "
-                   "express the ratio with mul/add.")
-        if ltype is None:
-            raise plan.fail(
-                op,
-                f"truediv over {colname!r}: the left operand has no declared "
-                "dtype -- it is a derived expression -- and ir_map('div') "
-                "rounds the quotient back whenever the LEFT operand's buffer "
-                "is an integer dtype (Drivers/CPU/_lib/cpu.py:3109-3111), so "
-                "v0 cannot promise the float result it would be asked for. "
-                + promote,
-                "divide a column that is float at the source: "
-                "q.c('rate') / q.c('other')")
-        raise plan.fail(
-            op,
-            f"truediv over {ltype} column {colname!r} is refused: ir_map"
-            "('div') computes in float64 and then ROUNDS THE QUOTIENT BACK to "
-            "the left operand's integer dtype (Drivers/CPU/_lib/cpu.py:3109-"
-            "3111), so i / 2.0 answers [0, 1, 2] where pandas gives "
-            "[0.5, 1.0, 1.5]. The trigger is the LEFT dtype, so int / float "
-            "rounds too. The fix is FROZEN (CPU_Driver). " + promote,
-            "truediv needs a float LEFT operand. Note that v0 also has no "
-            "honest INTEGER-division spelling: floor_div is in the driver's op "
-            "list (cpu.py:3116) but not in v0.")
-
     # -- the const / scalar-operand normalisation --------------------------
     @staticmethod
     def _const_operand(value):
@@ -1101,7 +1295,8 @@ class Chain:
             left, right = right, left
         if self._is_literal(right) and (
                 isinstance(right, str)
-                or not isinstance(right, _NUMERIC_SCALARS)):
+                or (not isinstance(right, _NUMERIC_SCALARS)
+                    and _timestamp_scalar_us(right) is None)):
             colname = left.name if isinstance(left, Expr) else repr(left)
             self._refuse_non_numeric(right, plan.MAP_FN[fn], "right", op, colname)
         return left, right
@@ -1129,84 +1324,97 @@ class Chain:
                     "compare a column: q.c('price') > 0")
             cmp_op, left, right = _CMP_MIRROR[cmp_op], right, left
         if self._is_literal(right) and not isinstance(right, str) and (
-                not isinstance(right, _NUMERIC_SCALARS)):
+                not isinstance(right, _NUMERIC_SCALARS)
+                and _timestamp_scalar_us(right) is None):
             colname = left.name if isinstance(left, Expr) else repr(left)
             self._refuse_non_numeric(right, _CMP_TO_NODE[cmp_op], "right", op,
                                      colname)
         return cmp_op, left, right
 
     # -- expression binding ---------------------------------------------
-    def _refuse_int32_bin(self, fn, left, right, op):
-        """The int32 exactness window, on the `bin` family.
+    # -- S14 Block 3: timestamp rules ---------------------------------------
+    def _bind_timestamp_bin(self, fn, left, right, ld, rd, op):
+        """The only arithmetic a timestamp has: subtraction.
 
-        `docs/API.md` guards table promises "a BIGINT key or literal above
-        2**31 -> ValueError rather than silent narrowing". MEASURED on this
-        tree, BEFORE this guard, `a = [-1, 0, 1]` (int32) with a literal or an
-        int64 column of `4294967295`:
-
-        * LITERAL `a + 2**31`, `a + 2**40`, `a - 2**31-1` -> the FROZEN CPU
-          driver raised CPython's own `OverflowError: Python int too large to
-          convert to C long` from `Drivers/CPU/_lib/cpu.py:3151` (`r = a + b`)
-          -- names no column, offers no fix, and is not the engine's error;
-        * COLUMN `a + g` where `g` is int64 `4294967295` -> **no exception at
-          all**: `ir_map` computes on the LEFT operand's dtype, so `g` is cast
-          to int32 first (`4294967295 mod 2**32 == -1`) and the answer is
-          `[-2, -1, 0]` where the correct answer is `[4294967294, 4294967295,
-          4294967296]`. Measured identically on add / sub / mul / div, on
-          both the Chain and the `Series` boundary.
-
-        `== != < <= > >=` are deliberately NOT guarded: `ir_compare` was
-        measured against the pandas oracle on this exact fixture and agrees
-        row for row, so it does not narrow.
-
-        The value read is the SAME out-of-graph `material()` read `_refuse_null_key`
-        already performs (`_bind_isin` performed it too before S12 replaced its
-        lowering with one `isin` node over dictionary codes), so no new
-        mechanism enters this facade.
+        timestamp - timestamp -> int64 duration in us; timestamp - datetime
+        scalar -> int64 duration. Everything else is refused by name: an
+        instant is not a multiplicand and a bare number carries no unit.
         """
-        if self._dtype_of(left, op) != "int32":
-            return
-        window = (plan.INT32_MIN, plan.INT32_MAX)
+        if fn != "sub" or ld != "timestamp":
+            raise plan.fail(
+                op,
+                f"{fn} between {ld!r} and {rd!r} involves a timestamp: an "
+                "instant is not a multiplicand and a bare number carries no "
+                "unit.",
+                "shift a timestamp with dt_offset(amount, unit), or subtract "
+                "two timestamps for a duration")
+        lnode = self._bind(left, op)[0]
         if isinstance(right, Expr):
-            if self._dtype_of(right, op) != "int64":
-                return
-            col = self._col(right.name, op)
-            values, _ = self.material(col)
-            arr = np.asarray(values, dtype=np.int64)
-            if not arr.size:
-                return
-            lo, hi = int(arr.min()), int(arr.max())
-            if window[0] <= lo and hi <= window[1]:
-                return
-            narrowed = ((((arr + (2 ** 31)) % (2 ** 32)) - (2 ** 31))).tolist()
+            if rd != "timestamp":
+                raise plan.fail(
+                    op,
+                    f"timestamp - {rd!r} has no meaning: the right operand "
+                    "must be a timestamp.",
+                    "subtract two timestamp columns, or a datetime scalar")
+            rnode = self._bind(right, op)[0]
+            out = self._emit("map", self._next("m"), lnode, "sub", rnode)
+        else:
+            us = _timestamp_scalar_us(right)
+            if us is None:
+                raise plan.fail(
+                    op,
+                    f"timestamp - {right!r} has no meaning: the right operand "
+                    "is not a datetime.",
+                    "pass a np.datetime64 / datetime / pandas.Timestamp")
+            out = self._emit("map", self._next("m"), lnode, "sub", us)
+        return out, "int64"
+
+    def _bind_timestamp_cmp(self, cmp_op, left, right, ld, rd, op):
+        """Compare a timestamp with a timestamp or a datetime scalar (int64)."""
+        if ld != "timestamp":
             raise plan.fail(
                 op,
-                f"{plan.MAP_FN[fn]} on int32 column "
-                f"{left.name if isinstance(left, Expr) else left!r} with "
-                f"int64 column {col.name!r} holding {arr.tolist()}: those "
-                f"values are outside the int32 window {list(window)} and "
-                f"narrow to {narrowed}. ir_map computes on the LEFT operand's "
-                "dtype, so this answers a plausible wrong number with no "
-                f"exception (measured: [-1, 0, 1] + [4294967295] answers "
-                "[-2, -1, 0] where the answer is [4294967294, 4294967295, "
-                "4294967296]). docs/API.md promises ValueError rather than "
-                "silent narrowing.",
-                "make BOTH operands int64: reload the int32 column as int64 "
-                "(from_pandas / from_numpy with int64 values) so the left "
-                "dtype is int64 too")
-        if (isinstance(right, int) and not isinstance(right, bool)
-                and not (window[0] <= right <= window[1])):
-            raise plan.fail(
-                op,
-                f"{plan.MAP_FN[fn]} with the literal {right} on int32 column "
-                f"{left.name if isinstance(left, Expr) else left!r}: {right} "
-                f"is outside the int32 window {list(window)}, and the FROZEN "
-                "CPU driver answers CPython's own 'OverflowError: Python int "
-                "too large to convert to C long' (Drivers/CPU/_lib/cpu.py:"
-                "3151), which names no column and carries no fix. "
-                "docs/API.md promises a shaped ValueError here.",
-                "load the column as int64 (from_pandas / from_numpy with "
-                "int64 values) and do the arithmetic there")
+                f"{_CMP_TO_NODE[cmp_op]} between {ld!r} and a timestamp is "
+                "refused: an instant is not a number.",
+                "compare a timestamp with another timestamp or a datetime "
+                "scalar")
+        lnode = self._bind(left, op)[0]
+        if isinstance(right, Expr):
+            if rd != "timestamp":
+                raise plan.fail(
+                    op,
+                    f"timestamp {_CMP_TO_NODE[cmp_op]} {rd!r} has no meaning.",
+                    "compare two timestamp columns, or a datetime scalar")
+            rnode = self._bind(right, op)[0]
+            out = self._emit("compare", self._next("cmp"), lnode, rnode,
+                             _CMP_TO_NODE[cmp_op])
+        else:
+            us = _timestamp_scalar_us(right)
+            if us is None:
+                raise plan.fail(
+                    op,
+                    f"timestamp {_CMP_TO_NODE[cmp_op]} {right!r} has no "
+                    "meaning: the right operand is not a datetime.",
+                    "pass a np.datetime64 / datetime / pandas.Timestamp")
+            out = self._emit("compare", self._next("cmp"), lnode, us,
+                             _CMP_TO_NODE[cmp_op])
+        return out
+
+    def _bind_lane(self, operand, have, lane, op):
+        """Bind `operand` and promote it to `lane` with one explicit cast.
+
+        The map primitive computes on its LEFT operand and casts the result
+        back to it, so an operand narrower than the lane the answer needs
+        must be cast BEFORE the op -- never after (contract section 10).
+        `have is None` (unprovable dtype) is cast too: `_target_lane` only
+        asks for float64 in that case, which cannot truncate an unknown.
+        """
+        node, bound = self._bind(operand, op)
+        have = bound if bound is not None else have
+        if (lane is None or have == lane or lane == "text"
+                or have == "text"):
+            return node
+        return self._emit("cast", self._next("k"), node, lane)
 
     def _bind(self, expr, op="filter"):
         """Expr -> (node name, declared logical dtype or None).
@@ -1242,15 +1450,41 @@ class Chain:
                 # BEFORE any bind: the guards must not even emit the left
                 # operand's own node, so a refusal leaves jobs[] untouched.
                 self._refuse_text_bin(left, right, plan.MAP_FN[fn], op)
-                self._refuse_int32_bin(fn, left, right, op)
-                if fn == "truediv":
-                    self._refuse_int_div(left, op)
-                lnode, _ = self._bind(left, op)
-                target = (self._bind(right, op)[0]
+                ld = self._dtype_of(left, op)
+                rd = (self._dtype_of(right, op) if isinstance(right, Expr)
+                      else _literal_lane(right, ld))
+                if ld == "timestamp" or rd == "timestamp":
+                    return self._bind_timestamp_bin(fn, left, right, ld, rd, op)
+                lane = "float64" if fn == "truediv" else _target_lane(ld, rd)
+                lnode = self._bind_lane(left, ld, lane, op)
+                target = (self._bind_lane(right, rd, lane, op)
                           if isinstance(right, Expr) else right)
                 out = self._emit("map", self._next("m"), lnode,
                                  plan.MAP_FN[fn], target)
-                return out, None
+                return out, lane
+            if expr.kind == "cast":
+                source, dtype = expr.arg
+                sdt = self._dtype_of(source, op)
+                if sdt == "text":
+                    raise plan.fail(
+                        op,
+                        "cast on TEXT is refused: a text column executes as "
+                        "int32 dictionary CODES, and those codes are ranks, "
+                        "not values -- a cast would silently reinterpret them.",
+                        "cast a numeric/bool column, or decode text at the "
+                        "boundary (to_pandas / to_arrow)")
+                if sdt == "timestamp":
+                    raise plan.fail(
+                        op,
+                        "cast on a timestamp is refused: an instant does not "
+                        "become a number by accident.",
+                        "subtract an epoch (timestamp - timestamp) or map it "
+                        "back at the boundary (to_numpy / to_pandas)")
+                node, _ = self._bind(source, op)
+                if sdt == dtype:
+                    return node, dtype
+                out = self._emit("cast", self._next("k"), node, dtype)
+                return out, dtype
             if expr.kind == "cmp":
                 cmp_op, left, right = expr.arg
                 left, right = (self._const_operand(left),
@@ -1261,9 +1495,25 @@ class Chain:
                     # text == / != a string scalar: lowered through the LUT,
                     # so there is no ir_compare node to emit at all.
                     return lowered, "bool"
-                lnode, _ = self._bind(left, op)
-                target = (self._bind(right, op)[0]
-                          if isinstance(right, Expr) else right)
+                # S14: compare in the matrix lane, exactly like arithmetic.
+                # The driver promotes internally too, but with NumPy's weak
+                # scalar rule (f32 vs an inexact float literal rounds the
+                # literal); casting first makes the documented lane explicit.
+                ld = self._dtype_of(left, op)
+                rd = (self._dtype_of(right, op) if isinstance(right, Expr)
+                      else _literal_lane(right, ld))
+                if ld == "timestamp" or rd == "timestamp":
+                    return (self._bind_timestamp_cmp(cmp_op, left, right, ld,
+                                                     rd, op), "bool")
+                lane = _target_lane(ld, rd)
+                if lane is not None and lane != "text":
+                    lnode = self._bind_lane(left, ld, lane, op)
+                    target = (self._bind_lane(right, rd, lane, op)
+                              if isinstance(right, Expr) else right)
+                else:
+                    lnode = self._bind(left, op)[0]
+                    target = (self._bind(right, op)[0]
+                              if isinstance(right, Expr) else right)
                 out = self._emit("compare", self._next("cmp"), lnode, target,
                                  _CMP_TO_NODE[cmp_op])
                 return out, "bool"
@@ -1301,9 +1551,12 @@ class Chain:
                         raise plan.fail(
                             op, f"where else-branch literal {else_e!r} has no "
                             "lowering.", "pass a column or a numeric literal")
+                    # ONE element, not nrows(): `where` broadcasts a length-1
+                    # branch, so the node does not depend on a row count the
+                    # chain would have to execute to learn.
                     fnode = self._emit(
                         "series", self._next("lit"),
-                        np.full(self.nrows(), _lit, dtype=np.asarray(_lit).dtype),
+                        np.asarray([_lit], dtype=np.asarray(_lit).dtype),
                         fdtype)
                 for side, dt in (("then", tdtype), ("else", fdtype)):
                     if dt == "text":
@@ -1312,6 +1565,12 @@ class Chain:
                             f"where {side}-branch is TEXT; v1 CASE is "
                             "numeric/bool only.",
                             "decode the text first, or use filter()")
+                    if dt == "timestamp":
+                        raise plan.fail(
+                            op,
+                            f"where {side}-branch is a timestamp; v1 CASE is "
+                            "numeric/bool only (a timestamp has no select lane).",
+                            "select on a numeric column, or filter the rows")
                 _T = {"int32": np.int32, "int64": np.int64,
                       "float32": np.float32, "float64": np.float64,
                       "bool": np.bool_}
@@ -1332,6 +1591,21 @@ class Chain:
                 return self._bind_isin(expr.name, expr.arg), "bool"
             if expr.kind == "null":
                 return self._bind_is_null(expr.name), "bool"
+            if expr.kind == "fill":
+                return self._prep_out(
+                    self._bind_fill_null(expr.name, expr.arg, op))
+            if expr.kind == "coalesce":
+                return self._prep_out(
+                    self._bind_coalesce(expr.name, expr.arg, op))
+            if expr.kind == "replace":
+                return self._prep_out(
+                    self._bind_replace(expr.name, dict(expr.arg), op))
+            if expr.kind == "tonum":
+                return self._bind_str_to_number(expr.name, expr.arg, op)
+            if expr.kind == "cleantext":
+                res = self._bind_text_clean(self._col(expr.name, op),
+                                            expr.arg[0], op)
+                return res.node, "text"
             if expr.kind == "text":
                 text_op, arg = expr.arg
                 col = self._col(expr.name, op)
@@ -1351,9 +1625,11 @@ class Chain:
                     except Exception:  # noqa: BLE001 -- legacy fallback below
                         pass
                 out = self._next("t")
-                out = self._emit(plan.TEXT_OP_NODE[text_op], out,
-                                 self._text_values(col),
-                                 *(() if arg is None else (arg,)))
+                dec = self._next("td")
+                dec = self._emit("text_decode", dec, self._need(col),
+                                 dictionary=_dictionary_list(col.sidecar))
+                out = self._emit(plan.TEXT_OP_NODE[text_op], out, None,
+                                 *(() if arg is None else (arg,)), inp=dec)
                 return out, ("int32" if text_op == "str_len" else "bool")
             if expr.kind == "scan":
                 scan_op, arg = expr.arg[0], expr.arg[1]
@@ -1372,6 +1648,13 @@ class Chain:
                         f"{scan_op} on TEXT column {colname!r} is meaningless "
                         "(dictionary codes are ranks, not values).",
                         f"derive a numeric column, then {scan_op}")
+                if sdtype == "timestamp" and scan_op == "cumsum":
+                    raise plan.fail(
+                        op,
+                        "cumsum over a timestamp has no meaning: an instant "
+                        "is not a summand.",
+                        "shift() a timestamp is supported; extract a "
+                        "component (dt_extract) before accumulating")
                 if sdtype == "bool":
                     # Measured: ir_cumsum / ir_shift accept int32/float32/float64
                     # only and refuse a packed bool vector
@@ -1392,16 +1675,23 @@ class Chain:
                 if scan_op == "cumsum":
                     return self._emit("cumsum", out, snode), sdtype
                 return self._emit("shift", out, snode, arg), sdtype
-            if expr.kind == "rolling":
-                agg, w, mp = expr.arg[0], expr.arg[1], expr.arg[2]
-                source = expr.arg[3] if len(expr.arg) == 4 else expr.name
+            if expr.kind in ("rolling", "expanding"):
+                agg = expr.arg[0]
+                if expr.kind == "rolling":
+                    w, mp = expr.arg[1], expr.arg[2]
+                    rest = expr.arg[3:]
+                else:
+                    w, mp = None, expr.arg[1]
+                    rest = expr.arg[2:]
+                source = rest[0] if rest else expr.name
+                part = rest[1] if len(rest) > 1 else None
                 snode, sdtype = self._bind(source, op)
                 odtype = _rolling_dtype(sdtype, agg)
                 if odtype is None:
                     if sdtype is None:
                         raise plan.fail(
                             op,
-                            f"rolling cannot infer the dtype of {source!r} "
+                            f"{expr.kind} cannot infer the dtype of {source!r} "
                             "at bind time: arithmetic results carry no "
                             "declared dtype in v0.",
                             "roll a column whose dtype is declared (an "
@@ -1409,13 +1699,57 @@ class Chain:
                             "result): v0 has no cast")
                     raise plan.fail(
                         op,
-                        f"rolling needs an int32/int64/float32/float64 "
+                        f"{expr.kind} needs an int32/int64/float32/float64 "
                         f"column, {source!r} is {sdtype!r}.",
                         "use a numeric column: bool and text have no window "
                         "aggregate")
-                out = self._next("rw")
-                out = self._emit("rolling_agg", out, snode, agg, w, mp)
+                pnode = self._partition_node(part, op) if part is not None \
+                    else None
+                if expr.kind == "rolling":
+                    out = self._next("rw")
+                    out = self._emit("rolling_agg", out, snode, agg, w, mp,
+                                     partition=pnode)
+                else:
+                    out = self._next("ex")
+                    out = self._emit("expanding_agg", out, snode, agg, mp,
+                                     partition=pnode)
                 return out, odtype
+            if expr.kind == "ewm":
+                alpha, adjust, mp, source = expr.arg
+                snode, sdtype = self._bind(source, op)
+                if sdtype not in ("int32", "int64", "float32", "float64"):
+                    raise plan.fail(
+                        op,
+                        f"ewm needs an int32/int64/float32/float64 column, "
+                        f"{source!r} is {sdtype!r}.",
+                        "use a numeric column: bool and text have no window "
+                        "aggregate")
+                out = self._next("ew")
+                out = self._emit("ewm_agg", out, snode, alpha, adjust, mp)
+                return out, "float64"
+            if expr.kind == "dt":
+                component, source = expr.arg
+                snode, sdtype = self._bind(source, op)
+                if sdtype != "timestamp":
+                    raise plan.fail(
+                        op,
+                        f"dt_extract needs a timestamp column, got "
+                        f"{sdtype!r}.",
+                        "ingest the column from a datetime source "
+                        "(from_pandas/from_arrow/from_numpy) first")
+                out = self._emit("datetime_extract", self._next("dt"), snode,
+                                 component)
+                return out, "int64"
+            if expr.kind == "dt_offset":
+                us, source = expr.arg
+                snode, sdtype = self._bind(source, op)
+                if sdtype != "timestamp":
+                    raise plan.fail(
+                        op,
+                        f"dt_offset needs a timestamp column, got {sdtype!r}.",
+                        "ingest the column from a datetime source first")
+                out = self._emit("map", self._next("m"), snode, "add", us)
+                return out, "timestamp"
             raise plan.fail(op, f"unsupported expression {expr!r}.",
                             "use filter(q.c('x') > 0)")
         if isinstance(expr, str):
@@ -1527,6 +1861,405 @@ class Chain:
         out = self._next("nul")
         return self._emit("is_null", out, self._need(col))
 
+    # -- S14 Block 5: data preparation -------------------------------------
+    # Contract: _specs/numfast/S14_B5_DATA_PREP_CONTRACT.md. No new IR node
+    # and no new ABI export: numeric fill/coalesce compose is_null + series +
+    # where, and every TEXT verb runs at dictionary scale at bind time (the
+    # _text_key_lex pattern) and emits ONE series node.
+
+    def _prep_text_state(self, col, op):
+        """(codes int32[N], validity bool[N]|None, dictionary list[str]).
+
+        Materializes the column at bind time -- the same reference use as
+        `_text_key_lex`: the TEXT verbs remap codes against a canonical
+        dictionary, which is a D-scale decision over an N-scale buffer.
+        A node-backed TEXT column with no sidecar (a derived text
+        expression) is re-encoded once so it joins the same dictionary path.
+        """
+        node = self._codes_node(col)
+        if col.sidecar is not None:
+            codes, validity = self._buffer(node)
+            codes = np.asarray(codes, dtype=np.int32).reshape(-1)
+            validity = (None if validity is None
+                        else np.asarray(validity, dtype=bool).reshape(-1))
+            side = list(col.sidecar)
+        else:
+            values, validity = self._buffer(node)
+            enc = plan.prepass("dictionary_encode")(
+                list(values), plan.as_validity(validity))
+            codes = np.ascontiguousarray(
+                np.asarray(enc["codes"], dtype=np.int32))
+            validity = plan.as_validity(enc["validity"])
+            side = list(enc["values"])
+        # Code discipline (same rule as _text_key_lex): a NULL row's code is a
+        # placeholder and is never dereferenced; a VALID row must carry a real
+        # dictionary code. Anything else is a named error, never an IndexError.
+        d = len(side)
+        bad = (codes < 0) | (codes >= d)
+        if validity is not None:
+            bad &= validity
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            raise plan.fail(
+                op,
+                f"TEXT row {row} has dictionary code {int(codes[row])} "
+                f"outside [0, {d}); a valid row must carry a real dictionary "
+                "code.",
+                "rebuild the column with dictionary_encode so the codes index "
+                "the column's own dictionary")
+        return codes, validity, side
+
+    def _text_emit(self, codes, validity, sidecar, colname):
+        """One `series` node carrying remapped TEXT codes + its dictionary."""
+        out = self._next("tp")
+        codes = np.ascontiguousarray(np.asarray(codes, dtype=np.int32))
+        if validity is None:
+            out = self._emit("series", out, codes, "int32")
+        else:
+            out = self._emit("series", out, codes, "int32",
+                             np.ascontiguousarray(
+                                 np.asarray(validity, dtype=bool)))
+        self._sidecars[out] = sidecar
+        return Col(colname, "text", out, sidecar=sidecar)
+
+    @staticmethod
+    def _text_remap(sidecar, new_values):
+        """Old dictionary -> canonical new dictionary and the old->new ranks."""
+        new_dict = sorted(set(new_values))
+        rank = {v: i for i, v in enumerate(new_dict)}
+        remap = np.fromiter((rank[v] for v in new_values), dtype=np.int32,
+                            count=len(new_values))
+        return new_dict, remap
+
+    def _text_passthrough(self, col):
+        """A TEXT Col returned unchanged: still record its dictionary.
+
+        `derive` rebuilds the column from `_bind`'s (node, dtype), so a node
+        whose sidecar is not recorded would lose its dictionary. The no-op
+        paths (nothing to fill/replace/clean) return the same node and must
+        stash the sidecar exactly like `_text_emit` does.
+        """
+        if col.node is not None and col.sidecar is not None:
+            self._sidecars.setdefault(col.node, col.sidecar)
+        return col
+
+    @staticmethod
+    def _prep_out(res):
+        """Normalize a Block 5 bind result: (node, dtype) or a TEXT Col."""
+        if isinstance(res, Col):
+            return res.node, "text"
+        return res
+
+    @staticmethod
+    def _safe_codes(codes, validity):
+        """Codes with NULL-row placeholders replaced by 0 (never dereferenced)."""
+        if validity is None or bool(validity.all()):
+            return codes
+        safe = codes.copy()
+        safe[~validity] = 0
+        return safe
+
+    def _is_null_of(self, src):
+        return self._emit("is_null", self._next("nul"), src)
+
+    def _bind_fill_null(self, colname, value, op, verb="fill_null"):
+        col = self._col(colname, op)
+        ld = col.dtype
+        if ld == "text":
+            return self._text_fill(col, value, op, verb)
+        if ld == "timestamp":
+            us = _timestamp_scalar_us(value)
+            if us is None:
+                raise plan.fail(
+                    op,
+                    f"{verb} on timestamp column {colname!r} needs a naive "
+                    f"datetime scalar, got {value!r}.",
+                    "pass datetime/date/np.datetime64 (tz-aware is refused)")
+            src = self._need(col)
+            mask = self._is_null_of(src)
+            lit = self._emit("series", self._next("lit"),
+                             np.asarray([us], dtype=np.int64), "int64")
+            return (self._emit("where", self._next("w"), mask, lit, src),
+                    "timestamp")
+        value = value.item() if isinstance(value, np.generic) else value
+        if ld == "bool":
+            if not isinstance(value, (bool, np.bool_)):
+                raise plan.fail(
+                    op, f"{verb} on a bool column needs a bool, got {value!r}.",
+                    "pass True or False")
+            lane = "bool"
+        else:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise plan.fail(
+                    op,
+                    f"{verb} on {ld} column {colname!r} needs a number, got "
+                    f"{value!r} ({type(value).__name__}).",
+                    "pass an int or float (bool is not a number here)")
+            lane = _target_lane(ld, _literal_lane(value, ld))
+        src = self._need(col)
+        mask = self._is_null_of(src)
+        node = self._bind_lane(colname, ld, lane, op)
+        # ONE element: `where` broadcasts a length-1 branch (see ir_where).
+        lit = self._emit("series", self._next("lit"),
+                         np.asarray([value], dtype=_LANE_NP[lane]), lane)
+        return self._emit("where", self._next("w"), mask, lit, node), lane
+
+    def _bind_coalesce(self, colname, other, op):
+        col = self._col(colname, op)
+        if not isinstance(other, Expr):
+            return self._bind_fill_null(colname, other, op, verb="coalesce")
+        ld = col.dtype
+        rd = self._dtype_of(other, op)
+        if ld == "text":
+            return self._text_coalesce(col, other, op)
+        if rd == "text":
+            raise plan.fail(
+                op,
+                f"coalesce mixes a TEXT column {other.name!r} with {ld!r}: "
+                "the values live in different domains.",
+                "coalesce two text columns, or two value columns")
+        if ld == "timestamp" or rd == "timestamp":
+            if ld != "timestamp" or rd != "timestamp":
+                raise plan.fail(
+                    op, f"coalesce mixes a timestamp ({ld}) with {rd!r}.",
+                    "coalesce two timestamps, or two value columns")
+            a = self._need(col)
+            b = self._need(self._col(other.name, op))
+            mask = self._is_null_of(a)
+            return (self._emit("where", self._next("w"), mask, b, a),
+                    "timestamp")
+        lane = _target_lane(ld, rd)
+        a = self._bind_lane(colname, ld, lane, op)
+        b = self._bind_lane(other, rd, lane, op)
+        mask = self._is_null_of(a)
+        return self._emit("where", self._next("w"), mask, b, a), lane
+
+    def _text_fill(self, col, value, op, verb):
+        if not isinstance(value, str):
+            raise plan.fail(
+                op,
+                f"{verb} on TEXT column {col.name!r} needs a str value, got "
+                f"{value!r} ({type(value).__name__}).",
+                "pass a string")
+        codes, validity, side = self._prep_text_state(col, op)
+        if validity is None or bool(validity.all()):
+            return self._text_passthrough(col)
+        if not side:
+            return self._text_emit(np.full(codes.size, 0, dtype=np.int32),
+                                   None, [value], col.name)
+        new_dict = sorted(set(side) | {value})
+        rank = {v: i for i, v in enumerate(new_dict)}
+        remap = np.fromiter((rank[v] for v in side), dtype=np.int32,
+                            count=len(side))
+        safe = self._safe_codes(codes, validity)
+        new_codes = np.where(validity, remap[safe], rank[value])
+        return self._text_emit(new_codes, None, new_dict, col.name)
+
+    def _text_coalesce(self, col, other, op):
+        codes_a, valid_a, side_a = self._prep_text_state(col, op)
+        if isinstance(other, Expr):
+            if other.kind != "col":
+                raise plan.fail(
+                    op, "coalesce needs the other TEXT side to be a column "
+                        "reference.",
+                    "derive('b2', ...) first, then c('a').coalesce(c('b2'))")
+            ocol = self._col(other.name, op)
+            if ocol.dtype != "text":
+                raise plan.fail(
+                    op, f"coalesce on TEXT column {col.name!r} needs TEXT on "
+                        f"the other side, {other.name!r} is {ocol.dtype!r}.",
+                    "coalesce two text columns, or fill with a str")
+            codes_b, valid_b, side_b = self._prep_text_state(ocol, op)
+        elif isinstance(other, str):
+            codes_b = np.zeros(codes_a.size, dtype=np.int32)
+            valid_b = np.ones(codes_a.size, dtype=bool)
+            side_b = [other]
+        else:
+            raise plan.fail(
+                op,
+                f"coalesce on TEXT column {col.name!r} needs a str or a TEXT "
+                f"column, got {other!r}.",
+                "pass a string or another text column")
+        union = sorted(set(side_a) | set(side_b))
+        rank = {v: i for i, v in enumerate(union)}
+        ra = np.fromiter((rank[v] for v in side_a), dtype=np.int32,
+                         count=len(side_a))
+        rb = np.fromiter((rank[v] for v in side_b), dtype=np.int32,
+                         count=len(side_b))
+        va = (valid_a if valid_a is not None
+              else np.ones(codes_a.size, dtype=bool))
+        vb = valid_b
+        safe_a = self._safe_codes(codes_a, va)
+        safe_b = self._safe_codes(codes_b, vb)
+        ta = ra[safe_a] if ra.size else np.zeros(codes_a.size, np.int32)
+        tb = rb[safe_b] if rb.size else np.zeros(codes_a.size, np.int32)
+        new_codes = np.where(va, ta, tb)
+        new_valid = va | vb
+        return self._text_emit(new_codes,
+                              None if bool(new_valid.all()) else new_valid,
+                              union, col.name)
+
+    def _bind_replace(self, colname, mapping, op):
+        col = self._col(colname, op)
+        if col.dtype == "text":
+            return self._text_replace(col, mapping, op)
+        if col.dtype == "timestamp":
+            raise plan.fail(
+                op,
+                f"replace on timestamp column {colname!r} is refused in v1: "
+                "a map over instants needs an equality and a key grammar that "
+                "is not pinned yet.",
+                "replace on the extracted component (dt_extract) instead")
+        ld = col.dtype
+        bool_lane = ld == "bool"
+        int_lane = ld in ("int32", "int64")
+        lane = ld
+        for k, v in mapping.items():
+            kk = k.item() if isinstance(k, np.generic) else k
+            vv = v.item() if isinstance(v, np.generic) else v
+            if vv is None:
+                raise plan.fail(
+                    op, f"replace on {ld} column {colname!r} cannot map to "
+                        f"None (only TEXT can).",
+                    "use where(...) to make numeric rows NULL")
+            if bool_lane:
+                if not isinstance(kk, (bool, np.bool_)) or not isinstance(
+                        vv, (bool, np.bool_)):
+                    raise plan.fail(
+                        op, f"replace on a bool column needs bool keys and "
+                            f"values, got {kk!r} -> {vv!r}.",
+                        "pass True/False")
+                continue
+            if isinstance(kk, bool) or isinstance(vv, bool) or not isinstance(
+                    kk, (int, float)) or not isinstance(vv, (int, float)):
+                raise plan.fail(
+                    op, f"replace on {ld} column {colname!r} needs numeric "
+                        f"keys and values, got {kk!r} -> {vv!r}.",
+                    "pass numbers (use a TEXT column for string maps)")
+            lane = _promote(lane, _literal_lane(vv, lane))
+        values, validity = self.material(col)
+        arr = np.asarray(values).reshape(-1)
+        if arr.size == 0:
+            out = self._next("rp")
+            out = self._emit("series", out,
+                             np.zeros(0, dtype=_LANE_NP[lane]), lane)
+            return out, lane
+        distinct, inverse = np.unique(arr, return_inverse=True)
+        mapped = distinct.astype(_LANE_NP[lane])
+        for j, dv in enumerate(distinct):
+            key = dv.item() if isinstance(dv, np.generic) else dv
+            if isinstance(key, float) and key != key:
+                continue                      # NaN never matches (contract §4)
+            if key in mapping:
+                mapped[j] = mapping[key]
+        result = mapped[inverse]
+        out = self._next("rp")
+        if validity is None:
+            out = self._emit("series", out, np.ascontiguousarray(result), lane)
+        else:
+            out = self._emit("series", out, np.ascontiguousarray(result), lane,
+                             np.ascontiguousarray(
+                                 np.asarray(validity, dtype=bool)))
+        return out, lane
+
+    def _text_replace(self, col, mapping, op):
+        for k, v in mapping.items():
+            if not isinstance(k, str):
+                raise plan.fail(
+                    op, f"replace on TEXT column {col.name!r} needs str keys, "
+                        f"got {k!r}.",
+                    "pass string keys ({'old': 'new'})")
+            if v is not None and not isinstance(v, str):
+                raise plan.fail(
+                    op, f"replace on TEXT column {col.name!r} needs str or "
+                        f"None values, got {v!r}.",
+                    "pass a string, or None to make the rows NULL")
+        codes, validity, side = self._prep_text_state(col, op)
+        if not side:
+            return self._text_passthrough(col)
+        mapped = [mapping.get(v, v) for v in side]
+        keep = np.fromiter((m is not None for m in mapped), dtype=bool,
+                           count=len(mapped))
+        new_dict = sorted({m for m in mapped if m is not None})
+        rank = {v: i for i, v in enumerate(new_dict)}
+        remap = np.fromiter(
+            (rank[m] if m is not None else 0 for m in mapped),
+            dtype=np.int32, count=len(mapped))
+        safe = self._safe_codes(codes, validity)
+        new_codes = remap[safe] if remap.size else np.zeros(codes.size, np.int32)
+        if bool(keep.all()):
+            new_valid = validity
+        else:
+            base = (np.ones(codes.size, dtype=bool) if validity is None
+                    else validity)
+            new_valid = base & keep[safe]
+        return self._text_emit(new_codes, new_valid, new_dict, col.name)
+
+    def _bind_text_clean(self, col, text_op, op):
+        if col.dtype != "text":
+            raise plan.fail(
+                op, f"{text_op} needs a TEXT column, {col.name!r} is "
+                    f"{col.dtype!r}.",
+                "use numeric arithmetic on a value column")
+        fn = {"str_upper": str.upper, "str_lower": str.lower,
+              "str_trim": lambda v: v.strip(_ASCII_WS)}[text_op]
+        codes, validity, side = self._prep_text_state(col, op)
+        new_values = [fn(v) for v in side]
+        if new_values == side:
+            return self._text_passthrough(col)
+        new_dict, remap = self._text_remap(side, new_values)
+        safe = self._safe_codes(codes, validity)
+        new_codes = remap[safe] if remap.size else np.zeros(codes.size, np.int32)
+        return self._text_emit(new_codes, validity, new_dict, col.name)
+
+    def _bind_str_to_number(self, colname, arg, op):
+        dtype, errors = arg
+        col = self._col(colname, op)
+        if col.dtype != "text":
+            raise plan.fail(
+                op, f"str_to_number needs a TEXT column, {colname!r} is "
+                    f"{col.dtype!r}.",
+                "parse text only; a numeric column is already a number")
+        codes, validity, side = self._prep_text_state(col, op)
+        d = len(side)
+        parsed = np.zeros(d, dtype=_LANE_NP[dtype])
+        ok = np.ones(d, dtype=bool)
+        first_bad = None
+        for i, v in enumerate(side):
+            try:
+                parsed[i] = _parse_number(v, dtype)
+            except ValueError as exc:
+                ok[i] = False
+                if first_bad is None:
+                    first_bad = (i, v, str(exc))
+        if first_bad is not None and errors == "raise":
+            i, v, why = first_bad
+            valid = (np.ones(codes.size, dtype=bool) if validity is None
+                     else validity)
+            rows = np.flatnonzero(valid & (codes == i))
+            row = int(rows[0]) if rows.size else -1
+            raise plan.fail(
+                op,
+                f"str_to_number: {v!r} is not a {dtype} ({why}); dictionary "
+                f"rank {i}, row {row}.",
+                "fix the value, trim it first (str_trim), or pass "
+                "errors='null'")
+        safe = self._safe_codes(codes, validity)
+        new_values = (parsed[safe] if d
+                      else np.zeros(codes.size, dtype=_LANE_NP[dtype]))
+        new_valid = ok[safe]
+        if validity is not None:
+            new_valid = new_valid & validity
+        out = self._next("tn")
+        if bool(new_valid.all()):
+            out = self._emit("series", out,
+                             np.ascontiguousarray(new_values), dtype)
+        else:
+            out = self._emit("series", out,
+                             np.ascontiguousarray(new_values), dtype,
+                             np.ascontiguousarray(new_valid))
+        return out, dtype
+
     # -- the chain vocabulary (07:60) ------------------------------------
     def filter(self, expr):
         self._branch()
@@ -1558,7 +2291,7 @@ class Chain:
         self._branch()
         node, dtype = self._bind(expr, "derive")
         cols = dict(self._cols)
-        cols[name] = Col(name, dtype, node)
+        cols[name] = Col(name, dtype, node, sidecar=self._sidecars.get(node))
         return self._spawn(cols)
 
     def sort(self, *keys, desc=False):
@@ -1597,7 +2330,7 @@ class Chain:
             cols[name] = Col(name, col.dtype, out, sidecar=col.sidecar)
         return self._spawn(cols, new_space=True)
 
-    def group(self, keys, aggs):
+    def group(self, keys, aggs, ddof=0):
         self._branch()
         if isinstance(keys, (list, tuple)) and len(keys) >= 2:
             if not all(isinstance(k, str) for k in keys):
@@ -1605,7 +2338,7 @@ class Chain:
                     "group",
                     f"composite keys must be column names, got {list(keys)!r}.",
                     "group(['id1', 'id2'], {'v1': ('sum', 'count')})")
-            return self._group_composite(list(keys), aggs)
+            return self._group_composite(list(keys), aggs, ddof)
         key = _single_key(keys)
         kcol = self._text_key_lex(self._col(key, "group"), what="group")
         if not isinstance(aggs, dict) or not aggs:
@@ -1613,6 +2346,7 @@ class Chain:
                 "group",
                 f"aggs must be a non-empty {{col: (ops,)}} dict, got {aggs!r}.",
                 "group('utm', {'price': ('sum', 'count')})")
+        _ddof = _check_ddof_arg(ddof)
         specs = {}
         for raw_name, ops in aggs.items():
             col_name = column_name(raw_name, "group")
@@ -1620,13 +2354,18 @@ class Chain:
             if not ops_t:
                 raise plan.fail("group", f"aggs[{col_name!r}] is empty.",
                                 "name at least one of "
-                                "sum/count/mean/min/max/nunique")
+                                "sum/count/mean/min/max/var/std/nunique")
             for agg in ops_t:
                 if agg != "nunique" and agg not in plan.GROUPBY_OPS:
                     raise plan.fail(
                         "group", f"unknown aggregate {agg!r} for "
                                  f"{col_name!r}.",
-                        "use one of sum/count/mean/min/max/nunique")
+                        "use one of sum/count/mean/min/max/var/std/nunique")
+            if _ddof and not any(a in ("var", "std") for a in ops_t):
+                raise plan.fail(
+                    "group", f"ddof={_ddof} is only meaningful for var/std, "
+                             f"but {col_name!r} asks {list(ops_t)}.",
+                    "drop ddof, or ask for var/std")
             specs[col_name] = ops_t
         for col_name in specs:
             mcol = self._col(col_name, "group")
@@ -1636,6 +2375,14 @@ class Chain:
                     f"aggregate over TEXT column {col_name!r} is meaningless "
                     "(dictionary codes are ranks, not values).",
                     "encode the text first (filter / str_len), group that")
+            if mcol.dtype == "timestamp" and any(
+                    agg != "count" for agg in specs[col_name]):
+                raise plan.fail(
+                    "group",
+                    f"aggregate over timestamp column {col_name!r} supports "
+                    "count only: sum/mean/min/max of instants have no meaning.",
+                    "group BY the timestamp, or derive a numeric column "
+                    "(e.g. dt_extract('year')) and aggregate that")
 
         # §2.2b -- the loud refusal, BEFORE groupby_multi is ever called.
         self._refuse_null_key(kcol)
@@ -1680,7 +2427,7 @@ class Chain:
                             ops_arg[node].append(agg)
                 ops_arg = {k: tuple(x) for k, x in ops_arg.items()}
             gnode = self._emit("groupby_multi", self._next("G"), values, knode,
-                              ops_arg, result="carry")
+                              ops_arg, result="carry", ddof=_ddof)
             carry = self._buffers()[gnode + "#carry"]
             # The driver already publishes the Planner decision under
             # "<out>#groupindex" ({strategy, reason, ...}); the grouped
@@ -1771,6 +2518,10 @@ class Chain:
                     vals = carry.counts_of(node_name)
                 elif agg == "mean":
                     vals = carry.means(node_name)
+                elif agg == "var":
+                    vals = carry.variance(node_name)
+                elif agg == "std":
+                    vals = carry.stddev(node_name)
                 elif agg == "min":
                     vals = carry.mins[node_name]
                 elif agg == "max":
@@ -1790,7 +2541,7 @@ class Chain:
         out._group_diagnostic = dict(ginfo) if isinstance(ginfo, dict) else None
         return out
 
-    def _group_composite(self, key_names, aggs):
+    def _group_composite(self, key_names, aggs, ddof=0):
         """Composite-key groupby (Q2 v1): integer/text keys, sum/count/mean.
 
         Lowering reuses the driver tuple path via
@@ -1809,12 +2560,12 @@ class Chain:
                                     what="group")
                  for k in key_names]
         for kcol in kcols:
-            if kcol.dtype not in ("int32", "int64", "text"):
+            if kcol.dtype not in ("int32", "int64", "text", "timestamp"):
                 raise plan.fail(
                     "group",
                     f"composite key column {kcol.name!r} has dtype "
                     f"{kcol.dtype!r}; v1 composite keys must be "
-                    "integer or text.",
+                    "integer, timestamp or text.",
                     "encode the key to int32 codes or group by one column")
         if not isinstance(aggs, dict) or not aggs:
             raise plan.fail(
@@ -1855,6 +2606,14 @@ class Chain:
                     f"aggregate over TEXT column {col_name!r} is meaningless "
                     "(dictionary codes are ranks, not values).",
                     "encode the text first (filter / str_len), group that")
+            if mcol.dtype == "timestamp" and any(
+                    agg != "count" for agg in specs[col_name]):
+                raise plan.fail(
+                    "group",
+                    f"aggregate over timestamp column {col_name!r} supports "
+                    "count only: sum/mean/min/max of instants have no meaning.",
+                    "group BY the timestamp, or derive a numeric column "
+                    "(e.g. dt_extract('year')) and aggregate that")
         for kcol in kcols:
             self._refuse_null_key(kcol)
         knodes = [self._need(kcol) for kcol in kcols]
@@ -1884,7 +2643,8 @@ class Chain:
                         ops_arg[node].append(agg)
             ops_arg = {k: tuple(x) for k, x in ops_arg.items()}
         gnode = self._emit("groupby_multi", self._next("G"), values, pknode,
-                           ops_arg, result="carry")
+                           ops_arg, result="carry",
+                           ddof=_check_ddof_arg(ddof))
         carry = self._buffers()[gnode + "#carry"]
         ginfo = self._buffers().get(gnode + "#groupindex")
         return self._grouped_composite(kcols, specs, carry, carry_cols, ginfo)
@@ -1934,6 +2694,10 @@ class Chain:
                     vals = carry.counts_of(node_name)
                 elif agg == "mean":
                     vals = carry.means(node_name)
+                elif agg == "var":
+                    vals = carry.variance(node_name)
+                elif agg == "std":
+                    vals = carry.stddev(node_name)
                 else:
                     vals = carry.sums[node_name]
                 cols[field] = Col(field, None, None,
@@ -1949,12 +2713,17 @@ class Chain:
         out._group_diagnostic = dict(ginfo) if isinstance(ginfo, dict) else None
         return out
 
-    def reduce(self, op, col=None):
+    def reduce(self, op, col=None, ddof=0):
         if op not in plan.REDUCE_OPS:
             raise plan.fail(
                 "reduce",
                 f"unknown reduce op {op!r}: use one of {list(plan.REDUCE_OPS)}.",
                 "reduce('sum')")
+        if ddof and op not in ("var", "std"):
+            raise plan.fail(
+                "reduce",
+                f"ddof={ddof!r} is only meaningful for var/std, got op {op!r}.",
+                "drop ddof, or reduce('var', ddof=1)")
         if col is None:
             if len(self._cols) != 1:
                 raise plan.fail(
@@ -1967,6 +2736,12 @@ class Chain:
             raise plan.fail(
                 "reduce", f"reduce over TEXT column {target.name!r} has no "
                           "meaning.", "str_len(...) first, then reduce('sum')")
+        if target.dtype == "timestamp":
+            raise plan.fail(
+                "reduce", f"reduce over timestamp column {target.name!r} has "
+                          "no meaning: an instant is not a summand.",
+                "extract a component (dt_extract) or map to the boundary "
+                "(to_pandas) first")
         self._branch()
         # skipna=True is the ONE NULL semantics of the v0 aggregates, shared
         # with `group`: NULL values are skipped, as in pandas' default.
@@ -1981,7 +2756,7 @@ class Chain:
         # read at `Drivers/CPU/_lib/cpu.py:3849`); the facade was not passing
         # it.
         out = self._emit("reduce", self._next("red"), self._need(target), op,
-                         skipna=True)
+                         skipna=True, ddof=ddof)
         value = np.asarray(self._buffers()[out]).reshape(-1)
         return value[0].item() if value.size else None
 
@@ -2158,7 +2933,7 @@ class App:
         `chunkable_hints`, `note`) and adds the disclosure the public surface
         used to withhold:
 
-          op_count / gpu_op_count / cpu_only_op_count  -- the 15-of-34 split
+          op_count / gpu_op_count / cpu_only_op_count  -- the 15-of-41 split
           gpu_ops        -- the operations that execute on the GPU
           cpu_only_ops   -- the operations that execute on the CPU
           gpu_note       -- the GPU driver's own per-op note, verbatim

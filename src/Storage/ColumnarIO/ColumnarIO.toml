@@ -1,0 +1,10 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "ColumnarIO"
+version = "0.2.0"
+depends = []
+alias = ["read_parquet", "read_csv", "columnar_io_contract"]
+mods = ["read_parquet", "read_csv", "columnar_io_contract"]
+
+[metadata]
+description = "Read-only Parquet/CSV column reader: every NumFast logical lane, nulls into an explicit validity mask, per-column provenance (path + SHA-256 + row count + dtype + row-group slice)"

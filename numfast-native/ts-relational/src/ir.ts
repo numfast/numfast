@@ -11,7 +11,7 @@
  */
 import rawSpec from "./ir_spec.json" with { type: "json" };
 
-export type DType = "int32" | "int64" | "float32" | "float64" | "bool" | "text";
+export type DType = "int32" | "int64" | "float32" | "float64" | "bool" | "text" | "timestamp";
 
 export interface IRNode {
   op: string;
@@ -66,17 +66,33 @@ export function irSeries(
 export type MapFn = "add" | "sub" | "mul" | "div" | "pow" | "floor_div" | "mod";
 export type CmpOp = "==" | "!=" | "<" | "<=" | ">" | ">=";
 export type MaskOp = "and" | "or" | "not";
-export type ReduceOp = "sum" | "count" | "mean" | "min" | "max" | "var" | "std";
+export type ReduceOp = "sum" | "count" | "mean" | "min" | "max" | "var" | "std" | "median";
 
 export function irMap(out: string, inp: string, fn: MapFn = "mul",
-                      value: number | string = 1): IRNode {
+                      value: number | string | boolean | bigint = 1): IRNode {
   if (typeof value === "string") {
     return { op: "map", inputs: [inp, value], params: { fn }, out };
   }
   return { op: "map", inputs: [inp], params: { fn, value }, out };
 }
 
-export function irCompare(out: string, left: string, right: number | string | null,
+/**
+ * Explicit lane cast of one series (S14 arithmetic-promotion contract): the
+ * frontend promotes an operand to the lane an op needs instead of letting
+ * `map` truncate to its left operand. The kernels are the Rust `nf_cast_*`
+ * exports (NumPy astype semantics); TEXT is refused by the executor because
+ * a text column is int32 dictionary CODES - ranks, not values.
+ */
+export function irCast(out: string, inp: string, dtype: DType): IRNode {
+  if (dtype === "text") {
+    throw new IRValidationError(
+      "cast to TEXT has no kernel: text is a dictionary lane, not a value lane");
+  }
+  return { op: "cast", inputs: [inp], params: { dtype }, out };
+}
+
+export function irCompare(out: string, left: string,
+                          right: number | string | boolean | bigint | null,
                           op: CmpOp = "=="): IRNode {
   if (typeof right === "string") {
     return { op: "compare", inputs: [left, right], params: { op }, out };
@@ -117,6 +133,34 @@ export function irGather(out: string, values: string, indices: string): IRNode {
 export function irIsNull(out: string, values: string): IRNode {
   if (!values) throw new IRValidationError("is_null needs an input series name");
   return { op: "is_null", inputs: [values], params: {}, out };
+}
+
+export type DatetimeComponent =
+  "year" | "month" | "day" | "hour" | "minute" | "second";
+
+//: Calendar fields, mirroring Semantic/IR DATETIME_COMPONENTS.
+export const DATETIME_COMPONENTS: readonly DatetimeComponent[] = [
+  "year", "month", "day", "hour", "minute", "second",
+] as const;
+
+/**
+ * Calendar field of a timestamp column -> int64 (Python `ir_datetime_extract`).
+ *
+ * The input is a timestamp series (int64 microseconds since the epoch,
+ * naive); the answer is a plain int64 column. NULL rows stay NULL: the
+ * output validity is the input's. Negative instants use floor arithmetic,
+ * never truncation (S14_B3_DATETIME_CONTRACT.md section 5).
+ */
+export function irDatetimeExtract(out: string, inp: string,
+                                  component: DatetimeComponent = "year"): IRNode {
+  if (!DATETIME_COMPONENTS.includes(component)) {
+    throw new IRValidationError(
+      `unknown datetime component '${component}': use one of ` +
+      DATETIME_COMPONENTS.join(","));
+  }
+  if (!inp) throw new IRValidationError("datetime_extract needs an input series name");
+  return { op: "datetime_extract", inputs: [inp],
+           params: { component }, out };
 }
 
 export function irSort(out: string, keys: string[],
@@ -190,6 +234,7 @@ const _TEXT_OP: Record<TextOp, [string, string | null]> = {
  * needle is the op's scalar param. Every op is an exact code-point operation;
  * no collation is defined.
  */
+/** TEXT expression over embedded values (legacy IR shape, no input node). */
 export function irText(out: string, values: ReadonlyArray<string | null>,
                        fn: TextOp, needle?: string): IRNode {
   const spec = _TEXT_OP[fn];
@@ -203,6 +248,37 @@ export function irText(out: string, values: ReadonlyArray<string | null>,
     params[key] = needle;
   }
   return { op, inputs: [], params, out };
+}
+
+/**
+ * TEXT expression over an INPUT node (the current-row-space shape): the
+ * values are resolved at execute time from `inp` (a text_decode or any TEXT
+ * node), never embedded at bind time. The needle is the op's scalar param.
+ */
+export function irTextOn(out: string, inp: string, fn: TextOp,
+                         needle?: string): IRNode {
+  const spec = _TEXT_OP[fn];
+  if (spec === undefined) throw new IRValidationError(`unknown text op '${fn}'`);
+  const [op, key] = spec;
+  const params: Record<string, unknown> = {};
+  if (key !== null) {
+    if (typeof needle !== "string") {
+      throw new IRValidationError(`text ${fn} needs a string needle`);
+    }
+    params[key] = needle;
+  }
+  return { op, inputs: [inp], params, out };
+}
+
+/**
+ * Dictionary codes -> TEXT in the current row space (the shared
+ * materialization node). The browser executor is a passthrough: codes and
+ * dictionary stay together and text expressions decode at execute time.
+ */
+export function irTextDecode(out: string, codes: string,
+                            dictionary: readonly string[]): IRNode {
+  return { op: "text_decode", inputs: [codes],
+           params: { dictionary: [...dictionary] }, out };
 }
 
 /** Sorted unique + inverse over int32/int64 keys (Python `ir_unique_inverse`). */
@@ -244,9 +320,29 @@ export function irIsin(out: string, codes: string, d: number, ranks: number[]): 
 
 /** agg: 0 sum, 1 mean, 2 min, 3 max, 4 stddev (ABI v2 typed codes). */
 export function irRollingAgg(out: string, inp: string, agg: number,
-                             window: number, minPeriods: number): IRNode {
-  return { op: "rolling_agg", inputs: [inp],
-           params: { agg, window, min_periods: minPeriods }, out };
+                             window: number, minPeriods: number,
+                             partition: string | null = null): IRNode {
+  const inputs = partition === null ? [inp] : [inp, partition];
+  const params: Record<string, unknown> = { agg, window, min_periods: minPeriods };
+  if (partition !== null) params.partition = true;
+  return { op: "rolling_agg", inputs, params, out };
+}
+
+/** Expanding aggregate: window [0, i]; the same agg codes as rolling. */
+export function irExpandingAgg(out: string, inp: string, agg: number,
+                               minPeriods: number,
+                               partition: string | null = null): IRNode {
+  const inputs = partition === null ? [inp] : [inp, partition];
+  const params: Record<string, unknown> = { agg, min_periods: minPeriods };
+  if (partition !== null) params.partition = true;
+  return { op: "expanding_agg", inputs, params, out };
+}
+
+/** Exponentially weighted mean (alpha in (0,1], adjust, min_periods). */
+export function irEwmAgg(out: string, inp: string, alpha: number,
+                         adjust: boolean, minPeriods: number): IRNode {
+  return { op: "ewm_agg", inputs: [inp],
+           params: { alpha, adjust, min_periods: minPeriods }, out };
 }
 
 // ------------------------------------------------------- canonical form
@@ -384,9 +480,10 @@ export function validateIR(nodes: IRNode[]): void {
     }
     const n = nd.inputs.length;
     const arity = spec.inputs;
+    const range = typeof arity === "string" ? /^(\d+)-(\d+)$/.exec(arity) : null;
     const arityOk = arity === "none" ? n === 0
       : arity === "1+" ? n >= 1
-      : arity === "1-2" ? (n === 1 || n === 2)
+      : range !== null ? (n >= Number(range[1]) && n <= Number(range[2]))
       : n === arity;
     if (!arityOk) {
       throw new IRValidationError(

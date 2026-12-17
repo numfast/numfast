@@ -52,14 +52,14 @@ vertex and the answer becomes `[0, 10, 30, 4294967295]`.
 
 ## What this is, stated exactly
 
-> NumFast compiles its compute kernels to WebAssembly: a 205-function module
+> NumFast compiles its compute kernels to WebAssembly: a 213-function module
 > with one memory and no imports, so the module itself instantiates in any host
-> with a WebAssembly runtime. This package wraps 17 of those 205 kernels with
+> with a WebAssembly runtime. This package wraps 17 of those 213 kernels with
 > typed wrappers and is a portable kernel library, not a compute core:
 > orchestration, buffer management and the type layer stay in the host. Its own
 > entry point is Node-only (it reads the packaged .wasm with node:fs); the
 > browser-facing module is dist/bridge.js, which takes the bytes you give it.
-> The remaining 188 kernels are reachable by name through `callRaw` and have no
+> The remaining 196 kernels are reachable by name through `callRaw` and have no
 > documented argument order.
 
 That paragraph is not typed by hand. `SCOPE.statement` generates it from
@@ -110,7 +110,7 @@ offer is not used on this channel either**, for the reason
 ```js
 import { WRAPPED, TOTAL_EXPORTS, SCOPE } from "@numfast/kernels";
 WRAPPED.length;   // 17
-TOTAL_EXPORTS;    // 205
+TOTAL_EXPORTS;    // 213
 SCOPE.statement;  // the paragraph above, generated from those two numbers
 ```
 
@@ -121,7 +121,7 @@ SCOPE.statement;  // the paragraph above, generated from those two numbers
 | graph | `nf_sssp_csr`, `nf_sssp_csr_pred`, `nf_sssp_batch`, `nf_cost_travel_batch`, `nf_cost_intern`, `nf_rowwise_kway_time_argmin_gather`, `nf_adjacency_slice`, `nf_adjacency_gather` |
 | elementwise `map` | `nf_map_i32`, `nf_map_scalar_i32`, `nf_map_fscalar_i32`, `nf_map_f32`, `nf_map_f32_divpow`, `nf_map_scalar_f32`, `nf_map_scalar_f32_divpow`, `nf_map_f64`, `nf_map_scalar_f64` |
 
-188 **not** wrapped. They are listed by `WRAPPED`'s absence and reachable through
+196 **not** wrapped. They are listed by `WRAPPED`'s absence and reachable through
 `callRaw(bridge, "nf_group_sum_count", ...)`. They are unwrapped on purpose: the
 pointer-vs-length order of each argument is recorded nowhere in the repository,
 so a wrapper written from the signature alone would be a guess dressed as an
@@ -296,7 +296,7 @@ a buffer on a failure path.
 
 ## i64 and the BigInt boundary
 
-**24 of the 205 exports** declare `i64` somewhere in their `FuncType`. On the
+**25 of the 213 exports** declare `i64` somewhere in their `FuncType`. On the
 JavaScript side that is a hard type boundary, not a coercion:
 
 ```js
@@ -400,7 +400,7 @@ a real measured difference, reported rather than hidden.
 **The known divergence that was not a kernel bug.** An earlier revision recorded
 WASM i32 `map pow` with a fractional exponent as agreeing at `n=6` and diverging
 at `n=100000`, while the native path agreed at both, and suspected a stale
-`.wasm`. Re-measured on the current 205-function build: **it was neither a stale
+`.wasm`. Re-measured on the current 213-function build: **it was neither a stale
 artefact nor a `powf` difference.** It was the caller writing its buffer over
 the module's constant pool — see rule 3. Native agreed with NumPy at every size
 and every exponent, and so does WASM once the buffers are placed correctly.
@@ -423,8 +423,8 @@ cd numfast-native/ts && npm install && npm run build
 one is checked against the bytes, so a build that moves any of them fails:
 
 ```json
-{ "sha256": "b660e30a...", "bytes": 355134, "exportCount": 206, "funcCount": 205,
-  "importCount": 0, "i64Count": 24, "i64Exports": [...],
+{ "sha256": "af931e1d...", "bytes": 383139, "exportCount": 214, "funcCount": 213,
+  "importCount": 0, "i64Count": 25, "i64Exports": [...],
   "initialMemoryPages": 17, "stackPointer": 1048576,
   "dataSectionEnd": 1048587, "version": "0.2.1", "builtFrom": "<git sha>" }
 ```
@@ -460,9 +460,9 @@ produce one.
 | criterion | status |
 |---|---|
 | W1 obtain the artefact | met — one documented cargo line, verified by CI |
-| W2 export introspection | met — 206 = 205 Func + 1 Memory, 0 imports, asserted from the bytes |
+| W2 export introspection | met — 214 = 213 Func + 1 Memory, 0 imports, asserted from the bytes |
 | W3 no unrecoverable abort | met **for the wrapped surface** — lengths are validated before the call, so the trap channel is unreachable through a typed wrapper; `callRaw` normalises it to `NumFastTrap` |
-| W4 per-symbol error table | met for the 17 wrapped kernels (`abi.ts`), checked against the `.wasm`. The other 188 are not tabulated, and are not wrapped |
+| W4 per-symbol error table | met for the 17 wrapped kernels (`abi.ts`), checked against the `.wasm`. The other 196 are not tabulated, and are not wrapped |
 | W5 parity with Python | met for the 9 elementwise kernels (203 cases, fixture-backed, CI-gated). The 8 graph kernels are **not** parity-fixtured |
 | W6 installable artefact | met — `package.json`, `exports`, declarations, `dist/`, CI, a clean-room install of the packed tarball that runs a real call, and the Corresponding Source in `corresp_src/` (62 files, `SHA256SUMS`-verified). Browser: met by the **bare entry**, through the `browser` condition in the `exports` map, measured from a `--platform=browser` bundle of the packed tarball — 7 modules, no `node:` specifier, 53 exports identical to the Node entry, `ssspCsr` returning `[0, 10, 30]`. The subpaths still work — see [Browser](#browser-the-bare-entry-bundles) |
 | W7 not a compute core | held — no doc calls it an executor, a graph runtime or a compute core |

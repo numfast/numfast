@@ -5,13 +5,13 @@
 // in the validity sidecar.
 
 const MAGIC = "NFIX";
-const DTYPE_CODES = ["int32", "int64", "float32", "float64", "bool", "text"];
-const WIDTH = { int32: 4, int64: 8, float32: 4, float64: 8, bool: 1, text: 4 };
+const DTYPE_CODES = ["int32", "int64", "float32", "float64", "bool", "text", "timestamp"];
+const WIDTH = { int32: 4, int64: 8, float32: 4, float64: 8, bool: 1, text: 4, timestamp: 8 };
 const OPS = [
   "identity", "map_scalar", "map_array", "compare_scalar", "compare_array",
   "mask", "where", "filter", "gather", "sort", "cumsum", "shift", "slice",
   "reduce", "group", "join", "lookup", "rolling", "text", "unique", "isin",
-  "is_null",
+  "is_null", "cast", "datetime",
 ];
 
 export function readNFix(buf) {
@@ -48,7 +48,8 @@ export function readNFix(buf) {
     for (let i = 0; i < rows; i++) {
       switch (dtype) {
         case "int32": case "text": values[i] = dv.getInt32(at, true); at += 4; break;
-        case "int64": values[i] = dv.getBigInt64(at, true); at += 8; break;
+        case "int64": case "timestamp":
+          values[i] = dv.getBigInt64(at, true); at += 8; break;
         case "float32": values[i] = dv.getFloat32(at, true); at += 4; break;
         case "float64": values[i] = dv.getFloat64(at, true); at += 8; break;
         default: values[i] = bytes[at++]; // bool

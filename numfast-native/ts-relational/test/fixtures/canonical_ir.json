@@ -1,4 +1,48 @@
 {
+ "datetime_extract_chain": [
+  {
+   "inputs": [],
+   "op": "series",
+   "out": "n0",
+   "params": {
+    "dtype": "timestamp",
+    "validity": {
+     "b64": "AQEA",
+     "dtype": "uint8",
+     "shape": [
+      3
+     ]
+    },
+    "values": {
+     "b64": "AAAAAAAAAAD//////////wAA2xukYQMA",
+     "dtype": "int64",
+     "shape": [
+      3
+     ]
+    }
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "datetime_extract",
+   "out": "n1",
+   "params": {
+    "component": "year"
+   }
+  },
+  {
+   "inputs": [
+    "n0"
+   ],
+   "op": "datetime_extract",
+   "out": "n2",
+   "params": {
+    "component": "day"
+   }
+  }
+ ],
  "is_null_chain": [
   {
    "inputs": [],

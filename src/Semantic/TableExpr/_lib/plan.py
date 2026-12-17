@@ -22,6 +22,7 @@ import numpy as np
 NODE_ALIAS = {
     "series": "ir_series",
     "map": "ir_map",
+    "cast": "ir_cast",
     "compare": "ir_compare",
     "mask": "ir_mask",
     "where": "ir_where",
@@ -31,11 +32,14 @@ NODE_ALIAS = {
     "slice": "ir_slice",
     "reduce": "ir_reduce",
     "rolling_agg": "ir_rolling_agg",
+    "expanding_agg": "ir_expanding_agg",
+    "ewm_agg": "ir_ewm_agg",
     "cumsum": "ir_cumsum",
     "shift": "ir_shift",
     "groupby_multi": "ir_groupby_multi",
     "pack_keys": "ir_pack_keys",
     "count_distinct": "ir_count_distinct",
+    "text_decode": "ir_text_decode",
     "text_length": "ir_text_length",
     "text_contains": "ir_text_contains",
     "text_startswith": "ir_text_startswith",
@@ -43,6 +47,7 @@ NODE_ALIAS = {
     "text_equals": "ir_text_equals",
     "isin": "ir_isin",
     "is_null": "ir_is_null",
+    "datetime_extract": "ir_datetime_extract",
 }
 
 PREPASS_ALIAS = {
@@ -80,8 +85,8 @@ MAP_FN = {
 }
 
 # ir_reduce / ir_groupby_multi know exactly these (nodes.py).
-REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
-GROUPBY_OPS = ("sum", "count", "mean", "min", "max")
+REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std", "median")
+GROUPBY_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
 
 # The exact logical width (rule 02 / README: logical values are int32). An
 # operand outside this window has no honest int32 answer, so every guard that

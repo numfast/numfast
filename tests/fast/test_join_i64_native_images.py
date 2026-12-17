@@ -203,13 +203,15 @@ def test_empty_build_and_probe():
 
 
 @pytest.mark.fast
-def test_duplicate_build_keys_refused():
+def test_duplicate_build_keys_fan_out():
+    # S14-B4: a non-unique build side is the documented many-to-many join.
     rk = np.array([1, 1], np.int64)
     rv = np.array([1, 2], np.int32)
     lk = np.array([1], np.int64)
     lv = np.array([1], np.int32)
-    with pytest.raises(ValueError):
-        _join(lk, lv, rk, rv)
+    got = _join(lk, lv, rk, rv)
+    assert np.asarray(got["left"]).tolist() == [1, 1]
+    assert np.asarray(got["right"]).tolist() == [1, 2]
 
 
 @pytest.mark.fast

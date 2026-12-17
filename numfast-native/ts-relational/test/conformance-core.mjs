@@ -52,6 +52,7 @@ const TYPED = {
   float64: (v) => Float64Array.from(v),
   bool: (v) => Uint8Array.from(v),
   text: (v) => Int32Array.from(v),
+  timestamp: (v) => BigInt64Array.from(v),
 };
 
 function toSeries(nf, col) {
@@ -139,6 +140,8 @@ async function runOp(nf, app, rec) {
       return q.derive(p.out, mapExpr(app, p.fn, p.source, param(p.value))).toTable();
     case "map_array":
       return q.derive(p.out, mapExpr(app, p.fn, p.left, app.c(p.right))).toTable();
+    case "cast":
+      return q.derive(p.out, app.c(p.source).cast(p.dtype)).toTable();
     case "compare_scalar":
       return q.derive(p.out, cmpExpr(app, p.op, p.source, param(p.value))).toTable();
     case "compare_array":
@@ -201,12 +204,14 @@ async function runOp(nf, app, rec) {
       return q.derive(p.out, app.c(p.source)
         .rolling(p.agg, p.window, p.min_periods)).toTable();
     case "text": {
+      // S14 Block 8: the text expression runs in the CURRENT row space.
+      const qq = applyPre(app, q, p.pre);
       const e = app.c(p.source);
       const ex = p.fn === "length" ? e.strLen()
         : p.fn === "contains" ? e.strContains(p.needle)
         : p.fn === "startswith" ? e.strStartsWith(p.needle)
         : p.fn === "endswith" ? e.strEndsWith(p.needle) : e.strEq(p.needle);
-      return q.derive(p.out, ex).toTable();
+      return qq.derive(p.out, ex).toTable();
     }
     case "unique": {
       // uniq has ng rows and inv has n rows: not one Table by construction,
@@ -247,10 +252,16 @@ async function runOp(nf, app, rec) {
       const qq = applyPre(app, q, p.pre);
       return qq.derive(p.out, app.c(p.source).isNull()).toTable();
     }
+    case "datetime": {
+      // S14 Block 3: a calendar field of a timestamp, in the current row
+      // space. The timestamp input arrives as a BigInt64Array of us.
+      const qq = applyPre(app, q, p.pre);
+      return qq.derive(p.out, app.c(p.source).dtExtract(p.component)).toTable();
+    }
     case "reduce":
-      return q.reduce(p.op, p.source);
+      return q.reduce(p.op, p.source, p.ddof ?? 0);
     case "group":
-      return (await q.group(p.keys, p.aggs)).toTable();
+      return (await q.group(p.keys, p.aggs, p.ddof ?? 0)).toTable();
 
     default:
       throw new Error(`conformance: unsupported op '${rec.op}'`);
@@ -263,12 +274,13 @@ const EXACT_OPS = new Set(["identity", "compare_scalar", "compare_array",
 function tolFor(op, params, dtype, column = "") {
   if (dtype !== "float32" && dtype !== "float64") return 0;
   if (op === "group") {
-    return /\.(sum|mean)$/.test(column) ? 16 : 0;
+    return /\.(sum|mean|var|std)$/.test(column) ? 16 : 0;
   }
   if (op.startsWith("map")) return 2;
   if (op === "reduce") {
-    return params.op === "sum" || params.op === "mean"
-      || params.op === "var" || params.op === "std" ? 16 : 0;
+    return params.op === "median" ? 2
+      : params.op === "sum" || params.op === "mean"
+        || params.op === "var" || params.op === "std" ? 16 : 0;
   }
   return EXACT_OPS.has(op) ? 0 : 2;
 }

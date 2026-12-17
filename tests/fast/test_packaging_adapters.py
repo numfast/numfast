@@ -354,12 +354,19 @@ def test_arrow_empty_and_single():
     assert nf.to_arrow(one).to_pylist() == [None]
 
 
-def test_arrow_rejects_timestamps():
+def test_arrow_timestamps_ingest_as_timestamp_and_tz_refuses():
+    """S14 Block 3: a naive Arrow timestamp is the timestamp lane; a tz is
+    refused by name (dropping the offset would change the instant)."""
     import pyarrow as _pa
     import datetime as _dt
-    with pytest.raises(ValueError, match="cast"):
-        nf.from_arrow(_pa.array([_dt.datetime(2024, 1, 1)],
+    s = nf.from_arrow(_pa.array([_dt.datetime(2024, 1, 1), None],
                                 type=_pa.timestamp("s")))
+    assert s.dtype == "timestamp"
+    got = s.to_numpy()
+    assert got[0] == np.datetime64("2024-01-01T00:00:00", "us")
+    assert np.isnat(got[1])
+    with pytest.raises(ValueError, match="tz-aware"):
+        nf.from_arrow(_pa.array([0], type=_pa.timestamp("us", tz="UTC")))
 
 
 def test_arrow_int64_overflow_keeps_int64_exact():

@@ -111,7 +111,8 @@ test("S7: the Worker-backed runtime runs the full NFIX set in Chrome",
       assert.deepEqual(failed.map((r) => `${r.file}: ${r.problems.join("; ")}`), []);
       // a missing extra must fail, not vanish from the loop
       for (const k of ["capabilities", "executorIsWorker", "twoWorkers",
-        "repeatedRolling", "error", "joinLookup", "sharedRecovery"]) {
+        "repeatedRolling", "error", "joinLookup", "generalJoin",
+        "sharedRecovery"]) {
         assert.ok(k in out.extra, `the page did not report '${k}'`);
       }
       for (const [name, ok] of Object.entries(out.extra)) {

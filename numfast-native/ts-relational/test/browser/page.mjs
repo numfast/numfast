@@ -92,6 +92,23 @@ try {
     new nf.Series("p", "int32", new Int32Array([20, 99])), undefined, { wasm });
   out.extra.joinLookup = [...j.right.data].join(",") === "20,10,0"
     && [...l.positions.data].join(",") === "1,-1" && l.k === 3;
+  // S14-B4: the general join (composite key with a TEXT column, outer) in
+  // the Worker too - same executor code as Node, one model for every runtime.
+  const g = await nf.join(
+    [new nf.Series("i", "int32", new Int32Array([1, 1, 2])),
+     new nf.Series("t", "text", new Int32Array([0, 1, 0]),
+                   { dictionary: ["a", "b"] })],
+    new nf.Series("lv", "int32", new Int32Array([10, 11, 20])),
+    [new nf.Series("i", "int32", new Int32Array([1, 2])),
+     new nf.Series("t", "text", new Int32Array([1, 0]),
+                   { dictionary: ["a", "b"] })],
+    new nf.Series("rv", "int32", new Int32Array([100, 200])),
+    { how: "outer", wasm });
+  out.extra.generalJoin = [...g.right.data].join(",") === "0,100,200"
+    && [...g.valid.data].join(",") === "0,1,1"
+    && Array.isArray(g.keys) && g.keys.length === 2
+    && [...g.keys[1].data].map((c) => g.keys[1].dictionary[c]).join(",")
+       === "a,b,a";
   await nf.closeShared();
   // a shared executor that FAILED TO START must not poison the next call:
   // garbage wasm makes the handshake fail (and the Worker terminate), then

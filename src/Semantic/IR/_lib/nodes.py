@@ -3,10 +3,13 @@
 """Canonical IR nodes: jobs[] {op, inputs, params, out} (spec 02)."""
 
 _MAP_FNS = ("add", "sub", "mul", "div", "pow", "floor_div", "mod")
-_REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
+_REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std", "median")
 _CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
 _MASK_OPS = ("and", "or", "not")
-_GROUPBY_OPS = ("sum", "count", "mean", "min", "max")
+_GROUPBY_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
+
+#: Calendar fields ir_datetime_extract answers (S14 Block 3).
+DATETIME_COMPONENTS = ("year", "month", "day", "hour", "minute", "second")
 
 
 def _err(what, fix, doc=""):
@@ -149,7 +152,10 @@ def ir_where(out, mask, true, false):
 
     mask: BoolMask series name (compare/mask output); true / false: value
     series names (equal length, any numeric dtype; promotion follows
-    np.where). NULL contract (DELTA-3): invalid mask rows select the
+    np.where). A branch of length 1 is a scalar literal and BROADCASTS to the
+    mask length (both runtimes materialize it before the kernel) -- that is
+    what lets a literal branch be emitted without knowing the row count.
+    NULL contract (DELTA-3): invalid mask rows select the
     false branch (SQL 3VL: only TRUE keeps); output validity = chosen
     branch validity per row (no sidecar iff all chosen rows valid).
     Empty / all-true / all-false masks are valid (never errors).
@@ -226,10 +232,15 @@ def ir_slice(out, values, limit=None, offset=0):
 def ir_reduce(out, inp, op="sum", skipna=False, ddof=0):
     """Associative reduce node -> scalar (chunkable=true, incremental D2H later).
 
-    skipna=False + NaN -> NaN + warning (spec 08); var/std NumPy-compatible ddof.
+    skipna=False + NaN -> NaN + warning (spec 08); var/std NumPy-compatible
+    ddof; median skips NULL and NaN and answers NaN when nothing is observed.
+    A nonzero ddof is only meaningful for var/std and is refused otherwise.
     """
     if op not in _REDUCE_OPS:
-        raise _err(f"unknown reduce op '{op}': use one of {list(_REDUCE_OPS)}.", "pass op from sum/count/mean/min/max/var/std")
+        raise _err(f"unknown reduce op '{op}': use one of {list(_REDUCE_OPS)}.", "pass op from sum/count/mean/min/max/var/std/median")
+    if ddof and op not in ("var", "std"):
+        raise _err(f"ddof={ddof} is only meaningful for var/std, got op '{op}'.",
+                   "drop ddof, or reduce var/std")
     return {"op": "reduce", "inputs": [inp], "params": {"op": op, "skipna": skipna, "ddof": ddof}, "out": out}
 
 
@@ -252,7 +263,7 @@ def ir_rolling_sum(out, inp, window, min_periods=None):
 ROLLING_AGG_CODE = {"sum": 0, "mean": 1, "min": 2, "max": 3, "stddev": 4}
 
 
-def ir_rolling_agg(out, inp, agg, window, min_periods=None):
+def ir_rolling_agg(out, inp, agg, window, min_periods=None, partition=None):
     """Rolling aggregate over ROW POSITION (window `[i-w+1, i]`), CPU-only v2.
 
     Additive ABI v2 node. The v1 `ir_rolling_sum` shares the same
@@ -266,6 +277,11 @@ def ir_rolling_agg(out, inp, agg, window, min_periods=None):
     (validity) rows are skipped; a valid IEEE NaN counts as an observation and
     propagates; mean/stddev divide by the count of valid observations; stddev
     is ddof=0. The driver owns the dtype matrix and the exactness guards.
+
+    partition: optional series name of the partition key codes (int32, in the
+    current row space, NULL-free). With it the window restarts at every
+    partition and the output keeps the input row order
+    (S14_B7_WINDOW_CONTRACT.md).
     """
     if not isinstance(inp, str) or not inp:
         raise _err(f"rolling_agg input must be a non-empty series name, got {inp!r}.",
@@ -282,9 +298,83 @@ def ir_rolling_agg(out, inp, agg, window, min_periods=None):
     if isinstance(mp, bool) or not isinstance(mp, int) or not 1 <= mp <= window:
         raise _err(f"rolling min_periods must be int in [1, window], got "
                    f"{min_periods!r}.", "pass 1<=min_periods<=window")
-    return {"op": "rolling_agg", "inputs": [inp],
-            "params": {"agg": agg, "window": window, "min_periods": mp},
+    inputs = [inp]
+    params = {"agg": agg, "window": window, "min_periods": mp}
+    if partition is not None:
+        if not isinstance(partition, str) or not partition:
+            raise _err(f"rolling partition must be a non-empty series name, "
+                       f"got {partition!r}.", "pass the partition key column")
+        inputs.append(partition)
+        params["partition"] = True
+    return {"op": "rolling_agg", "inputs": inputs, "params": params,
             "out": out}
+
+
+def ir_expanding_agg(out, inp, agg, min_periods=1, partition=None):
+    """Expanding aggregate: window `[0, i]` of the current order (CPU-only).
+
+    The same aggregates, observation rules and dtype matrix as
+    `ir_rolling_agg`, executed by the same Rust kernels with
+    `window = row count` at execute time - there is no second implementation.
+    min_periods: int >= 1 (default 1, pandas expanding). partition: optional
+    partition key codes, same rule as `ir_rolling_agg`.
+    """
+    if not isinstance(inp, str) or not inp:
+        raise _err(f"expanding_agg input must be a non-empty series name, "
+                   f"got {inp!r}.", "pass the column name")
+    codes = tuple(ROLLING_AGG_CODE.values())
+    if isinstance(agg, bool) or not isinstance(agg, int) or agg not in codes:
+        raise _err(f"expanding_agg agg must be one of the int codes {codes}, "
+                   f"got {agg!r}.", "pass ROLLING_AGG_CODE['sum'] etc.")
+    if isinstance(min_periods, bool) or not isinstance(min_periods, int) \
+            or min_periods < 1:
+        raise _err(f"expanding min_periods must be int >= 1, got "
+                   f"{min_periods!r}.", "pass min_periods=1")
+    inputs = [inp]
+    params = {"agg": agg, "min_periods": min_periods}
+    if partition is not None:
+        if not isinstance(partition, str) or not partition:
+            raise _err(f"expanding partition must be a non-empty series name, "
+                       f"got {partition!r}.", "pass the partition key column")
+        inputs.append(partition)
+        params["partition"] = True
+    return {"op": "expanding_agg", "inputs": inputs, "params": params,
+            "out": out}
+
+
+def ir_ewm_agg(out, inp, alpha, adjust=True, min_periods=0):
+    """Exponentially weighted mean over the current order (CPU-only).
+
+    alpha in (0, 1] (the span form is resolved by the caller: span s means
+    alpha = 2/(s+1)). adjust=True is the weighted mean of b^(t-t_j) weights
+    (pandas default); adjust=False the normalized recurrence
+    y = (w*y + alpha*x)/(w + alpha) with w = b^(rows since the last
+    observation). A NULL row and a NaN value are both missing observations;
+    a missing row's output is the carried value. min_periods: int >= 0
+    observations needed for an output (0 = the first). Result is float64.
+    The model is S14_B7_WINDOW_CONTRACT.md section 3.
+    """
+    if not isinstance(inp, str) or not inp:
+        raise _err(f"ewm_agg input must be a non-empty series name, got {inp!r}.",
+                   "pass the column name")
+    try:
+        al = float(alpha)
+    except (TypeError, ValueError):
+        raise _err(f"ewm alpha must be a number, got {alpha!r}.",
+                   "pass alpha=0.5 or span=3") from None
+    if not (0.0 < al <= 1.0) or al != al:
+        raise _err(f"ewm alpha must be in (0, 1], got {alpha!r}.",
+                   "pass alpha=0.5 or span=3")
+    if isinstance(min_periods, bool) or not isinstance(min_periods, int) \
+            or min_periods < 0:
+        raise _err(f"ewm min_periods must be int >= 0, got {min_periods!r}.",
+                   "pass min_periods=0")
+    if not isinstance(adjust, bool):
+        raise _err(f"ewm adjust must be a bool, got {adjust!r}.",
+                   "pass adjust=True/False")
+    return {"op": "ewm_agg", "inputs": [inp],
+            "params": {"alpha": al, "adjust": adjust,
+                       "min_periods": min_periods}, "out": out}
 
 
 def ir_shift(out, inp, periods):
@@ -339,29 +429,47 @@ def ir_cumsum(out, inp):
     return {"op": "cumsum", "inputs": [inp], "params": {}, "out": out}
 
 
-def ir_groupby(out, values, keys, op="sum", result="dict"):
+def ir_groupby(out, values, keys, op="sum", result="dict", ddof=0):
     """GroupBy node -> {key: scalar} dict, keys sorted (chunkable=false v0.2, spec 04).
 
     mean is sum+count composition (no monolith). CPU-only observable (spec 02).
     result='dict' (default, frozen shape) or 'carry' (ColumnCarry: ukeys /
     counts / sums columns, mean derived; dict via explicit materialization).
+    var/std: ddof (>=0) subtracts from the observation count; a group with no
+    observation or count <= ddof answers NaN. A ddof without var/std is
+    refused (never a silent no-op).
     """
     if op not in _GROUPBY_OPS:
-        raise _err(f"unknown groupby op '{op}': use one of {list(_GROUPBY_OPS)}.", "pass op from sum/count/mean")
+        raise _err(f"unknown groupby op '{op}': use one of {list(_GROUPBY_OPS)}.", "pass op from sum/count/mean/min/max/var/std")
     if result not in ("dict", "carry"):
         raise _err(f"unknown groupby result '{result}': use one of dict/carry.", "pass result='carry' for columnar")
+    _check_ddof(ddof, op)
     params = {"op": op}
+    if op in ("var", "std"):
+        params["ddof"] = ddof
     if result != "dict":
         params["result"] = result
     return {"op": "groupby", "inputs": [values, keys], "params": params, "out": out}
 
 
-def ir_groupby_multi(out, values, keys, ops=("sum", "count"), result="dict"):
+def _check_ddof(ddof, *ops):
+    """Shared ddof domain check for the grouped aggregates (S14 B6)."""
+    if isinstance(ddof, bool) or not isinstance(ddof, int) or ddof < 0:
+        raise _err(f"ddof must be a non-negative int, got {ddof!r}.",
+                   "pass ddof=0 (population) or ddof=1 (sample)")
+    uses = any(o in ("var", "std") for o in ops)
+    if ddof and not uses:
+        raise _err(f"ddof={ddof} is only meaningful for var/std, got ops {list(ops)}.",
+                   "drop ddof, or ask for var/std")
+
+
+def ir_groupby_multi(out, values, keys, ops=("sum", "count"), result="dict",
+                     ddof=0):
     """Fused multi-aggregate (DELTA-1): one grouping traversal, one generic
     state per column (sum,count fused; mean derived, never a second pass).
 
-    Single-column (legacy): values=str, ops=tuple subset of {sum,count,mean};
-    result {key: {op: scalar}}, keys sorted.
+    Single-column (legacy): values=str, ops=tuple subset of
+    {sum,count,mean,min,max,var,std}; result {key: {op: scalar}}, keys sorted.
     Multi-column: values=[col...], ops={col: (ops...)}; result
     {key: {col: {op: scalar}}}, one traversal for ALL columns (Q3/Q4/Q5).
     Composite keys (Q36 4-col): keys is a pack_keys(mode='hash', 4 cols)
@@ -370,16 +478,22 @@ def ir_groupby_multi(out, values, keys, ops=("sum", "count"), result="dict"):
     int64 scalar pack as the sole path.
     result='dict' (default, frozen shape) or 'carry' (ColumnCarry primary,
     dict via explicit materialization). chunkable=false (like groupby).
+
+    ddof (>=0) is one number for the whole call and applies to every var/std
+    op of it; it is refused when no var/std is asked (never a silent no-op).
     """
     if result not in ("dict", "carry"):
         raise _err(f"unknown groupby_multi result '{result}': use one of dict/carry.",
                    "pass result='carry' for columnar")
     if isinstance(values, str):
         ops = tuple(ops)
+        _check_ddof(ddof, *ops)
         if not ops or any(o not in _GROUPBY_OPS for o in ops):
             raise _err(f"groupby_multi ops must be a non-empty subset of {list(_GROUPBY_OPS)}, got {list(ops)}.",
-                       "pass ops from sum/count/mean, e.g. ('sum','count','mean')")
+                       "pass ops from sum/count/mean/min/max/var/std, e.g. ('sum','count','mean')")
         params = {"ops": list(ops)}
+        if any(o in ("var", "std") for o in ops):
+            params["ddof"] = ddof
         if result != "dict":
             params["result"] = result
         return {"op": "groupby_multi", "inputs": [values, keys],
@@ -396,9 +510,12 @@ def ir_groupby_multi(out, values, keys, ops=("sum", "count"), result="dict"):
         oc = tuple(ops[c])
         if not oc or any(o not in _GROUPBY_OPS for o in oc):
             raise _err(f"groupby_multi ops for '{c}' must be a non-empty subset of {list(_GROUPBY_OPS)}, got {list(oc)}.",
-                       "pass ops from sum/count/mean")
+                       "pass ops from sum/count/mean/min/max/var/std")
         norm[c] = list(oc)
+    _check_ddof(ddof, *[o for oc in norm.values() for o in oc])
     params = {"ops": norm, "cols": cols}
+    if any("var" in oc or "std" in oc for oc in norm.values()):
+        params["ddof"] = ddof
     if result != "dict":
         params["result"] = result
     return {"op": "groupby_multi", "inputs": cols + [keys],
@@ -450,7 +567,49 @@ def ir_encode_pattern(out, values, prefix):
             "params": {"values": _keep_column(values), "prefix": prefix}, "out": out}
 
 
-def ir_text_length(out, values):
+def ir_text_decode(out, codes, dictionary):
+    """Dictionary codes -> TEXT values in the CURRENT row space (chunkable=true).
+
+    `codes` is an int32 code series (TEXT travels as its own dictionary
+    codes through filter/sort/limit/gather, which preserve the dictionary);
+    `dictionary` is that dictionary (D strings, embedded at bind time - a
+    row-space op never changes it). Valid rows must carry a code in [0, D):
+    anything else is a NAMED error at execute, never an index wrap. A NULL
+    row's placeholder code is never used.
+
+    The point of the node: a text expression needs the VALUES, and reading
+    them at execute time (instead of embedding them at bind time) is what
+    lets a text expression run after a row-space change. In the browser
+    runtime the node is a passthrough (codes + dictionary stay together,
+    the dict-code path); the CPU driver materializes the strings.
+    """
+    if not isinstance(codes, str) or not codes:
+        raise _err(f"text_decode input must be a non-empty series name, got {codes!r}.",
+                   "pass the int32 dictionary codes of a text column")
+    return {"op": "text_decode", "inputs": [codes],
+            "params": {"dictionary": _keep_column(dictionary)}, "out": out}
+
+
+def _text_op(op, out, values, inp, params):
+    """One TEXT expression node, from embedded values OR an input node.
+
+    Exactly one source: `inp` (a series name in the current row space,
+    usually a text_decode) or the legacy `values` column embedded in params.
+    """
+    if inp is not None:
+        if values is not None:
+            raise _err(f"{op} takes values OR an input node, not both.",
+                       "pass ir_text_decode(...) as the input, or values")
+        if not isinstance(inp, str) or not inp:
+            raise _err(f"{op} input must be a non-empty series name, got {inp!r}.",
+                       "pass the text_decode node name")
+        return {"op": op, "inputs": [inp], "params": params, "out": out}
+    params = dict(params)
+    params["values"] = _keep_column(values)
+    return {"op": op, "inputs": [], "params": params, "out": out}
+
+
+def ir_text_length(out, values, inp=None):
     """TEXT length -> int32 code-point counts (chunkable=true).
 
     Semantics (frozen): length = Unicode code points, NOT bytes
@@ -460,12 +619,14 @@ def ir_text_length(out, values):
     input str-ness sidecar. Non-TEXT numerics never reach here
     (caller encodes first); exotic scalars are an explicit error
     at execute, never a silent coercion.
+
+    inp: optional series name of the TEXT input (the current row space);
+    when given, values must be None (see _text_op).
     """
-    return {"op": "text_length", "inputs": [],
-            "params": {"values": _keep_column(values)}, "out": out}
+    return _text_op("text_length", out, values, inp, {})
 
 
-def ir_text_contains(out, values, substr):
+def ir_text_contains(out, values, substr, inp=None):
     """TEXT contains -> BoolMask (chunkable=true).
 
     Semantics (frozen): UTF-8 substring search, case-sensitive
@@ -477,11 +638,10 @@ def ir_text_contains(out, values, substr):
     if not isinstance(substr, str):
         raise _err(f"text_contains substr must be str, got {type(substr).__name__}.",
                    "pass a str literal")
-    return {"op": "text_contains", "inputs": [],
-            "params": {"values": _keep_column(values), "substr": substr}, "out": out}
+    return _text_op("text_contains", out, values, inp, {"substr": substr})
 
 
-def ir_text_startswith(out, values, prefix):
+def ir_text_startswith(out, values, prefix, inp=None):
     """TEXT startswith -> BoolMask (chunkable=true).
 
     Semantics (frozen): anchored prefix match, case-sensitive
@@ -491,11 +651,10 @@ def ir_text_startswith(out, values, prefix):
     if not isinstance(prefix, str):
         raise _err(f"text_startswith prefix must be str, got {type(prefix).__name__}.",
                    "pass a str literal")
-    return {"op": "text_startswith", "inputs": [],
-            "params": {"values": _keep_column(values), "prefix": prefix}, "out": out}
+    return _text_op("text_startswith", out, values, inp, {"prefix": prefix})
 
 
-def ir_text_endswith(out, values, suffix):
+def ir_text_endswith(out, values, suffix, inp=None):
     """TEXT endswith -> BoolMask (chunkable=true).
 
     Semantics (frozen): anchored suffix match, case-sensitive
@@ -505,11 +664,10 @@ def ir_text_endswith(out, values, suffix):
     if not isinstance(suffix, str):
         raise _err(f"text_endswith suffix must be str, got {type(suffix).__name__}.",
                    "pass a str literal")
-    return {"op": "text_endswith", "inputs": [],
-            "params": {"values": _keep_column(values), "suffix": suffix}, "out": out}
+    return _text_op("text_endswith", out, values, inp, {"suffix": suffix})
 
 
-def ir_text_equals(out, values, key):
+def ir_text_equals(out, values, key, inp=None):
     """TEXT equals -> BoolMask (chunkable=true).
 
     Semantics (frozen): full-row equality, case-sensitive
@@ -520,8 +678,7 @@ def ir_text_equals(out, values, key):
     if not isinstance(key, str):
         raise _err(f"text_equals key must be str, got {type(key).__name__}.",
                    "pass a str literal")
-    return {"op": "text_equals", "inputs": [],
-            "params": {"values": _keep_column(values), "key": key}, "out": out}
+    return _text_op("text_equals", out, values, inp, {"key": key})
 
 
 def ir_is_null(out, values):
@@ -806,3 +963,51 @@ def ir_count_distinct(out, values, keys=None):
         return ir_unique(out, values)
     return {"op": "group_count_distinct", "inputs": [values, keys],
             "params": {}, "out": out}
+
+def ir_datetime_extract(out, inp, component="year"):
+    """Calendar field of a timestamp column -> int64 (chunkable=true).
+
+    `inp` is a timestamp series (int64 microseconds since the epoch, naive);
+    `component` is one of DATETIME_COMPONENTS. The answer is a plain int64
+    column: year (proleptic Gregorian, may be negative), month 1-12,
+    day 1-31, hour 0-23, minute 0-59, second 0-59. NULL rows stay NULL: the
+    output validity is the input's and no fill is ever a value.
+
+    Negative (pre-1970) instants use floor division, never truncation. The
+    calendar rule is S14_B3_DATETIME_CONTRACT.md section 5.
+    """
+    if component not in DATETIME_COMPONENTS:
+        raise _err(f"unknown datetime component '{component}': use one of "
+                   f"{list(DATETIME_COMPONENTS)}.",
+                   "pass component='year'/'month'/'day'/'hour'/'minute'/'second'")
+    if not isinstance(inp, str) or not inp:
+        raise _err(f"datetime_extract input must be a non-empty series name, "
+                   f"got {inp!r}.", "pass the timestamp column name")
+    return {"op": "datetime_extract", "inputs": [inp],
+            "params": {"component": component}, "out": out}
+
+
+def ir_cast(out, inp, dtype="float64"):
+    """Explicit lane cast of one series (S14 arithmetic-promotion contract).
+
+    dtype is one of the five VALUE lanes: int32 / int64 / float32 / float64 /
+    bool. The conversion follows the Rust `nf_cast_*` kernels (NumPy astype
+    semantics, documented in numfast-native/src/series/cast.rs): int -> int
+    wraps two's complement, int -> float rounds to nearest even, float -> int
+    truncates toward zero (NaN/Inf/out-of-range answer the target's INT_MIN),
+    anything -> bool is `v != 0`. Row validity is preserved: the output's
+    NULL mask equals the input's.
+
+    TEXT is refused at the facade, not here: a text column executes as int32
+    dictionary CODES, and those codes are ranks, not values -- a cast would
+    silently reinterpret them.
+
+    This node exists so a frontend can promote an operand to the lane the
+    arithmetic needs instead of letting the map primitive truncate to its
+    left operand. It uses kernels the ABI already exports: no new symbol.
+    """
+    if dtype not in ("int32", "int64", "float32", "float64", "bool"):
+        raise _err(f"cast dtype must be one of the five value lanes, got {dtype!r}.",
+                   "pass int32/int64/float32/float64/bool")
+    return {"op": "cast", "inputs": [inp], "params": {"dtype": dtype},
+            "out": out}

@@ -28,10 +28,22 @@ class Table:
                 )
         self._kernel = kernel
         self._columns = dict(columns)
+        # Source-file provenance, set by the ColumnarIO adapter
+        # (nf.from_parquet / nf.from_csv). None for an in-memory Table.
+        self._provenance = None
 
     @property
     def names(self):
         return list(self._columns)
+
+    @property
+    def provenance(self):
+        """Provenance of the file this Table was read from, or None.
+
+        A dict with path, format, whole-file SHA-256, row count and one record
+        per column (source dtype, logical dtype, null count, exact slices).
+        """
+        return self._provenance
 
     def __len__(self):
         return len(next(iter(self._columns.values())))

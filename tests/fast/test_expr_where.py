@@ -135,8 +135,11 @@ def test_literal_declared_dtype_matches_emitted_and_int32_guard():
     assert chain._cols["x"].dtype == "int32"
     got = chain.compile().to_pandas()
     assert got["x"].dtype == np.int32
-    with pytest.raises(ValueError, match="int32 window"):
-        chain.derive("y", app.c("x") + 2 ** 31).compile()
+    # S14: a wide literal PROMOTES the int32 column to int64 (exact) instead
+    # of wrapping or refusing - the answer must not lose the 2**31.
+    got = chain.derive("y", app.c("x") + 2 ** 31).compile().to_pandas()
+    assert got["y"].tolist() == [1 + 2 ** 31, 0 + 2 ** 31]
+    assert got["y"].dtype == np.int64
     # big literal -> int64 series AND int64 declaration
     chain = (nf.from_pandas(df).query()
              .derive("x", app.c("a").where(app.c("k"), 2 ** 40)))

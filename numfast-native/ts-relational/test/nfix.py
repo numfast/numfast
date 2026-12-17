@@ -45,11 +45,13 @@ DTYPE_CODES = {
     "float64": 3,
     "bool": 4,
     "text": 5,
+    "timestamp": 6,
 }
 CODE_DTYPES = {v: k for k, v in DTYPE_CODES.items()}
 
 #: value width in bytes (text payload is int32 dictionary codes)
-WIDTH = {"int32": 4, "int64": 8, "float32": 4, "float64": 8, "bool": 1, "text": 4}
+WIDTH = {"int32": 4, "int64": 8, "float32": 4, "float64": 8, "bool": 1,
+         "text": 4, "timestamp": 8}
 
 OPS = [
     "identity",
@@ -74,6 +76,8 @@ OPS = [
     "unique",
     "isin",
     "is_null",
+    "cast",
+    "datetime",
 ]
 
 
@@ -128,7 +132,7 @@ def _pack_payload(col):
     vals = col.values
     if d == "int32" or d == "text":
         return struct.pack(f"<{len(vals)}i", *vals)
-    if d == "int64":
+    if d == "int64" or d == "timestamp":
         return struct.pack(f"<{len(vals)}q", *vals)
     if d == "float32":
         return struct.pack(f"<{len(vals)}f", *vals)
@@ -140,7 +144,7 @@ def _pack_payload(col):
 def _unpack_payload(dtype, rows, raw):
     if dtype in ("int32", "text"):
         return list(struct.unpack(f"<{rows}i", raw))
-    if dtype == "int64":
+    if dtype == "int64" or dtype == "timestamp":
         return list(struct.unpack(f"<{rows}q", raw))
     if dtype == "float32":
         return list(struct.unpack(f"<{rows}f", raw))

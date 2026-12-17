@@ -22,7 +22,7 @@ except ImportError as e:
 
 from .._lib.series import Series
 from .._lib.table import Table
-from .numpy import _text_series
+from .numpy import _text_series, _timestamp_series
 
 # Slice-8 remap observability (diagnostics only, no public contract):
 # counts ordered-dictionary remap hits vs legacy fallbacks in-process.
@@ -187,6 +187,24 @@ def _ingest_column(kernel, col, name):
     valid = _unpack_validity(combined.buffers()[0], len(combined))
     has_nulls = not valid.all()
     validity = None if not has_nulls else valid
+    # --- timestamp path (S14 Block 3) ---
+    if pa.types.is_timestamp(t):
+        if t.tz is not None:
+            raise ValueError(
+                f"from_arrow: column '{name}' is tz-aware (timestamp with "
+                f"tz={t.tz!r}). v1 has no timezone model: dropping the offset "
+                "would change the instant. Fix: convert to naive UTC first.")
+        raw = np.frombuffer(combined.buffers()[1], dtype=np.int64).copy()
+        if has_nulls:
+            raw[~valid] = 0  # Arrow stores garbage under nulls
+        arr = raw.view(f"datetime64[{t.unit}]")
+        return _timestamp_series(kernel, arr, name, validity=validity)
+    if (pa.types.is_date(t) or pa.types.is_time(t)
+            or pa.types.is_duration(t)):
+        raise ValueError(
+            f"from_arrow: column '{name}' type {t} is not a timestamp "
+            "(date/time/duration have no instant). Fix: convert it to "
+            "timestamp with pa.compute or read it outside NumFast.")
     # --- numeric zero-copy path ---
     if pa.types.is_int32(t):
         data = _zero_copy_data(combined)
@@ -343,6 +361,8 @@ def _to_array_pa(s):
             return fast
     vals, valid = s.to_numpy(), s.validity
     mask = None if valid is None else ~valid
+    if s.dtype == "timestamp":
+        return pa.array(vals, type=pa.timestamp("us"), mask=mask)
     if s.dtype == "text":
         return pa.array(vals.tolist(), type=pa.string(), mask=mask)
     types = {"int32": pa.int32(), "int64": pa.int64(), "float32": pa.float32(),

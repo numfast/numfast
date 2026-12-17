@@ -105,11 +105,12 @@ def test_python_group_matches_the_shared_nfix_goldens():
         rec = nfix.read_record(FIXTURES / case["file"])
         table = _table(kernel, rec["inputs"])
         chain = app.query(table).group(rec["params"]["keys"],
-                                       rec["params"]["aggs"])
+                                       rec["params"]["aggs"],
+                                       ddof=rec["params"].get("ddof", 0))
         result = chain.compile()
         for expected in rec["outputs"]:
             tol = 1e-6 if expected.dtype == "float32" else 1e-12
-            if expected.name.endswith((".sum", ".mean")):
+            if expected.name.endswith((".sum", ".mean", ".var", ".std")):
                 tol = max(tol, 1e-9)
             _check_column(expected, result.column(expected.name), tol)
 
@@ -159,6 +160,21 @@ def test_python_rolling_matches_the_shared_nfix_goldens():
             _check_column(expected, result.column(expected.name), tol)
 
 
+def _apply_pre_chain(q, app, pre):
+    """Row-space pre-op of an NFIX record through the public chain."""
+    if not pre:
+        return q
+    if pre["op"] == "sort":
+        return q.sort(*(pre.get("keys") or [pre["key"]]),
+                      desc=pre.get("desc", False))
+    if pre["op"] == "filter":
+        pr = pre["predicate"]
+        return q.filter(_cmp_expr(app, pr["op"], pr["source"], pr["value"]))
+    if pre["op"] == "slice":
+        return q.limit(pre["limit"], pre.get("offset", 0))
+    raise AssertionError(pre["op"])  # pragma: no cover - manifest-owned set
+
+
 @pytest.mark.fast
 def test_python_text_expressions_match_the_shared_nfix_goldens():
     """The S11 text records through the public ``Expr.str_*`` expressions.
@@ -191,7 +207,8 @@ def test_python_text_expressions_match_the_shared_nfix_goldens():
             e = e.str_eq(p["needle"])
         else:  # pragma: no cover - the manifest owns the fn set
             raise AssertionError(p["fn"])
-        result = app.query(table).derive(p["out"], e).compile()
+        q = _apply_pre_chain(app.query(table), app, p.get("pre"))
+        result = q.derive(p["out"], e).compile()
         for expected in rec["outputs"]:
             _check_column(expected, result.column(expected.name), 0.0)
         seen.add(p["fn"])
@@ -360,7 +377,7 @@ def test_python_unique_matches_the_shared_nfix_goldens():
 #: (test_python_sort_matches_the_shared_nfix_goldens) because TEXT key order
 #: is a facade concern the raw driver does not implement.
 _REL_OPS = ("compare_scalar", "compare_array", "map_scalar", "map_array",
-            "mask", "where", "filter", "gather")
+            "mask", "where", "filter", "gather", "cast")
 
 
 def _nfix_series(a, col):
@@ -389,10 +406,31 @@ def _nfix_jobs(a, rec):
     p = rec["params"]
     jobs = [_nfix_series(a, c) for c in rec["inputs"]]
     op = rec["op"]
-    if op == "map_scalar":
-        jobs.append(a["ir_map"](p["out"], p["source"], p["fn"], p["value"]))
-    elif op == "map_array":
-        jobs.append(a["ir_map"](p["out"], p["left"], p["fn"], p["right"]))
+    if op in ("map_scalar", "map_array"):
+        # Through the PUBLIC chain, like Node's conformance runner: the map
+        # primitive computes on its left operand, so the promotion the
+        # frontend inserts is part of the record's contract (S14).
+        import numfast as nf
+        app = nf.app()
+        ch = _table(nf.get_kernel(), rec["inputs"]).query()
+        fn = {"add": "add", "sub": "sub", "mul": "mul", "div": "truediv",
+              "pow": "pow", "mod": "mod", "floor_div": "floor_div"}[p["fn"]]
+        if op == "map_scalar":
+            val = p["value"]
+            if isinstance(val, dict) and "i64" in val:
+                val = int(val["i64"])
+            expr = getattr(app.c(p["source"]), fn)(val)
+        else:
+            expr = getattr(app.c(p["left"]), fn)(app.c(p["right"]))
+        jobs = ch.derive(p["out"], expr).jobs()
+        # The chain's node ids are per-chain counters (out_2, ...); the record
+        # names its terminal node, and nothing references it, so rename it
+        # back to the record's own name for the buffer lookup.
+        assert jobs[-1]["out"] != p["out"] or len(jobs) == 1
+        jobs = jobs[:-1] + [dict(jobs[-1], out=p["out"])]
+        return jobs
+    elif op == "cast":
+        jobs.append(a["ir_cast"](p["out"], p["source"], p["dtype"]))
     elif op == "compare_scalar":
         jobs.append(a["ir_compare"](p["out"], p["source"],
                                     _nfix_value(by_name[p["source"]],
@@ -431,7 +469,8 @@ def _nfix_jobs(a, rec):
         # The shared reduce records follow the TS contract: skipna=True
         # (the public Chain.reduce rule), NaN skipped, ddof for var/std.
         jobs.append(a["ir_reduce"](rec["outputs"][0].name, p["source"],
-                                   p["op"], skipna=True))
+                                   p["op"], skipna=True,
+                                   ddof=p.get("ddof", 0)))
     else:  # pragma: no cover - guarded by the caller
         raise AssertionError(op)
     return jobs

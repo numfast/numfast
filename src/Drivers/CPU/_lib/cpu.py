@@ -51,9 +51,11 @@ from _lib.native_cpu import fused_sum_count as _native_fused1
 from _lib.native_cpu import gather_take as _native_gather
 from _lib.native_cpu import group_accum as _native_group_accum
 from _lib.native_cpu import group_ids_sorted as _native_group_ids
+from _lib.native_cpu import group_var as _native_group_var
 from _lib.native_cpu import group_minmax_f32_to_f64 as _native_mm_f32_f64
 from _lib.native_cpu import group_minmax_to_f64 as _native_mm_i64_f64
 from _lib.native_cpu import group_run_count as _native_group_run_count
+from _lib.native_cpu import cast_values as _native_cast
 from _lib.native_cpu import i32_gate_ok as _i32_gate_ok
 from _lib.native_cpu import kleene_valid as _native_kleene
 from _lib.native_cpu import map_scatter as _native_map
@@ -72,6 +74,7 @@ from _lib.native_cpu import pack_sum_count_i32 as _fused_i32
 from _lib.native_cpu import reduce_scalar as _native_reduce
 from _lib.native_cpu import resolve_on_worse as _resolve_on_worse
 from _lib.native_cpu import rolling_agg as _native_rolling
+from _lib.native_cpu import ewm_agg as _native_ewm
 from _lib.native_cpu import rng_available as _rng_native_available
 from _lib.native_cpu import rng_compat_runif_native as _rng_compat_runif_n
 from _lib.native_cpu import rng_compat_sample_native as _rng_compat_sample_n
@@ -1215,6 +1218,20 @@ def _first_bad_code(codes, d):
     return int(a[bad[0]]) if bad.size else None
 
 
+def _bcast1(buf, n):
+    """Length-1 buffer -> length `n` (the scalar-literal rule of `where`).
+
+    None passes through (an absent validity stays absent) and any other length
+    is returned untouched: the equal-length contract belongs to the kernels.
+    """
+    if buf is None:
+        return None
+    a = np.asarray(buf)
+    if a.size == 1 and n != 1:
+        return np.full(n, a.reshape(-1)[0], dtype=a.dtype)
+    return buf
+
+
 def _sort_key_array(col, err, what):
     """Sortable key column normalized to a Rust sort lane (C-speed).
 
@@ -1460,6 +1477,67 @@ def _kleene_mask_valid(bufs, a_name, b_name, op):
 _R_SUM, _R_MEAN, _R_MIN, _R_MAX, _R_STDDEV = 0, 1, 2, 3, 4
 _R_NAMES = {_R_SUM: "sum", _R_MEAN: "mean", _R_MIN: "min",
             _R_MAX: "max", _R_STDDEV: "stddev"}
+
+
+def _text_arg(p, bufs, params):
+    """TEXT expression source: the input node's values, or embedded values.
+
+    The input form is the current-row-space path (a text_decode output);
+    embedded values stay for direct IR callers (NFIX).
+    """
+    if p["inputs"]:
+        return bufs[p["inputs"][0]]
+    return params["values"]
+
+
+def _segmented_rolling(src, valid, agg_name, w, mp, part, err):
+    """A rolling aggregate WITHIN partitions, in the ORIGINAL row order.
+
+    One stable native sort of the partition key, one kernel call per
+    contiguous segment on zero-copy views (`w=None` means expanding: the
+    window is the segment length), then one scatter back. No per-group copy
+    of the whole column: total extra memory is the permutation plus the
+    output. `part` is NULL-free (the facade refuses a NULL key).
+    """
+    src = np.asarray(src)
+    valid = np.asarray(valid, dtype=bool)
+    part = np.asarray(part)
+    n = int(src.size)
+    if n == 0:
+        got = _native_rolling(src, valid, agg_name, max(1, mp), mp)
+        if got is None:
+            raise err("CPU driver: native rolling capability is missing",
+                      fix="rebuild numfast-native")
+        return got
+    order = _sort_perm([part], [False], None, err)
+    already = bool(np.array_equal(order, np.arange(n, dtype=order.dtype)))
+    if already:
+        sp, sv, pk = src, valid, part
+    else:
+        sp, sv, pk = src[order], valid[order], part[order]
+    starts = np.flatnonzero(np.concatenate(
+        (np.ones(1, dtype=bool), pk[1:] != pk[:-1])))
+    ends = np.append(starts[1:], n)
+    outs, ovals = [], []
+    for a0, b0 in zip(starts.tolist(), ends.tolist()):
+        # Expanding: window = the segment length, but never below min_periods
+        # (the kernel's mp <= window rule; a larger window still covers [0,i]).
+        ww = max(b0 - a0, mp) if w is None else int(w)
+        got = _native_rolling(sp[a0:b0], sv[a0:b0], agg_name, ww, mp)
+        if got is None:
+            raise err("CPU driver: native rolling capability is missing",
+                      fix="rebuild numfast-native")
+        outs.append(got[0])
+        ovals.append(got[1])
+    o = np.concatenate(outs) if len(outs) > 1 else outs[0]
+    ov = np.concatenate(ovals) if len(ovals) > 1 else ovals[0]
+    if not already:
+        res = np.empty_like(o)
+        res[order] = o
+        rev = np.empty_like(ov)
+        rev[order] = ov
+        o, ov = res, rev
+    return o, ov
 
 
 def _rolling_sum_v1_surface(src, out, ovalid):
@@ -2753,13 +2831,14 @@ def _native_minmax_lane(mins, maxs, found, empty, meas_dtype, kind):
     return np.ascontiguousarray(lane.astype(meas_dtype, copy=False))
 
 
-def _native_measure_lanes(v, valid, gid, ng, ops):
-    """One measure's dense native lanes: (sums, mins, maxs, counts).
+def _native_measure_lanes(v, valid, gid, ng, ops, ddof=0):
+    """One measure's dense native lanes: (sums, mins, maxs, counts, var).
 
     sums is always produced (the carry's shape contract needs it even when
     only count/min/max were asked); the accumulator lane per aggregate
     matches the Node executor: integer sum/mean in int64, float sum/mean in
     f64, min/max in the measure lane (f32 stays f32, bool rides int64).
+    var is the variance already carrying ddof (None unless var/std asked).
     """
     kind = v.dtype.kind
     sum_lane = "i64" if kind in "iu" else "f64"
@@ -2776,10 +2855,16 @@ def _native_measure_lanes(v, valid, gid, ng, ops):
                                  empty, v.dtype, "min")
         mx = _native_minmax_lane(macc["mins"], macc["maxs"], macc["found"],
                                  empty, v.dtype, "max")
-    return acc["sums"], mn, mx, acc["counts"]
+    var = None
+    if "var" in ops or "std" in ops:
+        var = _native_group_var(
+            gid, v, valid, ng, int(ddof),
+            lane=("f64" if kind == "f" else "i64"))["var"]
+    return acc["sums"], mn, mx, acc["counts"], var
 
 
-def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
+def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False,
+                        ddof=0):
     """Native sorted-tuple group ids + dense aggregation (S4 kernel set).
 
     kk: key columns over the SAME rows (already compacted by the key
@@ -2789,10 +2874,12 @@ def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
     pv: per-measure validity over those rows (None = all valid).
     tuple_keys: keep the (ngroups, nkeys) key matrix even for one key (the
         composite/tuple lane's key representation is a tuple, never a scalar).
+    ddof: denominator offset for var/std (one number for the call).
 
     One stable native sort of the key tuple, nf_group_id_sorted_i64 for the
     dense ids, then one nf_group_accum_* pass per measure lane (plus the run
-    count for nunique is a separate op). Returns
+    count for nunique is a separate op) and one nf_group_var_* pass for a
+    measure that asked var/std. Returns
     (carry, decision, gi_ms, agg_ms). No NumPy grouping: a missing symbol is
     a named error and a dtype without a lane is refused.
     """
@@ -2804,7 +2891,7 @@ def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
     if n == 0:
         uk = (np.zeros((0, nkeys), dtype=np.int64) if tuple_keys or nkeys > 1
               else np.zeros(0, dtype=np.int64))
-        sums_d, mins_d, maxs_d, counts_d = {}, {}, {}, {}
+        sums_d, mins_d, maxs_d, counts_d, vars_d = {}, {}, {}, {}, {}
         for c, v, sub in zip(cols, vks, pv):
             ops = ops_map[c]
             sums_d[c] = np.zeros(0, dtype=(
@@ -2813,11 +2900,13 @@ def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
                 mins_d[c] = np.zeros(0, dtype=v.dtype)
             if "max" in ops:
                 maxs_d[c] = np.zeros(0, dtype=v.dtype)
+            if "var" in ops or "std" in ops:
+                vars_d[c] = np.zeros(0, dtype=np.float64)
             if sub is not None:
                 counts_d[c] = np.zeros(0, dtype=np.int64)
         carry = _ColumnCarry(uk, np.zeros(0, dtype=np.int64), sums_d,
                              mins_d or None, maxs_d or None,
-                             counts_d or None)
+                             counts_d or None, vars_d or None)
         return carry, {"strategy": "native_sorted",
                        "reason": "empty input"}, 0.0, 0.0
     t0 = time.perf_counter()
@@ -2846,12 +2935,13 @@ def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
         counts = np.zeros(0, dtype=np.int64)
     gi_ms = (time.perf_counter() - t0) * 1000
     t1 = time.perf_counter()
-    sums_d, mins_d, maxs_d, counts_d = {}, {}, {}, {}
+    sums_d, mins_d, maxs_d, counts_d, vars_d = {}, {}, {}, {}, {}
     for c, v, sub in zip(cols, vks, pv):
         ops = ops_map[c]
         vs = v[perm]
         vs_valid = None if sub is None else np.asarray(sub, dtype=bool)[perm]
-        sums, mn, mx, cnt = _native_measure_lanes(vs, vs_valid, gid, ng, ops)
+        sums, mn, mx, cnt, va = _native_measure_lanes(
+            vs, vs_valid, gid, ng, ops, ddof)
         sums_d[c] = sums
         if sub is not None:
             counts_d[c] = cnt
@@ -2859,11 +2949,13 @@ def _native_group_carry(kk, vks, cols, ops_map, pv, err, tuple_keys=False):
             mins_d[c] = mn
         if mx is not None:
             maxs_d[c] = mx
+        if va is not None:
+            vars_d[c] = va
     agg_ms = (time.perf_counter() - t1) * 1000
     uk = (np.ascontiguousarray(ukey_c.T) if tuple_keys or nkeys > 1
           else ukey_c[0])
     carry = _ColumnCarry(uk, counts, sums_d, mins_d or None,
-                         maxs_d or None, counts_d or None)
+                         maxs_d or None, counts_d or None, vars_d or None)
     dec = {"strategy": "native_sorted",
            "reason": "native key sort + nf_group_id_sorted_i64 + dense "
                      "nf_group_accum_* lanes"}
@@ -3259,6 +3351,65 @@ def _unique_sorted(keys):
     return np.unique(keys)
 
 
+_US_PER_DAY = 86_400_000_000
+_US_PER_HOUR = 3_600_000_000
+_US_PER_MINUTE = 60_000_000
+_US_PER_SECOND = 1_000_000
+#: Mirrors Semantic/IR DATETIME_COMPONENTS: the driver owns its copy of the
+#: discriminator exactly like ROLLING_AGG codes.
+_DATETIME_COMPONENTS = ("year", "month", "day", "hour", "minute", "second")
+
+
+def _datetime_extract(values, component):
+    """Calendar field of an int64 microsecond lane (S14 B3 contract section 5).
+
+    Proleptic Gregorian, floor arithmetic (negative instants included), no
+    tables and no loop: every step is a Rust map/compare/where call over the
+    existing ABI, and intermediates are local so memory stays O(1) buffers.
+    """
+    if component not in _DATETIME_COMPONENTS:
+        raise ValueError(f"unknown component {component!r}")
+    x = np.ascontiguousarray(np.asarray(values).ravel())
+    if x.dtype != np.dtype(np.int64):
+        raise TypeError(f"needs an int64 timestamp lane, got {x.dtype}")
+
+    def m(v, fn, s):
+        return np.ascontiguousarray(_native_map(v, fn, s))
+
+    day = m(x, "floor_div", _US_PER_DAY)
+    sod = m(x, "mod", _US_PER_DAY)
+    if component == "hour":
+        return m(sod, "floor_div", _US_PER_HOUR)
+    if component == "minute":
+        return m(m(sod, "mod", _US_PER_HOUR), "floor_div", _US_PER_MINUTE)
+    if component == "second":
+        return m(m(sod, "mod", _US_PER_MINUTE), "floor_div", _US_PER_SECOND)
+    # civil_from_days (Hinnant), every division a floor division.
+    z = m(day, "add", 719468)
+    era = m(z, "floor_div", 146097)
+    doe = m(z, "sub", m(era, "mul", 146097))
+    yoe = m(doe, "sub", m(doe, "floor_div", 1460))
+    yoe = m(yoe, "add", m(doe, "floor_div", 36524))
+    yoe = m(yoe, "sub", m(doe, "floor_div", 146096))
+    yoe = m(yoe, "floor_div", 365)
+    y0 = m(yoe, "add", m(era, "mul", 400))
+    doy = m(m(m(yoe, "mul", 365), "add", m(yoe, "floor_div", 4)),
+            "sub", m(yoe, "floor_div", 100))
+    doy = m(doe, "sub", doy)
+    mp = m(m(m(doy, "mul", 5), "add", 2), "floor_div", 153)
+    if component == "year" or component == "month":
+        lt10 = _native_compare(mp, 10, "<", need_valid=False)[0]
+        month = _native_where(lt10, m(mp, "add", 3), m(mp, "sub", 9),
+                              need_valid=False)[0]
+        if component == "month":
+            return month
+        le2 = _native_compare(month, 2, "<=", need_valid=False)[0]
+        return _native_where(le2, m(y0, "add", 1), y0, need_valid=False)[0]
+    # component == "day"
+    return m(m(doy, "sub", m(m(m(mp, "mul", 153), "add", 2), "floor_div", 5)),
+             "add", 1)
+
+
 def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None,
                      plan_groupby=None, plan_pack=None, check_int32_range=None,
                      grouped_distinct_hash=None, GroupedHashMiss=None):
@@ -3368,28 +3519,61 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             bufs[p["out"]] = codes
             bufs[p["out"] + "#validity"] = valid
             bufs[p["out"] + "#pattern"] = {"prefix": params["prefix"], "width": width}
+        elif op == "text_decode":
+            # Dictionary codes -> TEXT values in the CURRENT row space. The
+            # dictionary is a bind-time param (a row-space op preserves it);
+            # a VALID row must carry a code in [0, D), never an index wrap.
+            codes = np.asarray(bufs[p["inputs"][0]]).reshape(-1)
+            valid = bufs.get(p["inputs"][0] + "#validity")
+            valid = (None if valid is None
+                     else np.asarray(valid, dtype=bool).reshape(-1))
+            dic = list(params["dictionary"] or [])
+            d = len(dic)
+            bad = (codes < 0) | (codes >= d)
+            if valid is not None:
+                bad &= valid
+            if bad.any():
+                row = int(np.flatnonzero(bad)[0])
+                raise err(
+                    f"CPU driver: TEXT row {row} has dictionary code "
+                    f"{int(codes[row])} outside [0, {d}); a valid row must "
+                    "carry a real dictionary code",
+                    fix="rebuild the column with dictionary_encode so the "
+                        "codes index the column's own dictionary",
+                )
+            if d == 0:
+                vals = np.full(codes.size, None, dtype=object)
+            else:
+                safe = codes if valid is None else np.where(valid, codes, 0)
+                vals = np.asarray(dic, dtype=object)[safe]
+                if valid is not None and not bool(valid.all()):
+                    vals = vals.copy()
+                    vals[~valid] = None
+            bufs[p["out"]] = np.ascontiguousarray(vals)
+            if valid is not None:
+                bufs[p["out"] + "#validity"] = valid
         elif op == "text_length":
-            lens, valid = _text_length_vec(params["values"], err)
+            lens, valid = _text_length_vec(_text_arg(p, bufs, params), err)
             bufs[p["out"]] = lens
             bufs[p["out"] + "#validity"] = valid
         elif op == "text_contains":
             hit, valid = _text_contains_vec(
-                params["values"], params["substr"], err)
+                _text_arg(p, bufs, params), params["substr"], err)
             bufs[p["out"]] = hit
             bufs[p["out"] + "#validity"] = valid
         elif op == "text_startswith":
             hit, valid = _text_affix_vec(
-                params["values"], params["prefix"], "startswith", err)
+                _text_arg(p, bufs, params), params["prefix"], "startswith", err)
             bufs[p["out"]] = hit
             bufs[p["out"] + "#validity"] = valid
         elif op == "text_endswith":
             hit, valid = _text_affix_vec(
-                params["values"], params["suffix"], "endswith", err)
+                _text_arg(p, bufs, params), params["suffix"], "endswith", err)
             bufs[p["out"]] = hit
             bufs[p["out"] + "#validity"] = valid
         elif op == "text_equals":
             hit, valid = _text_affix_vec(
-                params["values"], params["key"], "equals", err)
+                _text_arg(p, bufs, params), params["key"], "equals", err)
             bufs[p["out"]] = hit
             bufs[p["out"] + "#validity"] = valid
         elif op == "text_regex_replace":
@@ -3563,6 +3747,22 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             m = _valid_mask(bufs, *p["inputs"])
             if m is not None:
                 bufs[p["out"] + "#validity"] = m
+        elif op == "cast":
+            # S14: explicit lane cast over the existing nf_cast_* kernels. The
+            # frontend promotes an operand here instead of letting `map`
+            # truncate to its left operand. Row validity is preserved.
+            a = bufs[p["inputs"][0]]
+            try:
+                bufs[p["out"]] = _native_cast(a, params["dtype"])
+            except (TypeError, ValueError) as e:
+                raise err(
+                    f"CPU driver: cast {e}",
+                    fix="cast a numeric/bool column to "
+                        "int32/int64/float32/float64/bool",
+                ) from None
+            v = bufs.get(p["inputs"][0] + "#validity")
+            if v is not None:
+                bufs[p["out"] + "#validity"] = v
         elif op == "compare":
             a = bufs[p["inputs"][0]]
             b = bufs[p["inputs"][1]] if len(p["inputs"]) > 1 else params.get("value")
@@ -3644,6 +3844,16 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             mk_valid = bufs.get(p["inputs"][0] + "#validity")
             t_valid = bufs.get(p["inputs"][1] + "#validity")
             f_valid = bufs.get(p["inputs"][2] + "#validity")
+            # A length-1 branch is a scalar literal and broadcasts to the
+            # mask's length. The Rust where kernels index every branch by the
+            # mask row, so a short branch must never reach them (it would read
+            # past its allocation); materializing here is the one place that
+            # knows the mask length.
+            _n = int(np.asarray(mk).size)
+            mk = _bcast1(mk, _n)
+            tv, fv = _bcast1(tv, _n), _bcast1(fv, _n)
+            mk_valid = _bcast1(mk_valid, _n)
+            t_valid, f_valid = _bcast1(t_valid, _n), _bcast1(f_valid, _n)
             # The chosen-branch validity is only consumed when a branch has
             # one; otherwise the Rust side skips the whole out_valid write.
             need_ov = t_valid is not None or f_valid is not None
@@ -3761,6 +3971,24 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             bufs[p["out"]] = data
             if valid is not None:
                 bufs[p["out"] + "#validity"] = valid
+        elif op == "datetime_extract":
+            # S14 Block 3: calendar field of a timestamp (int64 us). The
+            # lowering is a sequence of EXISTING native map/compare/where
+            # kernels with local intermediates (never a NumPy reference
+            # result, never N buffers resident at once).
+            src_name = p["inputs"][0]
+            try:
+                bufs[p["out"]] = _datetime_extract(
+                    bufs[src_name], params.get("component"))
+            except (TypeError, ValueError) as e:
+                raise err(
+                    f"CPU driver: datetime_extract {e}",
+                    fix="extract from a timestamp column "
+                        "(int64 microseconds since the epoch)",
+                ) from None
+            v = bufs.get(src_name + "#validity")
+            if v is not None:
+                bufs[p["out"] + "#validity"] = v
         elif op == "sort":
             cols = [_sort_key_array(bufs[i], err, f"sort key '{i}'")
                     for i in p["inputs"]]
@@ -3853,11 +4081,64 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             # Window production path: native Rust kernels ONLY. A missing
             # rolling symbol is a loud capability error - never a NumPy or
             # Python fallback (WINDOW_CONTRACT.md).
-            got = _native_rolling(src, valid, _R_NAMES[code], w, mp)
+            if params.get("partition"):
+                part = np.asarray(bufs[p["inputs"][1]])
+                got = _segmented_rolling(src, valid, _R_NAMES[code], w, mp,
+                                         part, err)
+            else:
+                got = _native_rolling(src, valid, _R_NAMES[code], w, mp)
             if got is None:
                 raise err(
                     "CPU driver: native rolling capability is missing: "
                     f"nf_rolling_* symbols not found ({_native_why()})",
+                    fix="rebuild numfast-native (cargo build --release) and "
+                        "point NUMFAST_NATIVE_DLL at the fresh DLL",
+                    doc="")
+            out, ovalid = got
+            bufs[p["out"]] = out
+            if not bool(ovalid.all()):
+                bufs[p["out"] + "#validity"] = np.ascontiguousarray(ovalid)
+        elif op in ("expanding_agg", "ewm_agg"):
+            src_name = p["inputs"][0]
+            if (src_name + "#dictionary" in bufs
+                    or src_name + "#pattern" in bufs):
+                raise err(
+                    f"{op} on a TEXT column: the window is numeric only",
+                    fix="aggregate a numeric column", doc="")
+            if src_name + "#scaled" in bufs:
+                raise err(
+                    f"{op} on a scaled float64 column is not supported",
+                    fix="pass a plain float64 column", doc="")
+            src = np.asarray(bufs[src_name])
+            vin = bufs.get(src_name + "#validity")
+            n = int(src.shape[0])
+            valid = (np.ones(n, dtype=bool) if vin is None
+                     else np.asarray(vin, dtype=bool).ravel())
+            if src.dtype not in (np.int32, np.int64, np.float32, np.float64):
+                raise err(
+                    f"{op} needs an int32/int64/float32/float64 column, "
+                    f"got {src.dtype}",
+                    fix="pass a numeric column", doc="")
+            if op == "expanding_agg":
+                code = int(params["agg"])
+                mp = int(params["min_periods"])
+                if params.get("partition"):
+                    part = np.asarray(bufs[p["inputs"][1]])
+                    got = _segmented_rolling(src, valid, _R_NAMES[code], None,
+                                             mp, part, err)
+                else:
+                    # Expanding IS rolling with window = n (never below mp):
+                    # [max(0, i-n+1), i] = [0, i] for every i < n.
+                    got = _native_rolling(src, valid, _R_NAMES[code],
+                                          max(n, mp), mp)
+            else:
+                got = _native_ewm(src, valid, float(params["alpha"]),
+                                  bool(params["adjust"]),
+                                  int(params["min_periods"]))
+            if got is None:
+                raise err(
+                    f"CPU driver: native {op} capability is missing "
+                    f"({_native_why()})",
                     fix="rebuild numfast-native (cargo build --release) and "
                         "point NUMFAST_NATIVE_DLL at the fresh DLL",
                     doc="")
@@ -3937,12 +4218,13 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             gop = params["op"]
-            if gop not in ("sum", "count", "mean", "min", "max"):
+            if gop not in ("sum", "count", "mean", "min", "max", "var", "std"):
 
                 raise err(
                     f"CPU driver: unknown groupby op '{gop}'",
-                    fix="use one of sum/count/mean/min/max (or groupby_multi for fused)",
+                    fix="use one of sum/count/mean/min/max/var/std (or groupby_multi for fused)",
                 )
+            _ddof = int(params.get("ddof", 0))
             # The GROUP SET is the key's validity alone (owner contract
             # 2026-12-15): a measure's NULLs decide what that measure sees,
             # never whether its group exists.
@@ -3956,14 +4238,15 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                     "CPU driver: groupby needs integer keys",
                     fix="encode categoricals to int codes first (encode_pattern/pack_keys)",
                 )
-            if gop in ("min", "max") or _pv[0] is not None:
-                # Grouped min/max, or any aggregate over a measure with NULLs,
-                # through the native dense lanes: sorted-tuple ids +
-                # nf_group_accum_* with that measure's own valid mask; an
-                # empty group promotes to NaN exactly like _empty_as_nan.
+            if gop in ("min", "max", "var", "std") or _pv[0] is not None:
+                # Grouped min/max/var/std, or any aggregate over a measure with
+                # NULLs, through the native dense lanes: sorted-tuple ids +
+                # nf_group_accum_* / nf_group_var_* with that measure's own
+                # valid mask; an empty group promotes to NaN exactly like
+                # _empty_as_nan.
                 _carry, gi_dec, gi_ms, agg_ms = _native_group_carry(
                     [np.asarray(kk)], [np.asarray(vv)], ["v"], {"v": (gop,)},
-                    _pv, err)
+                    _pv, err, ddof=_ddof)
                 _carry_result(p["out"], bufs, _carry, params,
                               lambda ct: _carry.to_dict_flat(gop, threads=ct))
                 bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
@@ -4105,7 +4388,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 # only, same result contract as the packed lane below. Mean
                 # stays derived sum/count in ColumnCarry (cached).
                 _carry, _tdec, gi_ms, agg_ms = _native_group_carry(
-                    ccols, vks, cols, ops_map, _pv, err, tuple_keys=True)
+                    ccols, vks, cols, ops_map, _pv, err, tuple_keys=True,
+                    ddof=int(params.get("ddof", 0)))
                 if not multi:
                     _c0 = cols[0]
                     _carry_result(p["out"], bufs, _carry, params,
@@ -4140,13 +4424,18 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             _partial = any(sub is not None for sub in _pv)
             _need_mm = any("min" in ops_map[c] or "max" in ops_map[c]
                            for c in cols)
+            _need_var = any("var" in ops_map[c] or "std" in ops_map[c]
+                            for c in cols)
+            _ddof = int(params.get("ddof", 0))
             if _need_mm:
-                # min/max (+sum/count/mean co-aggs) through the native dense
-                # core: one sorted-tuple id pass, one accumulator per measure
-                # lane; per-measure validity rides as the accumulator's valid
-                # mask, and an empty group promotes to NaN like _empty_as_nan.
+                # min/max/var/std (+sum/count/mean co-aggs) through the native
+                # dense core: one sorted-tuple id pass, one accumulator per
+                # measure lane; per-measure validity rides as the
+                # accumulator's valid mask, and an empty group promotes to NaN
+                # like _empty_as_nan.
                 _carry, gi_dec, gi_ms, agg_ms = _native_group_carry(
-                    [np.asarray(kk)], vks, cols, ops_map, _pv, err)
+                    [np.asarray(kk)], vks, cols, ops_map, _pv, err,
+                    ddof=_ddof)
                 if not multi:
                     c = cols[0]
                     _carry_result(p["out"], bufs, _carry, params,
@@ -4159,7 +4448,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
                 bufs[p["out"] + "#groupindex"] = {
                     "strategy": gi_dec["strategy"],
-                    "reason": gi_dec.get("reason", "") + "; minmax dense",
+                    "reason": gi_dec.get("reason", "") + (
+                        "; minmax dense" if _need_mm else "; var dense"),
                     "gi_ms": gi_ms, "agg_ms": agg_ms}
                 continue
             # Native fused path (Planner owns selection; native is execution).
@@ -4167,6 +4457,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
             # explicit dict only. Fallback below runs verbatim.
             _hit = None
             counts_d = {}
+            _vars_d = {}
             if not _partial and plan_groupby is not None and _native_available():
                 _t = _mt_threads()
                 _karr = np.asarray(kk)
@@ -4206,6 +4497,22 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                         sums = np.ascontiguousarray(sums).astype(
                             np.int64, copy=False)
                     sums_d[c] = sums
+                _vars_d = {}
+                if _need_var:
+                    # The dense codes ARE the group ids (no sort): one
+                    # nf_group_var_* pass in code space, then the compacted
+                    # positions put it in sorted-group order. The dense path
+                    # only runs with no measure NULLs, so the valid mask is
+                    # the all-valid one.
+                    _t0 = time.perf_counter()
+                    _pos = np.asarray(ukeys, dtype=np.int64)
+                    for c, vk in zip(cols, vks):
+                        _lane = "f64" if np.asarray(vk).dtype.kind == "f" else "i64"
+                        _va = _native_group_var(
+                            np.asarray(kk), np.asarray(vk), None, int(_m),
+                            _ddof, _lane)["var"]
+                        _vars_d[c] = _va[_pos]
+                    agg_ms += (time.perf_counter() - _t0) * 1000
                 gi = {"strategy": "dense_by_code", "ukeys": ukeys}
                 gi_dec = {"strategy": "dense_by_code",
                           "reason": gi_dec.get("reason", "") +
@@ -4215,6 +4522,27 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                           "threads": _tn, "backend": "native",
                           "resolve": _pick}
             else:
+                if _need_var:
+                    # No dense code space: the sorted-tuple native core,
+                    # whose nf_group_var_* pass is the same kernel.
+                    _nc, gi_dec, gi_ms, agg_ms = _native_group_carry(
+                        [np.asarray(kk)], vks, cols, ops_map, _pv, err,
+                        ddof=_ddof)
+                    if not multi:
+                        c = cols[0]
+                        _carry_result(p["out"], bufs, _nc, params,
+                                      lambda ct, _c=c: _nc.to_dict_single(
+                                          _c, ops_map[_c], threads=ct))
+                    else:
+                        _carry_result(p["out"], bufs, _nc, params,
+                                      lambda ct: _nc.to_dict_multi(
+                                          cols, ops_map, threads=ct))
+                    bufs[p["out"] + "#strategy"] = gi_dec["strategy"]
+                    bufs[p["out"] + "#groupindex"] = {
+                        "strategy": gi_dec["strategy"],
+                        "reason": gi_dec.get("reason", "") + "; var dense",
+                        "gi_ms": gi_ms, "agg_ms": agg_ms}
+                    continue
                 # E-track: routed single-pass (one probe set + one Planner gate).
                 # Shapes the routed lanes do not serve run the native dense
                 # core: there is NO NumPy group_index alternative left.
@@ -4261,7 +4589,8 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 carry_ms, merge_ms, _tn = 0.0, 0.0, 1
                 _nmeta = None
             _carry = _ColumnCarry(ukeys, counts, sums_d,
-                                  counts_d=counts_d or None)
+                                  counts_d=counts_d or None,
+                                  vars=_vars_d or None)
             if not multi:
                 c = cols[0]
                 _carry_result(p["out"], bufs, _carry, params,
@@ -4403,7 +4732,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
                 has_nan = (a.size > 0 and not _is_int
                            and _native_reduce(a, "count", None, 0, skipna=True)
                            < _native_reduce(a, "count", None, 0, skipna=False))
-                if has_nan and rop != "count":
+                if has_nan and rop not in ("count", "median"):
                     import warnings
 
                     warnings.warn(
@@ -4675,7 +5004,7 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
         else:
             raise err(
                 f"CPU driver: unsupported op '{op}'",
-                fix="capability covers series/map/compare/filter/mask/where/gather/sort/slice/reduce/rolling_sum/shift/cumsum/groupby/groupby_multi/group_count_distinct/pack_keys/encode_pattern/text_length/text_contains/text_startswith/text_endswith/text_equals/text_regex_replace/rng_fill_i32/rng_fill_f64/rng_sample_no_replace/rng_permutation/rng_compat/map_round/unique_inverse/unique/lookup/isin/is_null",
+                fix="capability covers series/map/cast/compare/filter/mask/where/gather/sort/slice/reduce/rolling_sum/rolling_agg/expanding_agg/ewm_agg/shift/cumsum/groupby/groupby_multi/group_count_distinct/pack_keys/encode_pattern/text_length/text_decode/text_contains/text_startswith/text_endswith/text_equals/text_regex_replace/rng_fill_i32/rng_fill_f64/rng_sample_no_replace/rng_permutation/rng_compat/map_round/unique_inverse/unique/lookup/isin/is_null/datetime_extract",
             )
     return bufs
 
@@ -4683,16 +5012,17 @@ def cpu_execute_impl(nodes, accum_dtype, canonical_dtype=None, format_error=None
 def cpu_capability_impl():
     """capability() -> {ops, max_dispatch, max_buffer_bytes, chunkable_hints}."""
     return {
-        "ops": ["series", "map", "compare", "filter", "mask", "where", "gather", "sort", "slice", "reduce",
+        "ops": ["series", "map", "cast", "compare", "filter", "mask", "where", "gather", "sort", "slice", "reduce",
                 "rolling_sum", "rolling_agg", "shift", "cumsum", "groupby", "groupby_multi", "group_count_distinct", "pack_keys", "encode_pattern",
                 "text_length", "text_contains", "text_startswith", "text_endswith",
                 "text_equals", "text_regex_replace",
                 "rng_fill_i32", "rng_fill_f64", "rng_sample_no_replace", "rng_permutation",
                 "rng_compat", "map_round", "unique_inverse", "unique", "lookup",
-                "isin", "is_null"],
+                "isin", "is_null", "datetime_extract", "expanding_agg", "ewm_agg",
+                "text_decode"],
         "max_dispatch": {"x": 2 ** 31 - 1, "y": 65535, "z": 65535},
         "max_buffer_bytes": 2 ** 31 - 1,
-        "chunkable_hints": {"series": True, "map": True, "compare": True,
+        "chunkable_hints": {"series": True, "map": True, "cast": True, "compare": True,
                             "filter": True, "mask": True, "gather": True,
                             "sort": False, "slice": False,
                             "reduce": True, "rolling_sum": True, "shift": False, "cumsum": False,
@@ -4706,6 +5036,7 @@ def cpu_capability_impl():
                             "rng_sample_no_replace": False, "rng_permutation": False,
                             "rng_compat": False, "map_round": True,
                             "unique_inverse": False, "unique": False, "lookup": False,
-                            "isin": True, "is_null": True},
+                            "isin": True, "is_null": True, "datetime_extract": True,
+                            "expanding_agg": False, "ewm_agg": False, "text_decode": True},
         "note": "skeleton CPU-oracle: permissive placeholder limits",
     }

@@ -51,10 +51,12 @@ boolean (a NULL row answers `true`, never UNKNOWN), which is why
 `is_null().not_()` is safe in `filter`.
 
 The five text expressions (`strLen`, `strContains`, `strStartsWith`,
-`strEndsWith`, `strEq`) follow the same source-only rule for the same reason:
-the text IR nodes carry decoded values, and a row-space change would make the
-source values wrong. They are exact code-point operations - there is no
-collation, locale or case folding anywhere.
+`strEndsWith`, `strEq`) also work after any row-space change (S14 Block 8):
+they lower to a shared `text_decode` node plus a text node that takes it as an
+input, and the codes are decoded at EXECUTE time through the dictionary that
+travels with them - never across dictionaries and never by the dictionary's
+build order. They are exact code-point operations - there is no collation,
+locale or case folding anywhere.
 
 `isin` is the exception among text predicates: its node carries dictionary
 CODES plus the needle RANKS against the column's own dictionary, so it keeps
@@ -139,22 +141,31 @@ and Python returns plain result objects; the async shape follows the
 
 The contract (the CPU driver's):
 
-- one int key column, both sides the SAME width (int32 or int64); payloads
-  int32-only; keys and payloads equal length;
-- build keys must be unique over valid rows (duplicates are refused);
-  probe keys may repeat;
-- `inner` keeps matches in PROBE order; `left` keeps every probe row and adds
-  a `valid` bool mask (miss -> right payload 0, valid false);
-- NULL build rows never match; NULL probe rows never match, even on an equal
-  raw key;
-- outputs are fresh, owned arrays with no validity sidecars;
+- keys: a Series or a list of Series (composite), lanes
+  int32/int64/bool/text/timestamp; both sides of one key column share one
+  lane (TEXT joins TEXT); payloads int32-only; keys and payloads equal
+  length;
+- `how`: `inner`, `left`, `right`, `outer`, `semi`, `anti`;
+- many-to-many: a non-unique build side fans out one row per matching build
+  row (build order inside a key); probe keys may repeat;
+- `inner`/`left` keep PROBE order; `right` keeps BUILD order; `outer` is the
+  left rows then the build-only rows; `semi`/`anti` keep probe rows once;
+- `left`/`right`/`outer` carry a `valid` bool mask (true = both sides);
+  `semi`/`anti` return keys + left only;
+- NULL keys never match on either side, even on an equal raw key (SQL, not
+  pandas' NaN matching);
+- the one-key int32/int64 `inner`/`left` call keeps the historical outputs
+  (raw probe keys without a validity sidecar); the general lane preserves
+  key validity;
 - `lookup` positions index the SORTED-UNIQUE build order (-1 miss), `hit` is
   the match mask and `k` the distinct valid build count;
 - empty sides are defined on every path.
 
-The executable path is a serial binary-search probe over radix-sorted build
-keys (`nf_bsearch_i32/i64`): the existing thread-based join kernels trap on
-wasm32 and are neither used nor advertised.
+The historical one-key path is a serial binary-search probe over
+radix-sorted build keys (`nf_bsearch_i32/i64`); the general lane runs the
+same shared-key-id pipeline as Python (`nf_sort_perm_*`,
+`nf_group_id_sorted_i64`, `nf_join_expand_i32`, `nf_gather_*`) - every
+per-row step is a kernel, never a JS loop.
 
 `await nf.unique(series)` is the third module-level function of this family
 (Python `nf.unique`): it returns `{ uniq, inv, ng }` with `uniq` ascending in
@@ -178,6 +189,13 @@ second algorithm):
   bind time;
 - a kernel error (sum overflow, stddev exact path) is a named
   `RuntimeError`, never a silent value.
+
+S14 Block 7 adds `Expr.expanding(agg, minPeriods?, partitionBy?)` (the window
+is the whole prefix, executed by the same kernels with `window = n`),
+`Expr.ewm(alpha?, span?, adjust?, minPeriods?)` (one Rust recurrence,
+`nf_ewm_f64`) and `partitionBy` on `rolling`/`expanding` (the window restarts
+per key, the output keeps the input order, TEXT keys by sorted-dictionary
+rank). Contract: `_specs/numfast/S14_B7_WINDOW_CONTRACT.md`.
 
 Measured on 200k/400k rows, windows 3/50/1000: 2-43 ms per aggregate, scaling
 1.7-2.2x per doubling (linear, deque-based).

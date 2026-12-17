@@ -4,8 +4,10 @@ name = "Join"
 version = "0.2.0"
 depends = ["Core", "IR", "CPU"]
 alias = ["join_build", "join_inner", "join_left", "join_pair", "join_chk",
+         "join_general",
          "join_build_i64", "join_inner_i64", "join_left_i64"]
 mods = ["join_build", "join_inner", "join_left", "join_pair", "join_chk",
+        "join_general",
         "join_build_i64", "join_inner_i64", "join_left_i64"]
 
 [metadata]

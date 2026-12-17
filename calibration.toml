@@ -256,9 +256,11 @@ result_digest_covers = "cost,hardware,measurements,metrics"
 seed = 42
 
 [refusals]
+cast = "no GPU kernel: the explicit lane cast runs the nf_cast_* elementwise kernels on the CPU driver; the GPU driver has no cast node and adding one would need its own WGSL lane and parity gate"
 encode_pattern = "no GPU kernel: the driver refuses it explicitly (encode_pattern CPU-only, explicit error); the pattern encode is a host-side string operation over int32 codes"
 group_count_distinct = "global ordering: a distinct count per group needs the sorted (key,value) traversal and one vector scan over the compact (CPU sorted_dedup kernel); no GPU kernel exists for it"
 is_null = "no GPU kernel: validity as a value reads the row-space validity sidecar and inverts it (one bool vector); the GPU driver has no is_null node, and the old series-over-host-mask shape is exactly what was wrong after a row-space change"
+datetime_extract = "no GPU kernel: the extraction is a lowering of existing CPU map/compare/where kernels (calendar arithmetic); the GPU driver has no datetime_extract node, and a GPU version would be a new WGSL kernel rather than a port of this one"
 isin = "no GPU kernel: dictionary membership gathers a D-entry LUT by int32 codes and gates it by validity; the GPU driver has no isin node (eq/or_ composition is the GPU-eligible form)"
 lookup = "no positions kernel: the GPU semi-lookup (lookup_mask/LookupTable) is mask-only with dupe-collapse set semantics, a different contract from this node (unique keys, positions+hit, dupe=error), and the driver refuses it by name"
 map_round = "explicit-f64 contract: banker's rounding produces float64 and the GPU map lanes are int32/float32; f64 needs the CPU"
@@ -268,8 +270,11 @@ rng_permutation = "global ordering and a sequential draw stream: a full Yates pe
 rng_sample_no_replace = "sequential draw stream: a partial Yates sample in draw order is not row-chunkable (chunkable=false); no GPU kernel exists for it"
 rolling_agg = "sequential dependency: every rolling aggregate slides over the whole series and a chunked path needs a global halo (chunkable=false); no GPU kernel exists for it"
 rolling_sum = "sequential dependency: the window slides over the whole series and the chunked path needs a global halo, chunkable=false; no GPU kernel exists for it"
+expanding_agg = "sequential dependency: the expanding window grows to the whole prefix, so a chunked path needs a global halo (chunkable=false); no GPU kernel exists for it"
+ewm_agg = "strictly sequential recurrence: every output depends on the previous state (chunkable=false); no GPU kernel exists for the exponential filter"
 series = "not an operation: the graph's input node (an ingest view). The cost model scores it structurally at 0.000/0.000 and the coverage gate skips it by design; its bytes ride the H2D transfer already inside every measured op fit. There is no series kernel to time and no series cost to fit -- a measured series cost would double-count the transfer"
 text_contains = "host-side string domain: UTF-8 substring search over the text column; the GPU has no text kernel"
+text_decode = "host-side string domain: dictionary codes are materialized to text values per row; the GPU has no text kernel"
 text_endswith = "host-side string domain: anchored suffix match over the text column; the GPU has no text kernel"
 text_equals = "host-side string domain: full-row string equality over the text column; the GPU has no text kernel"
 text_length = "host-side string domain: Unicode code-point counts over the text column; the GPU has no text kernel"

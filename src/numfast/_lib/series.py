@@ -13,7 +13,7 @@ import numpy as np
 
 _MAP_FNS = {"add": "add", "sub": "sub", "mul": "mul", "div": "div",
             "pow": "pow", "floordiv": "floor_div", "mod": "mod"}
-_REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std")
+_REDUCE_OPS = ("sum", "count", "mean", "min", "max", "var", "std", "median")
 _CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
 
 # The exact logical width, and therefore the only window in which an integer
@@ -21,6 +21,49 @@ _CMP_OPS = ("==", "!=", "<", "<=", ">", ">=")
 # and `docs/API.md` promises a ValueError rather than a narrowing.
 _INT32_MIN = -(2 ** 31)
 _INT32_MAX = 2 ** 31 - 1
+_I64_MIN, _I64_MAX = -(2 ** 63), 2 ** 63 - 1
+
+# -- S14: the one promotion matrix, mirrored from the Chain ------------------
+# The contract lives in _specs/numfast/S14_B1_ARITHMETIC_PROMOTION_CONTRACT.md.
+# This Extension cannot import Semantic/TableExpr, so the 20-line matrix is
+# repeated here; both copies are pinned by the same tests.
+_PROMOTE_RANK = {"bool": 0, "int32": 1, "int64": 2, "float32": 3, "float64": 4}
+
+
+def _promote(a, b):
+    """The one promotion matrix for two value lanes (contract section 2)."""
+    if a is None or b is None:
+        return None
+    if a == "text" or b == "text":
+        return "text"
+    if a == "float32" and b not in ("float32", "bool"):
+        return "float64"
+    if b == "float32" and a not in ("float32", "bool"):
+        return "float64"
+    return max((a, b), key=lambda d: _PROMOTE_RANK[d])
+
+
+def _literal_lane(value, other=None):
+    """Lane of a scalar literal (contract section 3); None when not numeric."""
+    arr = np.asarray(value)
+    kind = arr.dtype.kind
+    if kind == "b":
+        return "bool"
+    if kind in "iu":
+        v = int(value)
+        if _INT32_MIN <= v <= _INT32_MAX:
+            return "int32"
+        if _I64_MIN <= v <= _I64_MAX:
+            return "int64"
+        raise ValueError(
+            f"the integer literal {v} fits no value lane: it would wrap "
+            "silently. Fix: use a float when the approximation is acceptable.")
+    if kind == "f":
+        v = float(value)
+        if other == "float32" and float(np.float32(v)) == v:
+            return "float32"
+        return "float64"
+    return None
 
 
 def _text_right_operand_error(node_op, other):
@@ -66,54 +109,6 @@ def _text_right_operand_error(node_op, other):
     )
 
 
-def _int32_literal_error(node_op, name, value):
-    """An int LITERAL outside the int32 window on an int32 Series.
-
-    `docs/API.md` guards table: "a BIGINT key or literal above 2**31 ->
-    ValueError rather than silent narrowing". MEASURED, `[1,2,3]` int32:
-    every literal outside `[-2**31, 2**31-1]` -- 2**31, -2**31-1, 2**40 --
-    raised CPython's own `OverflowError: Python int too large to convert to C
-    long` from inside `Drivers/CPU/_lib/cpu.py` (`r = a + b`). It is not the
-    engine's error, names no column, carries no `Fix:`, and arrives from a
-    FROZEN driver, so the refusal belongs HERE, where the literal is in hand.
-    """
-    return ValueError(
-        f"{node_op} with the literal {value!r} on int32 Series {name!r} is "
-        f"refused: {value} is outside the int32 window [{_INT32_MIN}, "
-        f"{_INT32_MAX}] and int32 is the exact logical width. Without this "
-        "guard the FROZEN CPU driver raises CPython's own 'OverflowError: "
-        "Python int too large to convert to C long', which names no column "
-        "and carries no fix. Fix: load the column as int64 (nf.from_pandas / "
-        "nf.from_numpy with int64 values) and do the arithmetic there, or use "
-        "to_pandas() and let pandas hold the int64."
-    )
-
-
-def _int32_series_narrow_error(node_op, other, narrowed):
-    """An int64 SERIES outside the int32 window, on an int32 Series.
-
-    This is the WORSE of the two BIGINT leaks, because it does not raise: it
-    narrows, and answers a plausible wrong number. `ir_map` computes on the
-    LEFT operand's dtype, so the right operand is cast to int32 first --
-    `4294967295 mod 2**32 == -1` -- and `[-1, 0, 1] + [4294967295]*3` answers
-    `[-2, -1, 0]` where the correct answer is `[4294967294, 4294967295,
-    4294967296]`. MEASURED, both `Series` and `Chain`, on add / sub / mul /
-    div. `== != < <= > >=` are NOT affected: they were measured against the
-    pandas oracle on the same fixture and agree row for row, so they carry no
-    guard.
-    """
-    return ValueError(
-        f"{node_op} with the RIGHT operand Series {other.name!r} (int64, "
-        f"holding {other.to_numpy().tolist()}) on an int32 Series is refused: "
-        f"its values are outside the int32 window [{_INT32_MIN}, "
-        f"{_INT32_MAX}] and narrow to {narrowed}, and ir_map computes on the "
-        "LEFT operand's dtype, so the result is a plausible wrong number with "
-        "no exception (measured: [-1, 0, 1] + [4294967295] answers [-2, -1, "
-        "0] where the answer is [4294967294, 4294967295, 4294967296]). "
-        "Fix: make BOTH operands int64 -- reload the int32 column as int64 "
-        "(nf.from_pandas / nf.from_numpy with int64 values) so the left "
-        "dtype is int64 too."
-    )
 
 
 def _materialize(buf):
@@ -121,6 +116,48 @@ def _materialize(buf):
     if isinstance(buf, np.ndarray):
         return np.ascontiguousarray(buf)
     return np.ascontiguousarray(np.asarray(buf))
+
+
+#: S14 Block 3: the one timestamp unit of v1 (see
+#: _specs/numfast/S14_B3_DATETIME_CONTRACT.md). The unit is recorded in the
+#: column schema; a second unit is a schema addition, never a new dtype.
+TIMESTAMP_UNIT = "us"
+
+
+def _timestamp_refusal(what):
+    """The named refusal for an operation a timestamp has no meaning for."""
+    return ValueError(
+        f"{what} on a timestamp column is refused: a timestamp is a calendar "
+        "instant (int64 microseconds), not a number to compute with. "
+        "Fix: extract a component (dt_extract), offset by a duration "
+        "(dt_offset), subtract two timestamps for a duration, or map it back "
+        "at the boundary (to_numpy/to_pandas)."
+    )
+
+
+def _timestamp_scalar_us(value):
+    """A datetime scalar -> int64 us, or None when `value` is not one.
+
+    Accepts np.datetime64, datetime.date/datetime (pandas.Timestamp is a
+    datetime subclass). A tz-aware datetime is refused by name: converting it
+    would drop the offset silently. NaT is None (no comparable instant).
+    """
+    import datetime as _dt
+    if isinstance(value, np.datetime64):
+        if np.isnat(value):
+            return None
+        return int(value.astype("datetime64[us]").astype(np.int64))
+    if isinstance(value, _dt.datetime):
+        if value.tzinfo is not None:
+            raise ValueError(
+                f"the tz-aware datetime {value!r} is refused: v1 has no timezone "
+                "model, and dropping the offset would change the instant. "
+                "Fix: convert it to naive UTC yourself and pass that.")
+        return int(np.datetime64(value).astype("datetime64[us]").astype(np.int64))
+    if isinstance(value, _dt.date):
+        return int(np.datetime64(value).astype("datetime64[us]").astype(np.int64))
+    return None
+
 
 
 class Series:
@@ -163,6 +200,19 @@ class Series:
             self._values = np.ascontiguousarray(codes)
             self._sidecar = {"values": list(_vals) if isinstance(_vals, list)
                              else _vals}
+        elif logical == "timestamp":
+            # S14 Block 3: int64 microseconds + a recorded unit. The engine
+            # lane is int64 (Core canonical_dtype); the label stays timestamp
+            # on this boundary so the type is not silently lost.
+            alias["canonical_dtype"](logical)  # Schema layer validates the lane
+            self._logical = "timestamp"
+            self._values = _materialize(values)
+            if self._values.dtype != np.dtype(np.int64):
+                raise ValueError(
+                    f"Timestamp Series '{self._name}' needs int64 microseconds, "
+                    f"got {self._values.dtype}. Fix: build via "
+                    "nf.from_pandas/from_arrow/from_numpy on a datetime column.")
+            self._sidecar = None
         else:
             info = alias["canonical_dtype"](logical)  # Schema layer validates dtype
             self._logical = info["logical"]
@@ -193,6 +243,10 @@ class Series:
             if self._logical == "text":
                 schema = alias["column_schema"](self._name, "int32")
                 schema = dict(schema, logical="text")
+            elif self._logical == "timestamp":
+                schema = alias["column_schema"](self._name, "int64")
+                schema = dict(schema, logical="timestamp",
+                              unit=TIMESTAMP_UNIT)
             else:
                 schema = alias["column_schema"](self._name, self._logical)
         self._schema = schema
@@ -250,6 +304,13 @@ class Series:
             out = self._kernel.alias["dictionary_decode"](
                 self._values, self._sidecar["values"], self._validity)
             return np.asarray(out, dtype=object)
+        if self._logical == "timestamp":
+            # The logical restore: int64 us -> datetime64[us], NaT at NULL.
+            out = self._values.view("datetime64[us]").copy()
+            if self._validity is not None:
+                out[~np.asarray(self._validity, dtype=bool)] = np.datetime64(
+                    "NaT", "us")
+            return out
         out = self._values.copy()
         if self._validity is not None:
             invalid = ~np.asarray(self._validity, dtype=bool)
@@ -286,6 +347,9 @@ class Series:
             return NotImplemented
         if kwargs:
             return NotImplemented
+        for x in inputs:
+            if isinstance(x, Series) and x._logical == "timestamp":
+                raise _timestamp_refusal(f"{ufunc.__name__}")
         if ufunc not in (np.maximum, np.minimum) or len(inputs) != 2:
             return NotImplemented
 
@@ -493,6 +557,12 @@ class Series:
                 f"dictionary CODES, not the decoded strings. "
                 f"Fix: call to_numpy() (decodes via Dictionary)."
             )
+        if self._logical == "timestamp":
+            raise TypeError(
+                f"Series '{self._name}' is timestamp: the stored buffer is "
+                f"int64 microseconds, not the datetime64[us] logical value. "
+                f"Fix: call to_numpy() (restores datetime64[us] and NaT)."
+            )
         v = self._values
         if v.ndim != 1 or not v.flags["C_CONTIGUOUS"]:
             raise TypeError(
@@ -555,7 +625,14 @@ class Series:
             kw["validity"] = self._validity
         return self._kernel.alias["ir_series"](tag, **kw)
 
-    def _run_array(self, jobs, out):
+    def _run_array(self, jobs, out, logical=None):
+        """Execute `jobs` and wrap the `out` buffer as a Series.
+
+        `logical` overrides the result label when the buffer dtype alone
+        cannot say it: the timestamp lane is int64, so a duration answer
+        (timestamp - timestamp) must be labeled int64 explicitly while a
+        row-space op keeps the timestamp label.
+        """
         a = self._kernel.alias
         graph = a["optimize"](a["compile"](jobs))
         res = a["evaluate"](graph, "cpu", len(self))
@@ -568,15 +645,24 @@ class Series:
         buf = res["result"]
         values = _materialize(buf)
         sidecar = None
-        if self._logical == "text" and values.dtype == np.dtype("int32"):
-            logical, sidecar = "text", self._sidecar
-        elif values.dtype.kind == "b" or getattr(buf, "width", 0) == 1:
-            logical = "bool"
-            values = np.ascontiguousarray(values.astype(bool, copy=False))
-        elif values.dtype == self._values.dtype:
-            logical = self._logical
-        else:
-            logical = "float64" if values.dtype.kind == "f" else "int32"
+        label = logical
+        if label is None:
+            if self._logical == "text" and values.dtype == np.dtype("int32"):
+                label, sidecar = "text", self._sidecar
+            elif values.dtype.kind == "b" or getattr(buf, "width", 0) == 1:
+                label = "bool"
+                values = np.ascontiguousarray(values.astype(bool, copy=False))
+            elif values.dtype == self._values.dtype:
+                label = self._logical
+            else:
+                # A promoted result: label it by its real buffer lane, never a
+                # hardcoded int32 (an int64 answer labeled int32 would make the
+                # NEXT op promote from the wrong lane).
+                label = {np.dtype(np.int32): "int32", np.dtype(np.int64): "int64",
+                         np.dtype(np.float32): "float32",
+                         np.dtype(np.float64): "float64"}.get(values.dtype)
+                if label is None:
+                    label = "float64" if values.dtype.kind == "f" else "int32"
         valid = None
         if self._validity is not None or any(
                 j.get("params", {}).get("validity") is not None for j in jobs):
@@ -584,44 +670,20 @@ class Series:
             side = bufs.get(out + "#validity")
             if side is not None:
                 valid = np.ascontiguousarray(np.asarray(side, dtype=bool))
-        return Series(self._kernel, out, values, logical, validity=valid,
+        return Series(self._kernel, out, values, label, validity=valid,
                       sidecar=sidecar, backend=info["actual"])
 
     def _refuse_operand(self, fn, other):
-        """Every way the RIGHT operand can be wrong, before any node exists.
+        """The TEXT right operand, refused before any node exists.
 
-        Three refusals, one cause each, and none of them can be made after the
-        jobs are built: `ir_map` / `ir_compare` take the second operand as a
-        BUFFER, so a text Series arrives as its dictionary codes and an int64
-        Series is cast to the left operand's dtype -- see
-        `_text_right_operand_error` and `_int32_series_narrow_error`, which
-        carry the measured wrong answers. The literal case is
-        `_int32_literal_error`.
-
-        `side` is "right" for every one of them: `_elementwise` and `compare`
-        put the buffer on the left by construction (`ir_map(out, inp, fn,
-        value)`), so the narrowing and the codes both land on the right.
+        A text Series arrives at `ir_map` / `ir_compare` as its dictionary
+        codes, which are RANKS, not values -- see `_text_right_operand_error`.
+        The former int32-window guards are gone: S14 promotes both operands to
+        the lane the answer needs (an int64 operand on an int32 Series is now
+        computed exactly in int64) instead of narrowing or refusing.
         """
-        if isinstance(other, Series):
-            if other._logical == "text":
-                raise _text_right_operand_error(fn, other)
-            if self._logical == "int32" and other._logical == "int64":
-                vals = np.asarray(other._values, dtype=np.int64)
-                if (vals.size
-                        and (int(vals.min()) < _INT32_MIN
-                             or int(vals.max()) > _INT32_MAX)):
-                    # the wrap the driver actually performs, shown to the user
-                    narrowed = (((vals + (2 ** 31)) % (2 ** 32)) - (2 ** 31))
-                    raise _int32_series_narrow_error(fn, other,
-                                                     narrowed.tolist())
-            return
-        # An int LITERAL wider than int32 on an int32 column. `bool` is a
-        # subclass of `int` and is deliberately exempt: pandas defines
-        # `True + 1`, and it is inside the window anyway.
-        if (self._logical == "int32" and isinstance(other, int)
-                and not isinstance(other, bool)
-                and not (_INT32_MIN <= other <= _INT32_MAX)):
-            raise _int32_literal_error(fn, self._name, other)
+        if isinstance(other, Series) and other._logical == "text":
+            raise _text_right_operand_error(fn, other)
 
     def _elementwise(self, fn, other):
         if self._logical == "text":
@@ -629,6 +691,9 @@ class Series:
                 f"Text Series '{self._name}' has no arithmetic (codes are not values). "
                 "Fix: filter/sort/to_numpy only."
             )
+        if self._logical == "timestamp" or (
+                isinstance(other, Series) and other._logical == "timestamp"):
+            return self._timestamp_elementwise(fn, other)
         self._refuse_operand(fn, other)
         a = self._kernel.alias
         jobs = [self._source("s")]
@@ -639,10 +704,54 @@ class Series:
                     "Fix: align lengths before elementwise ops."
                 )
             jobs.append(other._source("o"))
-            jobs.append(a["ir_map"]("m", "s", fn, "o"))
+            lane = "float64" if fn == "div" else _promote(self._logical,
+                                                         other._logical)
+            src, rhs = "s", "o"
+            if lane is not None and self._logical != lane:
+                jobs.append(a["ir_cast"]("cs", "s", lane))
+                src = "cs"
+            if lane is not None and other._logical != lane:
+                jobs.append(a["ir_cast"]("co", "o", lane))
+                rhs = "co"
+            jobs.append(a["ir_map"]("m", src, fn, rhs))
         else:
-            jobs.append(a["ir_map"]("m", "s", fn, other))
+            olane = _literal_lane(other, self._logical)
+            lane = "float64" if fn == "div" else _promote(self._logical, olane)
+            src = "s"
+            if lane is not None and self._logical != lane:
+                jobs.append(a["ir_cast"]("cs", "s", lane))
+                src = "cs"
+            jobs.append(a["ir_map"]("m", src, fn, other))
         return self._run_array(jobs, "m")
+
+    def _timestamp_elementwise(self, fn, other):
+        """The only arithmetic a timestamp has: subtraction.
+
+        timestamp - timestamp -> int64 duration in us (the same unit);
+        timestamp - datetime scalar -> int64 duration. Everything else is
+        refused by name: an instant is not a multiplicand and a bare number
+        carries no unit.
+        """
+        a = self._kernel.alias
+        if fn != "sub":
+            raise _timestamp_refusal(f"'{fn}'")
+        if isinstance(other, Series):
+            if other._logical != "timestamp" or self._logical != "timestamp":
+                raise _timestamp_refusal(
+                    f"'{fn}' between {self._logical} and {other._logical} "
+                    f"(column {other.name!r})")
+            if len(other) != len(self):
+                raise ValueError(
+                    f"Series length mismatch {len(self)} != {len(other)}. "
+                    "Fix: align lengths before elementwise ops.")
+            jobs = [self._source("s"), other._source("o"),
+                    a["ir_map"]("m", "s", "sub", "o")]
+            return self._run_array(jobs, "m", logical="int64")
+        us = _timestamp_scalar_us(other)
+        if us is None:
+            raise _timestamp_refusal(f"'{fn}' with the operand {other!r}")
+        jobs = [self._source("s"), a["ir_map"]("m", "s", "sub", us)]
+        return self._run_array(jobs, "m", logical="int64")
 
     # -- arithmetic -----------------------------------------------------
     def __add__(self, other):
@@ -669,6 +778,9 @@ class Series:
             raise ValueError(
                 f"unknown compare op {op!r}: use one of {list(_CMP_OPS)}."
             )
+        if self._logical == "timestamp" or (
+                isinstance(other, Series) and other._logical == "timestamp"):
+            return self._timestamp_compare(op, other)
         # A TEXT Series on the right is the same trap the arithmetic path had
         # and for the same reason: `ir_compare` takes its right operand as a
         # BUFFER, and a text Series IS a buffer -- of dictionary codes, which
@@ -685,6 +797,31 @@ class Series:
             jobs.append(a["ir_compare"]("c", "s", "o", op))
         else:
             jobs.append(a["ir_compare"]("c", "s", other, op))
+        return self._run_array(jobs, "c")
+
+    def _timestamp_compare(self, op, other):
+        """Compare two timestamps (or one against a datetime scalar) as int64.
+
+        Both sides must be timestamps: an int is not an instant and a text
+        value has no collation. The scalar form accepts np.datetime64 /
+        datetime / pandas.Timestamp (naive only) and converts to us exactly.
+        """
+        a = self._kernel.alias
+        if self._logical != "timestamp":
+            raise _timestamp_refusal(
+                f"compare between {self._logical} and timestamp")
+        jobs = [self._source("s")]
+        if isinstance(other, Series):
+            if other._logical != "timestamp":
+                raise _timestamp_refusal(
+                    f"compare with {other.name!r} ({other._logical})")
+            jobs.append(other._source("o"))
+            jobs.append(a["ir_compare"]("c", "s", "o", op))
+        else:
+            us = _timestamp_scalar_us(other)
+            if us is None:
+                raise _timestamp_refusal(f"compare with {other!r}")
+            jobs.append(a["ir_compare"]("c", "s", us, op))
         return self._run_array(jobs, "c")
 
     def __eq__(self, other):
@@ -895,18 +1032,24 @@ class Series:
                       backend="cpu")
 
     # -- reduce -> scalar ------------------------------------------------
-    def reduce(self, op="sum"):
+    def reduce(self, op="sum", ddof=0):
         if self._logical == "text":
             raise ValueError(
                 f"Text Series '{self._name}' has no reduce. "
                 "Fix: filter/sort/to_numpy only."
             )
+        if self._logical == "timestamp":
+            raise _timestamp_refusal("reduce")
         if op not in _REDUCE_OPS:
             raise ValueError(
                 f"unknown reduce op {op!r}: use one of {list(_REDUCE_OPS)}."
             )
+        if ddof and op not in ("var", "std"):
+            raise ValueError(
+                f"ddof={ddof!r} is only meaningful for var/std, got op {op!r}."
+            )
         a = self._kernel.alias
-        jobs = [self._source("s"), a["ir_reduce"]("r", "s", op)]
+        jobs = [self._source("s"), a["ir_reduce"]("r", "s", op, ddof=ddof)]
         graph = a["optimize"](a["compile"](jobs))
         res = a["evaluate"](graph, "cpu", len(self))
         out = res["result"]

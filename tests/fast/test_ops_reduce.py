@@ -116,5 +116,7 @@ def test_reduce_var_std_skipna(kernel):
 @pytest.mark.fast
 def test_reduce_unknown_rejected(kernel):
     a = kernel.alias
+    # "median" was the unknown example until S14 Block 6 made it a real op;
+    # "p95" is a percentile no reduce defines.
     with pytest.raises(ValueError, match="unknown reduce op"):
-        a["ir_reduce"]("r", "s", "median")
+        a["ir_reduce"]("r", "s", "p95")

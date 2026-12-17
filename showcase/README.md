@@ -14,7 +14,7 @@ assumed.
 |---|---|
 | [`01_table.ipynb`](01_table.ipynb) | `Table` / `Series`, arithmetic between columns, derived columns, an across-tables lookup, group/reduce, and the layout the architecture actually exposes |
 | [`02_gpu.ipynb`](02_gpu.ipynb) | adapter detection, the real GPU operation set, one task on CPU and on GPU, and the crossover taken from the repository's own recorded measurements |
-| [`03_wasm.ipynb`](03_wasm.ipynb) | the `@numfast/kernels` WASM path: one loaded module, repeated calls, 204 exports / 1 memory / 0 imports / 17 wrappers |
+| [`03_wasm.ipynb`](03_wasm.ipynb) | the `@numfast/kernels` WASM path: one loaded module, repeated calls, 213 exports / 1 memory / 0 imports / 17 wrappers |
 | [`04_benchmark.ipynb`](04_benchmark.ipynb) | the comparative matrix, **including where NumFast loses by 250x** |
 | [`05_real_task.ipynb`](05_real_task.ipynb) | a 200,000-row revenue roll-up, cross-checked against pandas, on the CPU path with no GPU present |
 
@@ -56,9 +56,9 @@ Guidance for an agent that wants to use NumFast as a library — as opposed to a
 agent working on NumFast's *source*, which is what the dev-environment's
 `AGENTS.md` covers. There is deliberately no `AGENTS.md` in this repository.
 
-**Read the API, do not guess it.** The public surface is **47 names** and it is
+**Read the API, do not guess it.** The public surface is **57 names** and it is
 asserted in
-`tests/fast/test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`.
+`tests/fast/test_consumer_surface.py::test_v0_is_57_names_and_has_rolling_not_window`.
 The registry is `src/Semantic/TableExpr/_lib/names.py`; a name is public iff it is
 listed there. Before you write a line:
 
@@ -100,7 +100,7 @@ result returns to host memory. Do not generate code that assumes otherwise.
 Nothing here was auto-fixed. Each entry says what, whether it blocks a release,
 and what a fix would cost.
 
-### 1. `int × float` arithmetic silently truncates the result
+### 1. `int × float` arithmetic silently truncated the result — **FIXED in S14 (2026-12-17)**
 
 **What.** `derive` of `int32/int64` column × `float64` column returns an
 **integer** column with the fractional part truncated toward zero. No exception,
@@ -115,7 +115,11 @@ t.query().derive("gross", app.c("units") * app.c("price")).compile()
 ```
 
 **Verified** on this checkout: pandas gives `25.0, 27.0, 28.0, 11.0`; NumFast
-gives `25, 27, 28, 11`. With **both** columns `float64` the product is exact and
+gave `25, 27, 28, 11`.
+
+**FIXED in S14:** the promotion matrix now widens the integer operand to
+`float64` before the op, so the answer is `25.0, 27.0, 28.0, 11.0` (pinned by
+`tests/fast/test_arithmetic_promotion.py`). With **both** columns `float64` the product is exact and
 bit-identical to pandas, so the fault is specific to mixed-dtype `mul`.
 
 **Blocks a release?** **Yes — this is the most serious finding.** It is a silent
@@ -142,7 +146,7 @@ the defect instead of hiding it.
 
 **What was.** The in-tree comments said 85 while the shipped bytes exported 86.
 The S3 rebuild regenerated the artifact from the current crate and reconciled
-every count: the module now exports **204 functions + 1 memory, 0 imports**,
+every count: the module now exports **213 functions + 1 memory, 0 imports**,
 with **17 typed wrappers** (`numfast-native/ts/README.md`,
 `numfast-native/abi/census.json`, `dist/BUILD.json`). `wasm-info.mjs` and the
 test comments no longer carry the old numbers.
@@ -169,7 +173,7 @@ integer-divided. `nf.rolling_mean(s, 2)` returns `[nan, 2.0, 2.5, 2.5, 3.0]`, wh
 the leading element is NaN rather than a partial-window value.
 
 **Blocks a release?** **No.** Both are kernel-level names, explicitly outside the
-47-name v0 registry and documented as unstable. The `RuntimeWarning: divide by
+57-name v0 registry and documented as unstable. The `RuntimeWarning: divide by
 zero` is emitted rather than swallowed.
 
 **Cost to fix.** Out of scope for this tree; noted so no agent reaches for these
@@ -202,12 +206,12 @@ confusing `BackendUnavailable` without it.
 
 | Claim | Pinned by |
 |---|---|
-| the surface is 47 names | `test_v0_is_47_names_and_has_rolling_not_window` |
+| the surface is 57 names | `test_v0_is_57_names_and_has_rolling_not_window` |
 | no GPU-residency verb exists | `test_the_surface_has_no_gpu_residency_verb` |
 | no residency claim in prose, notebooks or notebook outputs | `test_no_public_document_claims_gpu_residency`, `test_no_public_notebook_claims_gpu_residency` |
 | the notebook guard itself fires | `test_the_notebook_guard_catches_a_claim_on_every_channel` |
-| 15 of 34 ops on GPU, 19 CPU-only | `test_gpu_disclosure.py`, measured at run time |
-| 204 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
+| 15 of 41 ops on GPU, 26 CPU-only | `test_gpu_disclosure.py`, measured at run time |
+| 213 WASM exports / 1 memory / 0 imports / 17 wrappers | `numfast-native/ts/test/abi.test.mjs`, `readme.test.mjs` |
 | the `.wasm` is the build `BUILD.json` records | `numfast-native/ts/test/artifact.mjs` sha256 check, reproduced in `03` |
 | the documented CPU/GPU figures | `calibration_dataset.json`, `source: "measured:seed42"` |
 

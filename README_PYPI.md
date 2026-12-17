@@ -61,7 +61,7 @@ declare.
 
 ## Read this before you rely on it
 
-**The API is 47 names.** It is small on purpose, and it is **new in 0.2.1**.
+**The API is 57 names.** It is small on purpose, and it is **new in 0.2.1**.
 The `window` verb, `replace` and `fill_null` are **not** in it (`join` is:
 `nf.join`, `or_` is, and trailing window aggregates are `Expr.rolling`).
 Each absence has a stated reason.
@@ -85,8 +85,8 @@ logical values are `int32` and narrowing them silently would be a wrong answer
 rather than a slow one. A query needing a conditional (`CASE`) cannot be
 expressed at all: there is no such primitive.
 
-**The GPU does 15 of 34 operations**, measured on one RTX 2060 over Vulkan. The
-other 19 run on the CPU and are listed by `nf.app().gpu_capabilities()`. The
+**The GPU does 15 of 41 operations**, measured on one RTX 2060 over Vulkan. The
+other 26 run on the CPU and are listed by `nf.app().gpu_capabilities()`. The
 recorded GPU timings at the sizes measured were **slower than the CPU path**. The
 GPU backend produces the same computed results and supports batch execution, but
 the current API does **not** provide a GPU-resident Table/Series; operation
@@ -106,8 +106,8 @@ It is not a short list, and it is not apologetics.
 
 ## What is in the box
 
-- **A 47-name consumer facade** — `filter`, `derive`, `group`, `sort`, `limit`,
-  `reduce`, `compile`, a 26-name expression vocabulary including `isin`, `where`, `or_` and `rolling`,
+- **A 57-name consumer facade** — `filter`, `derive`, `group`, `sort`, `limit`,
+  `reduce`, `compile`, a 36-name expression vocabulary including `isin`, `where`, `or_`, `rolling`, `cast` and the data-preparation verbs `fill_null`, `coalesce`, `replace`, `str_upper`, `str_lower`, `str_trim`, `str_to_number`,
   `is_null`, `cumsum`, `shift` and five text predicates.
 - **30 Builder Extensions** forming the engine: a semantic IR of one node per
   column, a cost-calibrated planner, a NumPy reference CPU driver, a wgpu-py/WGSL
@@ -117,7 +117,7 @@ It is not a short list, and it is not apologetics.
   paths, cost travel, RNG. It is **kernels, not an executor** — it does not
   schedule, stream or own memory.
 - **A WebAssembly build of the same kernels** (`@numfast/kernels` on npm): a
-  portable kernel library, 204 function exports, one memory, zero imports, 17
+  portable kernel library, 213 function exports, one memory, zero imports, 17
   typed wrappers. **Not a compute core** — there is no executor inside the `.wasm`.
   The `.wasm` is host-independent; the published npm package is **Node-only** and
   has no browser entry point.
@@ -169,7 +169,7 @@ Full text: <https://github.com/numfast/numfast/blob/main/LICENSE>
 
 - [How to install, all five channels](https://github.com/numfast/numfast/blob/main/docs/INSTALL.md) — the single installation page
 - [README](https://github.com/numfast/numfast/blob/main/README.md) — the front door
-- [docs/API.md](https://github.com/numfast/numfast/blob/main/docs/API.md) — the 47-name surface and every guard
+- [docs/API.md](https://github.com/numfast/numfast/blob/main/docs/API.md) — the 57-name surface and every guard
 - [docs/ARCHITECTURE.md](https://github.com/numfast/numfast/blob/main/docs/ARCHITECTURE.md) — how it fits together
 - [docs/EXAMPLES.md](https://github.com/numfast/numfast/blob/main/docs/EXAMPLES.md) — runnable programs with real output
 - [KNOWN_LIMITATIONS.md](https://github.com/numfast/numfast/blob/main/KNOWN_LIMITATIONS.md) — what does not work, tagged by certainty

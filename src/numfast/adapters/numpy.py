@@ -6,8 +6,10 @@ Dtype contract (Core single source): int32 logical via from_numpy (small
 ints narrow to int32 only after check_int32_range, OverflowError, never
 silent wrap); int64 input stays int64 logical (generic int64 path, zero-copy
 if contiguous; uint64 range-checked to int64, overflow raises); float32
-compute; float64 explicit; bool stays bool. int64 raw via from_numpy / float16 / complex /
-datetime64 are rejected with what+fix (use Schema scaled-int / date paths).
+compute; float64 explicit; bool stays bool. int64 raw via from_numpy / float16 / complex stay
+rejected with what+fix. datetime64 columns (time units s/ms/us/ns) become
+timestamp Series - exact microseconds or a named refusal (S14 Block 3);
+calendar units (D/W/M/Y) and tz-aware values are refused by name.
 
 Zero-copy: contiguous int32/float32/float64/bool arrays without missing
 values are kept BY REFERENCE (no copy). Copy happens (explicitly) when:
@@ -23,6 +25,69 @@ from .._lib.series import Series
 from .._lib.table import Table
 
 _LOGICAL_OF_KIND = {"i": "int32", "u": "int32", "f": None, "b": "bool"}
+
+#: Time units a datetime64 may carry into the timestamp lane. D/W/M/Y are
+#: calendar units (a month is not a fixed duration) and are refused by name.
+_TIMESTAMP_UNITS = ("s", "ms", "us", "ns")
+
+
+def _timestamp_us(arr, what):
+    """datetime64 array (any time unit) -> (int64 us, validity) EXACTLY.
+
+    Conversion to microseconds must be lossless: a nanosecond value that is
+    not a whole microsecond, or a value whose us form overflows int64, is
+    refused by name (the round trip back to the source unit detects both).
+    NaT is NULL: validity False and fill 0, never a sentinel value.
+    """
+    arr = np.asarray(arr)
+    if arr.dtype.kind != "M":
+        raise ValueError(
+            f"{what}: expected a datetime64 array, got {arr.dtype}. "
+            "Fix: pass a datetime64 column.")
+    unit, _count = np.datetime_data(arr.dtype)
+    if unit not in _TIMESTAMP_UNITS:
+        raise ValueError(
+            f"{what}: datetime64 unit '{unit}' is a calendar unit (date/week/"
+            "month/year), which is not a timestamp. "
+            "Fix: convert to a time unit first, e.g. "
+            "arr.astype('datetime64[s]').")
+    nat = np.isnat(arr)
+    if arr.dtype != np.dtype("datetime64[us]"):
+        conv = arr.astype("datetime64[us]")
+        back = conv.astype(arr.dtype)
+        bad = (~nat) & (back != arr)
+        if bad.any():
+            i = int(np.flatnonzero(bad)[0])
+            raise ValueError(
+                f"{what}: value {arr[i]!r} (unit '{unit}') is not exactly "
+                "representable in microseconds: it would be truncated or "
+                "overflow. Fix: round at the source, or drop the sub-us "
+                "precision deliberately.")
+        arr = conv
+    values = arr.astype(np.int64)  # NaT -> INT64_MIN, zeroed below
+    validity = None
+    if nat.any():
+        validity = np.ascontiguousarray(~nat)
+        values = values.copy()
+        values[~validity] = 0
+    return np.ascontiguousarray(values, dtype=np.int64), validity
+
+
+def _timestamp_series(kernel, arr, name, validity=None):
+    """datetime64 column -> timestamp Series (exact us conversion)."""
+    values, det = _timestamp_us(arr, f"column '{name}'")
+    if validity is not None:
+        v = np.asarray(validity, dtype=bool).reshape(-1)
+        if v.size != values.size:
+            raise ValueError(
+                f"column '{name}': validity size {v.size} != values {values.size}. "
+                "Fix: pass validity matching values length.")
+        det = v if det is None else (det & v)
+        values = values.copy()
+        values[~det] = 0
+        if bool(det.all()):
+            det = None
+    return Series(kernel, name, values, "timestamp", validity=det)
 
 
 def _logical_for(arr, kernel):
@@ -163,6 +228,8 @@ def from_numpy(kernel, arr, name="v", names=None, validity=None):
     """1D -> Series, 2D (n, m) -> Table. `validity` overrides auto detection."""
     arr = np.asanyarray(arr)
     if arr.ndim == 1:
+        if arr.dtype.kind == "M" and validity is None:
+            return _timestamp_series(kernel, arr, name)
         if _is_text_array(arr) and validity is None:
             return _ingest_text(kernel, arr, name)
         data, logical, det, shared = _ingest_1d(kernel, arr, name)
@@ -183,6 +250,9 @@ def from_numpy(kernel, arr, name="v", names=None, validity=None):
         cols = {}
         for i, nm in enumerate(names):
             col_arr = arr[:, i]
+            if col_arr.dtype.kind == "M" and validity is None:
+                cols[nm] = _timestamp_series(kernel, col_arr, nm)
+                continue
             if _is_text_array(np.asanyarray(col_arr)) and validity is None:
                 cols[nm] = _ingest_text(kernel, col_arr, nm)
                 continue

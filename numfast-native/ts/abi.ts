@@ -11,7 +11,7 @@
 // `test/abi.test.mjs` checks every `wasm` field against the bytes of the
 // shipped .wasm -- so the table cannot drift away from the artefact silently.
 //
-// SCOPE, STATED: 17 of 205 kernels. The other 188 are listed by name in
+// SCOPE, STATED: 17 of 213 kernels. The other 196 are listed by name in
 // `UNWRAPPED_SYMBOLS` (kernels.ts) and are NOT reachable from this package
 // except through `callRaw`, which is explicitly marked unvalidated.
 //

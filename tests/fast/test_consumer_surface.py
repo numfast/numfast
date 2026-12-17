@@ -78,14 +78,18 @@ def check_no_internal_leak():
 #:   Q3_COLUMNS, Q3_LEFT_COLUMNS, Q3_RIGHT_COLUMNS; 2026-12-08);
 #: - Join's three int64 lanes (join_build_i64, join_inner_i64,
 #:   join_left_i64; S8 i64 join payload);
-#: - IR's three node constructors added after the baseline
-#:   (ir_rolling_agg, ir_isin S12, ir_is_null S13).
-#: Sum: 22 + 3 + 3 = 28; total measured 154 = 126 + 28 (153 at S12 HEAD,
-#: 154 after S13). The old 2026-12-08 note claimed a "+3 environment
+#: - IR's four node constructors added after the baseline
+#:   (ir_rolling_agg, ir_isin S12, ir_is_null S13, ir_cast S14).
+#: - IR's two window constructors (ir_expanding_agg, ir_ewm_agg; S14 Block 7)
+#:   and the text materialization (ir_text_decode; S14 Block 8).
+#: - ColumnarIO's three (read_parquet, read_csv, columnar_io_contract;
+#:   S14 Block 2 columnar file readers).
+#: Sum: 22 + 3 + 4 + 3 + 2 + 1 = 37; total measured 163 = 126 + 37 (155 before S14
+#: Block 2). The old 2026-12-08 note claimed a "+3 environment
 #: delta" - that was wrong: the three were Join's i64 aliases, a real
 #: public-surface change, not environment drift. The count is
 #: deterministic; do not re-introduce an "environment" excuse.
-ALIASES_ADDED = 28
+ALIASES_ADDED = 37
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):
@@ -100,8 +104,8 @@ def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):
 # --- V0 itself -------------------------------------------------------------
 
 @pytest.mark.fast
-def test_v0_is_47_names_and_has_rolling_not_window():
-    assert len(V0) == 47, len(V0)
+def test_v0_is_57_names_and_has_rolling_not_window():
+    assert len(V0) == 57, len(V0)
     # `window` stays absent as a chain/app verb: the v0 form is Expr.rolling.
     assert "window" not in V0
     assert "rolling" in V0
@@ -109,8 +113,8 @@ def test_v0_is_47_names_and_has_rolling_not_window():
     # (NOT preserves it) on CPU and GPU (OR_CONTRACT.md).
     assert "or_" in V0
     # rolling lives on Expr, like every other expression-vocabulary name
-    assert len(V0 - NOT_CHAIN) == 33
-    assert len(_NAMES.v0_names()) == 47
+    assert len(V0 - NOT_CHAIN) == 43
+    assert len(_NAMES.v0_names()) == 57
 
 
 @pytest.mark.fast
@@ -169,9 +173,11 @@ def test_every_v0_name_is_reachable_from_nf():
     expr_surface = {"add", "sub", "mul", "truediv", "mod", "pow",
                     "eq", "ne", "lt", "le", "gt", "ge", "and_", "or_",
                     "not_", "isin", "is_null", "cumsum", "shift", "where",
-                    "rolling",
+                    "rolling", "cast", "dt_extract", "dt_offset",
                     "str_len", "str_contains", "str_startswith",
-                    "str_endswith", "str_eq"}
+                    "str_endswith", "str_eq",
+                    "fill_null", "coalesce", "replace",
+                    "str_upper", "str_lower", "str_trim", "str_to_number"}
     reachable = set(nf.__all__) | table_surface | chain_surface | expr_surface
     reachable |= {"capabilities", "open_stream"}
     missing = sorted(V0 - reachable)

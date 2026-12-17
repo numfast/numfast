@@ -31,9 +31,11 @@ python -m pytest tests/fast -q -p no:cacheprovider
 ## 1. `window` verb is absent; window aggregates are `Expr.rolling` — **FIXED (2026-12-12)**
 
 `app.window` / `Chain.window` do not exist and that stays deliberate: the v0
-form is `Expr.rolling(agg, window, min_periods=None)` (owner decision
-2026-12-11, WINDOW_CONTRACT.md). Test:
-`tests/fast/test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`
+form is `Expr.rolling(agg, window, min_periods=None, partition_by=None)`
+(owner decision 2026-12-11, WINDOW_CONTRACT.md), with `Expr.expanding(...)`
+and `Expr.ewm(...)` beside it (S14 Block 7,
+`_specs/numfast/S14_B7_WINDOW_CONTRACT.md`). Test:
+`tests/fast/test_consumer_surface.py::test_v0_is_57_names_and_has_rolling_not_window`
 and `tests/fast/test_rolling_public.py`.
 
 **Why it used to be absent.** `ir_rolling_sum` accumulates in float64, so on
@@ -78,22 +80,17 @@ Neither `app` nor a chain exposes any `join*` method: there is no
 `Chain.join`, and none is planned for 0.2.x. **Since 0.2.2** the stable
 spelling is `nf.join(left_keys, left_values, right_keys, right_values,
 how="inner"|"left")` (package boundary, stable within 0.2.x; contract in
-`docs/API.md`, gate in `tests/fast/test_public_join_contract.py`): ONE key
-column of `int32` or `int64` (int64 lane `native_i64`; payloads stay
-`int32`-only), build keys unique (dupes raise), probe order preserved,
-invalid rows never match (invalid build rows excluded, invalid probe rows
-forced to miss), empty inputs defined. Controlled refusals, never
-undefined behaviour: non-(`int32`|`int64`) keys (`float`/`bool`/`text`),
-`int64` payloads (payloads are `int32`-only), heterogeneous key widths
-(both sides must share ONE width), composite keys and
-anything but `how="inner"|"left"` raise with a fix. Historical: keys were
-`int32`-only (`int64` keys refused); superseded by the `native_i64` lane.
-Native when available,
-proven NumPy when disabled (`NUMFAST_NATIVE_DISABLE=1`); both give the
-same rows and the backend that ran is reported per call. An empty build or
-an empty probe short-circuits without an engine call (the native fused
-lane refuses an empty table, `rc=-3`): `backend` then reads
-`"none (empty input, no engine call)"`.
+`docs/API.md`, gates in `tests/fast/test_public_join_contract.py` and
+`tests/fast/test_join_completeness.py`). **S14 Block 4** widened it: keys
+are a Series or a list of Series (composite), lanes
+`int32`/`int64`/`bool`/`text`/`timestamp`, `how` is
+`inner`/`left`/`right`/`outer`/`semi`/`anti`, and a non-unique build side
+is a documented many-to-many fan-out. Payloads stay `int32`-only (one
+column per side). The historical one-key `int32`/`int64` `inner`/`left`
+call keeps its exact behaviour: probe order preserved, raw probe keys
+without a validity sidecar, invalid rows never match, empty inputs
+defined, `backend` reported per call. Remaining limits: one payload per
+side, equi-join only, no float keys, TEXT keys need their dictionary.
 
 **MEASURED** 2026-10-04: the join primitives exist in the engine
 (`src/Relational/Join`) and are reachable through the kernel; that
@@ -123,12 +120,20 @@ collapse`.
 NumFast. Treat anything you build on the three kernel-level names as
 version-local.
 
-## 4. `replace` is absent — **PROVEN**
+## 4. `replace` is absent from `app`/the chain; it exists as `Expr.replace` (S14 Block 5)
 
 No `replace*` method on `app` or a chain. **MEASURED** 2026-10-04.
 
-**Consequence for you.** Use `derive` with `isin` / `str_eq` to build the
-substitution yourself.
+Since S14 Block 5 (contract `_specs/numfast/S14_B5_DATA_PREP_CONTRACT.md`)
+the EXPRESSION form exists: `q.c('x').replace({1: 10})` is one value map
+(O(rows + distinct) via a LUT over the column's distinct values, never a
+chain per value). The limits: timestamp columns are refused in v1, NaN never
+matches (IEEE equality), a numeric map cannot produce NULL (only a TEXT map
+to `None` can), and in the TS runtime the column must still be in its source
+row space.
+
+**Consequence for you.** Use `Expr.replace` inside `derive`; the app/chain
+spellings still do not exist.
 
 ## 5. NULL keys in `group` are refused, loudly — **PROVEN**
 
@@ -358,14 +363,17 @@ Two caveats, both real:
   (`Drivers/CPU/_lib/cpu.py:1134`). It is guarded to produce the same result,
   but it is the place to look first if tied-row order ever changes.
 
-## 10. `fill_null` is not implemented — **PROVEN**
+## 10. `fill_null` is an expression, not an `app`/chain method (S14 Block 5) — **PROVEN**
 
-No `fill_null` on the surface, and it is not in the v0 registry.
-**MEASURED** 2026-10-04: absent from `Chain` and from `Expr`.
+No `fill_null` method on `app` or a chain. **MEASURED** 2026-10-04: absent
+from `Chain`. Since S14 Block 5 (contract
+`_specs/numfast/S14_B5_DATA_PREP_CONTRACT.md`) the EXPRESSION form is part of
+the v0 registry: `q.c('k').fill_null(0)` lowers to `is_null` + `where`, so it
+is used inside `derive`.
 
-**Why.** Filling is not chunkable over the current layout: a fill value has to
-be applied consistently across chunk boundaries, and the chunk planner cannot
-express that. Until it can, `fill_null` would be a row-count or value trap.
+**What to do instead.** `derive` the filled column with
+`q.c('k').fill_null(0)`, or `filter(q.c('k').is_null().not_())` to drop NULL
+rows.
 
 ## 11. The BIGINT guard leaked, and one half of it narrowed silently — **FIXED 2026-10-18; both halves were PROVEN before the fix**
 
@@ -433,19 +441,21 @@ Pinned by `tests/fast/test_consumer_silent_wrong_answers.py`, which replays the
 narrowing in numpy to show `[-2, -1, 0]` is what the driver computes, asserts
 it differs from the oracle, and only then asserts the refusal.
 
-**Consequence for you.** An int32 column can no longer be combined with
-something wider. Make **both** operands int64 — reload the int32 column as
-int64 (`from_pandas` / `from_numpy` with int64 values) so the *left* dtype is
-int64 too. int64 on both sides is exact and is what `README` and
-`KNOWN_LIMITATIONS.md` have always promised.
-**MEASURED** 2026-10-04: absent from `Chain` and from `Expr`.
+**FIXED 2026-10-18 with guards; CLOSED PROPERLY 2026-12-17 by promotion.**
+The guards refused the combination instead of computing it. S14 replaces them
+with the one promotion matrix (`_specs/numfast/S14_B1_ARITHMETIC_PROMOTION_CONTRACT.md`):
+`int32 x int64` computes in `int64`; an integer literal outside the int32
+window promotes the column to `int64` (and a literal outside int64 is refused
+by name); `int x float` and `truediv` compute in the float lane the answer
+needs. An operand narrower than the answer lane is cast UP by an explicit
+`cast` IR node over the existing `nf_cast_*` Rust kernels - never truncated to
+the left operand.
 
-**Why.** Filling is not chunkable over the current layout: a fill value has to
-be applied consistently across chunk boundaries, and the chunk planner cannot
-express that. Until it can, `fill_null` would be a row-count or value trap.
-
-**What to do instead.** `filter(q.c('k').is_null().not_())` to drop NULL rows,
-or `derive` a replacement column with `isin` / `str_eq`.
+**Consequence for you.** Both halves now compute the exact answer; you no
+longer need to reload an int32 column as int64. Integer arithmetic wraps
+two's complement at the RESULT lane (int32+int32 stays int32 and wraps;
+int32+int64 is int64 and does not wrap at 2^31) - the documented overflow
+rule. `Expr.cast(dtype)` is the explicit conversion when you want one.
 
 ---
 
@@ -453,8 +463,8 @@ or `derive` a replacement column with `isin` / `str_eq`.
 
 **This entry does not change §1.** `app.window` is still absent from the
 consumer facade and still not in the v0 registry. The pinning test
-`test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`
-(v0 = 47 names) and the "Absent, on purpose" note in `docs/API.md` are
+`test_consumer_surface.py::test_v0_is_57_names_and_has_rolling_not_window`
+(v0 = 57 names) and the "Absent, on purpose" note in `docs/API.md` are
 untouched by the Layer-3 work below. (Since 2026-12-12 the v0 exact path also
 exists natively as `Expr.rolling`; see §1.)
 
@@ -851,6 +861,13 @@ refused, no NumPy switch), `tests/fast/test_ops_lookup_hash_probe.py`
   **Measured 2026-10-18: this was FALSE until then** — the literal raised a raw
   CPython `OverflowError` and an int64 key narrowed silently. Both are fixed;
   see §11.
+* **`from_parquet` / `from_csv` read a whole file into an in-memory Table.**
+  Parquet is decoded one row group at a time (peak = output + one row group);
+  CSV materialises its records (exact row counts and per-row provenance need
+  them). They do not go through `open_stream`, which is nfs-stream-v1 only.
+  `to_pandas()` maps an Arrow NaN in a float column to pandas' missing marker
+  because pandas' nullable dtypes conflate the two; the Series keeps NaN as a
+  valid value. Contract: `_specs/numfast/S14_B2_COLUMNAR_IO_CONTRACT.md`.
 * **From-pandas dtype round-trip is not identity.** NumFast returns a *nullable*
   dtype where pandas' own `.loc[...] = None` upcast produced a plain float64
   with NaN. Values and order match; the dtype label may not. Use

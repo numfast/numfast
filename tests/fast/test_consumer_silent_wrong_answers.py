@@ -259,28 +259,25 @@ def test_chain_cmp_text_right_leaves_jobs_untouched():
 
 @pytest.mark.fast
 @pytest.mark.parametrize("literal", [2 ** 31, -(2 ** 31) - 1, 2 ** 40])
-def test_bigint_literal_refused_at_both_boundaries(literal):
-    """Before: CPython's own `OverflowError`, out of a FROZEN driver.
+def test_bigint_literal_promotes_at_both_boundaries(literal):
+    """S14: a literal outside the int32 window promotes the column to int64.
 
-    `docs/API.md` promises "a BIGINT key or literal above 2**31 -> ValueError
-    rather than silent narrowing". What shipped was
-    `OverflowError: Python int too large to convert to C long` from
-    `Drivers/CPU/_lib/cpu.py:3151`, which names no column and carries no fix.
+    The old behaviour was CPython's own `OverflowError: Python int too large
+    to convert to C long` out of a FROZEN driver, naming no column. The
+    promotion matrix types an integer literal by value (int32 when it fits,
+    int64 otherwise), so the answer is exact at both boundaries.
     """
     q = _app()
     t = _t(MIXED)
+    want = (MIXED["n"].astype("int64") + literal).tolist()
 
-    with pytest.raises(ValueError) as ei:
-        q.query(t).derive("z", q.c("n") + literal)
-    msg = str(ei.value)
-    assert str(literal) in msg, msg
-    assert "'n'" in msg, msg
-    assert "Fix:" in msg and "int64" in msg, msg
-    assert not isinstance(ei.value, OverflowError)
+    out = q.query(t).derive("z", q.c("n") + literal).compile()
+    assert out.column("z").to_numpy().tolist() == want
+    assert out.column("z").dtype == "int64"
 
-    with pytest.raises(ValueError) as es:
-        t.column("n") + literal
-    assert str(literal) in str(es.value) and "Fix:" in str(es.value)
+    got = t.column("n") + literal
+    assert got.to_numpy().tolist() == want
+    assert got.dtype == "int64"
 
 
 @pytest.mark.fast
@@ -303,43 +300,41 @@ def test_bigint_literal_inside_the_window_is_still_ordinary_arithmetic(literal):
     ("__sub__", [0, 1, 2]),
     ("__mul__", [1, 0, -1]),
 ])
-def test_int32_left_int64_key_narrows_silently_then_refuses(dunder, wrong):
-    """This one did not raise. It answered, and the answer was wrong.
+def test_int32_left_int64_key_now_computes_exactly(dunder, wrong):
+    """It used to answer a plausible wrong number; now it is exact.
 
-    `ir_map` computes on the LEFT operand's dtype, so the int64 operand is
-    cast to int32 FIRST: 4294967295 -> -1. Then `-1 + -1 == -2`. The correct
-    answer is `[4294967294, 4294967295, 4294967296]` and nothing anywhere
-    says so.
+    `ir_map` computes on the LEFT operand's dtype, so before S14 the int64
+    operand was cast to int32 FIRST: 4294967295 -> -1, and `-1 + -1 == -2`.
+    The promotion matrix casts the int32 operand UP to int64 instead. The
+    wrong answer is recomputed live below from the same fixture.
     """
     op = {"__add__": np.add, "__sub__": np.subtract, "__mul__": np.multiply}[dunder]
     left = NARROW["a"].to_numpy()
     right = NARROW["g"].to_numpy()
     replayed = op(left.astype(np.int32), right.astype(np.int32)).tolist()
     assert replayed == wrong, (replayed, wrong)
-    assert replayed != op(left, right).tolist(), "the oracle must differ"
+    want = op(left, right).tolist()
+    assert replayed != want, "the oracle must differ"
 
-    t = _t(NARROW)
-    with pytest.raises(ValueError) as ei:
-        getattr(t.column("a"), dunder)(t.column("g"))
-    msg = str(ei.value)
-    assert "4294967295" in msg, msg
-    assert "narrow to [-1, -1, -1]" in msg, msg
-    assert "Fix:" in msg and "int64" in msg, msg
+    got = getattr(_t(NARROW).column("a"), dunder)(_t(NARROW).column("g"))
+    assert got.to_numpy().tolist() == want
+    assert got.dtype == "int64"
 
 
 @pytest.mark.fast
 @pytest.mark.parametrize("expr_name", ["add", "sub", "mul"])
-def test_chain_int32_plus_int64_key_narrows_silently_then_refuses(expr_name):
-    """The same narrowing, through the Chain, where it was equally live."""
+def test_chain_int32_plus_int64_key_now_computes_exactly(expr_name):
+    """The same promotion through the Chain, where the narrowing was live."""
     q = _app()
     a, g = q.c("a"), q.c("g")
     expr = {"add": lambda: a + g, "sub": lambda: a - g,
             "mul": lambda: a * g}[expr_name]()
-    with pytest.raises(ValueError) as ei:
-        q.query(_t(NARROW)).derive("z", expr)
-    msg = str(ei.value)
-    assert "int32 column 'a'" in msg and "int64 column 'g'" in msg, msg
-    assert "4294967295" in msg and "Fix:" in msg, msg
+    want = {"add": (NARROW["a"] + NARROW["g"]),
+            "sub": (NARROW["a"] - NARROW["g"]),
+            "mul": (NARROW["a"] * NARROW["g"])}[expr_name].tolist()
+    out = q.query(_t(NARROW)).derive("z", expr).compile()
+    assert out.column("z").to_numpy().tolist() == want
+    assert out.column("z").dtype == "int64"
 
 
 @pytest.mark.fast

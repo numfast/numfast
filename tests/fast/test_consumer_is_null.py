@@ -431,10 +431,13 @@ def test_is_null_mask_is_a_chunkable_node_and_ir_where_stays_absent():
     # the key is the bare op name; `ir_is_null` is the node constructor
     assert hints["series"] is True
     assert hints["is_null"] is True
-    assert len(hints) == 34, len(hints)
-    assert len(caps["ops"]) == 36, len(caps["ops"])
+    assert len(hints) == 39, len(hints)
+    assert len(caps["ops"]) == 41, len(caps["ops"])
     assert "where" not in hints and "ir_where" not in hints
-    assert "fill_null" not in NAMES.V0
+    # S14 Block 5: `fill_null` IS in v0 now, but as a COMPOSITION (is_null +
+    # series + where) -- the `where` op itself is still not a chunkable hint
+    # and no `ir_where` node is emitted by the is_null mask.
+    assert "fill_null" in NAMES.V0
     assert "ir_where" not in [j["op"] for j in chain.jobs()]
     # the answer is an ordinary fully-valid boolean: no sidecar
     mask = chain.compile().column("m")
@@ -445,14 +448,14 @@ def test_is_null_mask_is_a_chunkable_node_and_ir_where_stays_absent():
 # --- the surface bookkeeping ----------------------------------------------
 
 @pytest.mark.fast
-def test_is_null_is_in_v0_and_the_registry_counts_are_47():
+def test_is_null_is_in_v0_and_the_registry_counts_are_57():
     assert "is_null" in NAMES.V0
     assert "is_null" in NAMES.v0_names()
-    assert len(NAMES.V0) == 47, len(NAMES.V0)
-    assert len(NAMES.v0_names()) == 47
+    assert len(NAMES.V0) == 57, len(NAMES.V0)
+    assert len(NAMES.v0_names()) == 57
     assert "window" not in NAMES.V0 and "or_" in NAMES.V0
     assert "rolling" in NAMES.V0
-    assert "fill_null" not in NAMES.V0
+    assert "fill_null" in NAMES.V0  # S14 Block 5
     assert hasattr(_c("v"), "is_null")
 
 

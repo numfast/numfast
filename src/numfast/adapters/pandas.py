@@ -18,7 +18,8 @@ except ImportError as e:
 
 from .._lib.series import Series
 from .._lib.table import Table
-from .numpy import _ingest_1d, _ingest_text, _text_series
+from .numpy import (_ingest_1d, _ingest_text, _text_series, _timestamp_series,
+                    _timestamp_us)
 
 
 def _require_pd():
@@ -71,6 +72,21 @@ def _ingest_ea(kernel, col, name):
     mask = np.ascontiguousarray(col.isna().to_numpy(dtype=bool))
     dtype = col.dtype
     _arrow_col = _arrow_string_col(col)
+    if getattr(dtype, "kind", None) == "M":
+        # DatetimeTZDtype (tz-aware) or ArrowDtype(timestamp): both are
+        # datetime64-shaped EAs. A tz has no model in v1 -> refused by name;
+        # a naive one converts exactly like the plain datetime64 path.
+        tz = getattr(dtype, "tz", None)
+        pa_dtype = getattr(dtype, "pyarrow_dtype", None)
+        if tz is None and pa_dtype is not None:
+            tz = getattr(pa_dtype, "tz", None)
+        if tz is not None:
+            raise ValueError(
+                f"from_pandas: column '{name}' is tz-aware ({dtype}). "
+                "v1 has no timezone model: dropping the offset would change "
+                "the instant. Fix: convert to naive UTC first "
+                "(col.dt.tz_convert('UTC').dt.tz_localize(None)).")
+        return _timestamp_series(kernel, col.to_numpy(), name)
     if isinstance(dtype, pd.StringDtype) or dtype == object or _arrow_col is not None:
         # Arrow-backed fast path (Wave-1 slice 2): hand the underlying
         # Arrow column straight to the C++ dictionary encode -- no
@@ -128,6 +144,12 @@ def _ingest_ea(kernel, col, name):
 
 def _ingest_plain(kernel, col, name):
     arr = col.to_numpy()
+    if arr.dtype.kind == "M":
+        # NaT rides in as NULL through the timestamp converter (mask ANDed).
+        return _timestamp_series(
+            kernel, arr, name,
+            validity=None if not bool(col.isna().to_numpy().any())
+            else np.ascontiguousarray(~col.isna().to_numpy(dtype=bool)))
     if arr.dtype == object or str(arr.dtype.kind) == "U":
         mask = col.isna().to_numpy(dtype=bool)
         if bool(np.asarray(mask).any()):
@@ -235,6 +257,9 @@ def _to_series_pd(s):
     name = s.name
     if s.dtype == "text":
         return _text_to_pd(s, name)
+    if s.dtype == "timestamp":
+        # datetime64[us] with NaT at NULL rows (the logical restore).
+        return pd.Series(s.to_numpy(), name=name)
     vals, valid = s.to_numpy(), s.validity
     if vals.dtype == object and valid is not None:
         # to_numpy() returns object with None for nullable int/bool

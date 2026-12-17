@@ -83,25 +83,27 @@ test("int64 keys join exactly at the boundaries", async () => {
   assert.deepEqual([...r.right.data], [10, 20]);
 });
 
-test("duplicate build keys are refused", async () => {
-  await assert.rejects(exec.join(
+test("duplicate build keys fan out (many-to-many, S14-B4)", async () => {
+  const r = await exec.join(
     S("lk", "int32", new Int32Array([1])),
     S("lv", "int32", new Int32Array([10])),
     S("rk", "int32", new Int32Array([1, 1])),
     S("rv", "int32", new Int32Array([100, 200])),
-  ), /not unique/);
+  );
+  assert.deepEqual([...r.left.data], [10, 10]);
+  assert.deepEqual([...r.right.data], [100, 200]);
 });
 
 test("join refuses bad lanes and shapes", async () => {
   const ok = S("ok", "int32", new Int32Array([1]));
   await assert.rejects(exec.join(ok, ok,
-    S("rk", "int64", new BigInt64Array([1n])), ok), /SAME width/);
+    S("rk", "int64", new BigInt64Array([1n])), ok), /share ONE lane/);
   await assert.rejects(exec.join(ok,
     S("lv", "float64", new Float64Array([1])), ok, ok), /payloads must be int32/);
-  await assert.rejects(exec.join(ok, ok, ok, ok, { how: "outer" }),
+  await assert.rejects(exec.join(ok, ok, ok, ok, { how: "cross" }),
     /how must be/);
   await assert.rejects(exec.join(
-    S("lk", "float64", new Float64Array([1])), ok, ok, ok), /keys must be int32\/int64/);
+    S("lk", "float64", new Float64Array([1])), ok, ok, ok), /a join key is/);
 });
 
 test("empty sides are defined", async () => {

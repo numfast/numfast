@@ -405,6 +405,112 @@ fn join_fill_shard(
     debug_assert_eq!(w, out_keys.len());
 }
 
+/// Many-to-many expansion (S14 Block 4): turn one probe key id per probe row
+/// into the Cartesian (probe row, build position) pairs.
+///
+/// `probe_pos[i]` is the dense unique-key id of probe row `i` (`-1` = miss,
+/// invalid key). `run_counts[p]` is the number of build rows of key `p`.
+/// `starts` is caller scratch of `u + 1` lanes: this pass writes the
+/// exclusive prefix of `run_counts` into it (`starts[0] = 0`,
+/// `starts[u] == build rows`).
+///
+/// `emit_miss != 0` emits one row for a miss (`out_pos = 0`,
+/// `out_valid = 0`), which is what `left`/`right`/`outer` need; `0` drops it
+/// (`inner`). A hit emits one row per build row of that key with
+/// `out_pos = starts[p] + j` and `out_valid = 1`.
+///
+/// Returns the total row count (`>= 0`) the expansion needs. When
+/// `cap < total` nothing is written to the output lanes (only `starts`) and
+/// the caller retries with the exact size; when `cap >= total` exactly
+/// `total` rows are written. `-3` for bad geometry (a `probe_pos` outside
+/// `[-1, u)`, a negative count, or a total that overflows i64).
+#[inline]
+pub fn join_expand(
+    probe_pos: &[i32],
+    n: usize,
+    run_counts: &[i32],
+    u: usize,
+    emit_miss: bool,
+    starts: &mut [i32],
+    out_probe: &mut [i32],
+    out_pos: &mut [i32],
+    out_valid: &mut [u8],
+    cap: usize,
+) -> i64 {
+    debug_assert!(probe_pos.len() >= n);
+    debug_assert!(run_counts.len() >= u);
+    debug_assert!(starts.len() >= u + 1);
+    debug_assert!(out_probe.len() >= cap);
+    debug_assert!(out_pos.len() >= cap);
+    debug_assert!(out_valid.len() >= cap);
+    // Prefix of the build ranges (the counts are small: one lane per key).
+    starts[0] = 0;
+    for p in 0..u {
+        let c = run_counts[p];
+        if c < 0 {
+            return JOIN_GEOM as i64;
+        }
+        match starts[p].checked_add(c) {
+            Some(v) => starts[p + 1] = v,
+            None => return JOIN_GEOM as i64,
+        }
+    }
+    // Pass 1: total (and the probe id range check). A key id with an EMPTY
+    // build range is a miss for emit_miss: the probe row has no partner.
+    let mut total: i64 = 0;
+    for i in 0..n {
+        let p = probe_pos[i];
+        if p >= 0 {
+            let p = p as usize;
+            if p >= u {
+                return JOIN_GEOM as i64;
+            }
+            let len = starts[p + 1] - starts[p];
+            if len > 0 {
+                total += len as i64;
+            } else if emit_miss {
+                total += 1;
+            }
+        } else if p == -1 && emit_miss {
+            total += 1;
+        } else if p != -1 {
+            return JOIN_GEOM as i64;
+        }
+    }
+    if cap < total as usize {
+        return total;
+    }
+    // Pass 2: fill (total is known to fit).
+    let mut w = 0usize;
+    for i in 0..n {
+        let p = probe_pos[i];
+        if p >= 0 {
+            let p = p as usize;
+            let s = starts[p];
+            let e = starts[p + 1];
+            if s == e && emit_miss {
+                out_probe[w] = i as i32;
+                out_pos[w] = 0;
+                out_valid[w] = 0;
+                w += 1;
+            }
+            for q in s..e {
+                out_probe[w] = i as i32;
+                out_pos[w] = q;
+                out_valid[w] = 1;
+                w += 1;
+            }
+        } else if emit_miss {
+            out_probe[w] = i as i32;
+            out_pos[w] = 0;
+            out_valid[w] = 0;
+            w += 1;
+        }
+    }
+    debug_assert_eq!(w, total as usize);
+    total
+}
+
 /// M3 fused INNER over `n` rows, `nthreads` clamped to `[1, 64]`
 /// (0 -> 1). Table lanes `len >= cap`, payload `len >= s`, inputs
 /// `len >= n`, outputs `len >= n` (only first `m` lanes written).
@@ -509,4 +615,74 @@ pub fn join_fused_inner_i32(
         }
     });
     m as i64
+}
+
+#[cfg(test)]
+mod expand_tests {
+    use super::join_expand;
+
+    fn run(pos: &[i32], counts: &[i32], emit_miss: bool, cap: usize)
+        -> (i64, Vec<i32>, Vec<i32>, Vec<u8>) {
+        let u = counts.len();
+        let mut starts = vec![0i32; u + 1];
+        let mut op = vec![0i32; cap];
+        let mut ov = vec![0i32; cap];
+        let mut vv = vec![0u8; cap];
+        let total = join_expand(pos, pos.len(), counts, u, emit_miss,
+                                &mut starts, &mut op, &mut ov, &mut vv, cap);
+        if total < 0 || (total as usize) > cap {
+            return (total, vec![], vec![], vec![]);
+        }
+        op.truncate(total as usize);
+        ov.truncate(total as usize);
+        vv.truncate(total as usize);
+        (total, op, ov, vv)
+    }
+
+    #[test]
+    fn expand_empty_and_prefix() {
+        let (t, p, o, v) = run(&[], &[2, 0, 3], false, 0);
+        assert_eq!((t, p.len(), o.len(), v.len()), (0, 0, 0, 0));
+        // starts is written even with cap 0: checked indirectly by a full run
+        let (t, p, o, v) = run(&[2, 0, 2, 1], &[2, 0, 3], false, 16);
+        assert_eq!(t, 8);
+        assert_eq!(p, vec![0, 0, 0, 1, 1, 2, 2, 2]);
+        assert_eq!(o, vec![2, 3, 4, 0, 1, 2, 3, 4]);
+        assert_eq!(v, vec![1, 1, 1, 1, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn expand_miss_kept_and_dropped() {
+        let (t, p, o, v) = run(&[0, -1, 1], &[2, 1], true, 8);
+        assert_eq!(t, 4);
+        assert_eq!(p, vec![0, 0, 1, 2]);
+        assert_eq!(o, vec![0, 1, 0, 2]);
+        assert_eq!(v, vec![1, 1, 0, 1]);
+        let (t, p, _, _) = run(&[0, -1, 1], &[2, 1], false, 8);
+        assert_eq!(t, 3);
+        assert_eq!(p, vec![0, 0, 2]);
+        // a key id with an EMPTY build range is a miss for emit_miss
+        let (t, p, o, v) = run(&[0, 1], &[2, 0], true, 8);
+        assert_eq!((t, p.len()), (3, 3));
+        assert_eq!(p, vec![0, 0, 1]);
+        assert_eq!(o, vec![0, 1, 0]);
+        assert_eq!(v, vec![1, 1, 0]);
+        let (t, p, _, _) = run(&[0, 1], &[2, 0], false, 8);
+        assert_eq!((t, p), (2, vec![0, 0]));
+    }
+
+    #[test]
+    fn expand_cap_short_writes_nothing() {
+        let (t, p, o, v) = run(&[0, 0], &[3], false, 2);
+        assert_eq!(t, 6);
+        assert!(p.is_empty() && o.is_empty() && v.is_empty());
+    }
+
+    #[test]
+    fn expand_bad_geometry() {
+        assert_eq!(run(&[1], &[1], false, 4).0, -3);   // id >= u
+        assert_eq!(run(&[-2], &[1], false, 4).0, -3);  // id < -1
+        assert_eq!(run(&[0], &[-1], false, 4).0, -3);  // negative count
+        assert_eq!(run(&[0], &[i32::MAX, 1], false, 0).0, -3); // prefix overflow
+    }
 }

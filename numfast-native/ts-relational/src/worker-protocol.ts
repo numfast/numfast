@@ -37,11 +37,11 @@ export interface GroupSpecWire {
 }
 
 export interface JoinWire {
-  leftKeys: SeriesWire;
+  leftKeys: SeriesWire[];
   leftValues: SeriesWire;
-  rightKeys: SeriesWire;
+  rightKeys: SeriesWire[];
   rightValues: SeriesWire;
-  how: "inner" | "left";
+  how: "inner" | "left" | "right" | "outer" | "semi" | "anti";
   name?: string;
 }
 

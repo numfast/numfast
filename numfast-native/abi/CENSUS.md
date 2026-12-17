@@ -1,5 +1,21 @@
 # numfast-native ABI census
 
+> **S14-B7 update (2026-12-17).** The surface is now 213 functions:
+> `nf_ewm_f64` (exponentially weighted mean, S14 Block 7) was added on top of
+> the S14-B6 set `nf_group_var_{i64,f64}` (grouped variance) and
+> `nf_reduce_median_{i32,i64,f32,f64}` (exact median). The shipped WASM
+> rebuilt from this tree is
+> `af931e1d0dab83219c90e4dc7dc34aa848e6735c7e8a139cbb34584d6a48512e`
+> (383139 bytes, 214 exports = 213 functions + 1 memory, 0 imports); the
+> vendored DLL is `7fd806aa...`.
+>
+> **S14-B4 update (2026-12-17).** The surface is now 206 functions:
+> `nf_join_expand_i32` (10 params -> i64) was added for many-to-many join
+> expansion. The shipped WASM rebuilt from this tree is
+> `537a14bd2de17e14dc5cbc5b128879fad52e1ce0f8ea5aec53fc90ef88d62e5b`
+> (356769 bytes, 207 exports = 206 functions + 1 memory, 0 imports); the
+> vendored DLL is `1782d701...`.
+>
 > **S11 update (2026-12-15).** The surface is now 205 functions: `nf_abi_version`
 > (0 params -> i32) was added as the ABI generation handshake. The Python loader
 > (`native_cpu._probe`) and the WASM loader (`bridge.ts` `loadBridge`) read it
@@ -932,7 +948,7 @@ unchecked slice construction inside that symbol's own body.
 | 5 | `counts` | i32 | out | `g` | output buffer of BigInt64Array, g lane(s) (overwritten) |
 | 6 | `g` | i32 | scalar | `-` | group count, i.e. the dense width |
 
-### 4.9 `join` - 7 symbols
+### 4.9 `join` - 8 symbols
 
 #### `nf_join_build` &nbsp;*(6 args, 0 wrapped/unwrapped)*
 
@@ -1157,6 +1173,38 @@ unchecked slice construction inside that symbol's own body.
 | 6 | `pos_out` | i32 | out | `n` | output buffer of BigInt64Array, n lane(s) (overwritten) |
 | 7 | `hit_out` | i32 | out | `n` | output buffer of Uint8Array, n lane(s) (overwritten) |
 | 8 | `nthreads` | i32 | scalar | `-` | thread hint clamped to [1,64]; 0 means 1 |
+#### `nf_join_expand_i32` &nbsp;*(10 args, 0 wrapped/unwrapped)*
+
+- source: `src/lib.rs:1292` (`#[no_mangle]`), origin: literal
+- rust: `nf_join_expand_i32(probe_pos: *const i32, n: usize, run_counts: *const i32, u: usize, emit_miss: i32, starts: *mut i32, out_probe: *mut i32, out_pos: *mut i32, out_valid: *mut u8, cap: usize) -> i64`
+- wasm: `(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i64`
+- js: `(probePosPtr i32, n i32, runCountsPtr i32, u i32, emitMiss i32, startsPtr i32, outProbePtr i32, outPosPtr i32, outValidPtr i32, cap i32) -> bigint`
+- what: many-to-many join expansion: probe key ids x build ranges -> (probe row, build position, valid) triples
+- returns `i64` (bigint): total rows (>= 0); -2 NULL_STATE; -3 bad geometry
+- BigInt: yes (the return)
+- allocates: no
+- result ownership: caller
+- concurrency: reentrant
+- return codes:
+    - `0+` = total output rows
+    - `-2` = NULL_STATE
+    - `-3` = MALFORMED: key id outside [-1, u), negative count, prefix overflow
+- can trap:
+    - a negative or > 2^31-1 length arrives as a huge usize -> slice::from_raw_parts -> TRAP (MEASURED)
+
+| # | name | wasm | dir | len | role |
+|---|---|---|---|---|---|
+| 0 | `probe_pos` | i32 | in | `n` | input buffer of Int32Array, n lane(s) |
+| 1 | `n` | i32 | scalar | `-` | probe row count |
+| 2 | `run_counts` | i32 | in | `u` | input buffer of Int32Array, u lane(s) |
+| 3 | `u` | i32 | scalar | `-` | distinct key id count |
+| 4 | `emit_miss` | i32 | scalar | `-` | 1 keeps one output row for a miss, 0 drops it |
+| 5 | `starts` | i32 | out | `u + 1` | output buffer of Int32Array, u + 1 lane(s) (overwritten) |
+| 6 | `out_probe` | i32 | out | `cap` | output buffer of Int32Array, cap lane(s) (overwritten) |
+| 7 | `out_pos` | i32 | out | `cap` | output buffer of Int32Array, cap lane(s) (overwritten) |
+| 8 | `out_valid` | i32 | out | `cap` | output buffer of Uint8Array, cap lane(s) (overwritten) |
+| 9 | `cap` | i32 | scalar | `-` | output capacity (exact size on the fill call) |
+
 
 ### 4.10 `map` - 9 symbols
 

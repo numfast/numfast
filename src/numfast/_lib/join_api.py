@@ -2,20 +2,21 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Public Join over the packaged kernel (thin, Layer 2).
 
-Keys are int32 (original lane) or int64 (native_i64 lane); payloads stay
-int32-only. Inner and left join with fixed semantics. The hash table is
-built and probed through the existing Join Extension (kernel.alias only:
-join_build / join_inner / join_left plus the `_i64` lane) -- no new
-algorithm, no composite keys, no np.isin substitution. S8 removed the
-NumPy fallback: a missing native symbol is a NAMED RuntimeError, and the
-backend that ran is reported, never hidden.
+The historical one-key join (int32 original lane / int64 native_i64 lane,
+int32 payloads, inner/left) is `_join_simple` and is unchanged. The public
+`join` adds the general lane (S14 Block 4, contract in
+_specs/numfast/S14_B4_JOIN_CONTRACT.md): composite keys, TEXT keys,
+many-to-many, right/outer/semi/anti, through the Join Extension's
+`join_general` - no NumPy join algorithm, no np.isin substitution. S8
+removed the NumPy fallback: a missing native symbol is a NAMED
+RuntimeError, and the backend that ran is reported, never hidden.
 
 Historical: this module was int32-keys-only (`_need_int32` refused int64).
 Superseded by ADR-007 option A -- the `native_i64` lane
 (Relational/Join/_lib/native_i64.py) wired through `_need_i32_i64` and
 `_key_width`; heterogeneous key widths still refuse (both sides must share
-one width), build-side duplicates still refuse, probe order stays
-preserved.
+one width), probe order stays preserved. Build-side duplicates were refused
+until S14 Block 4 made them the documented many-to-many fan-out.
 """
 
 from collections import deque as _deque
@@ -279,8 +280,8 @@ def _survivor_valid_mask(xk, xvalid, survivors):
     return out
 
 
-def join(kernel, left_keys, left_values, right_keys, right_values,
-         how="inner", threads=16, name=None):
+def _join_simple(kernel, left_keys, left_values, right_keys, right_values,
+                 how="inner", threads=16, name=None):
     """Equi-join on ONE key column: inner or left, probe order preserved.
 
     Keys are NumFast Series of int32 or int64 (non-Series -> ValueError
@@ -537,3 +538,185 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     # not return an e2e of its own, so it is measured here.
     result["ms"]["e2e"] = float((_time.perf_counter() - t0) * 1000)
     return result
+
+
+# ---------------------------------------------------------------------------
+# General equi-join (S14 Block 4): composite keys, TEXT keys, many-to-many,
+# right/outer/semi/anti. The one-key int inner/left path above is unchanged
+# and still serves its own calls; anything wider or newer goes to the Join
+# Extension's `join_general`, which runs the same sort/group/expand kernels
+# on every runtime. See _specs/numfast/S14_B4_JOIN_CONTRACT.md.
+# ---------------------------------------------------------------------------
+
+JOIN_HOWS = ("inner", "left", "right", "outer", "semi", "anti")
+
+_KEY_LANES = ("int32", "int64", "bool", "text", "timestamp")
+
+
+def _key_columns(keys, label):
+    """A single Series or a list/tuple of them -> a non-empty list."""
+    if isinstance(keys, Series):
+        return [keys]
+    if isinstance(keys, (list, tuple)):
+        if not keys:
+            raise ValueError(
+                f"join {label} needs at least one key column, got an empty "
+                f"{type(keys).__name__}. Fix: pass one Series.")
+        for i, k in enumerate(keys):
+            if not isinstance(k, Series):
+                raise ValueError(
+                    f"join {label}[{i}] needs a NumFast Series, got "
+                    f"{type(k).__name__}. Fix: pass nf.from_numpy(arr) columns.")
+        return list(keys)
+    raise ValueError(
+        f"join {label} needs a NumFast Series or a list of them, got "
+        f"{type(keys).__name__}. Fix: pass nf.from_numpy(arr).")
+
+
+def _key_lane(series, label):
+    dt = str(series.dtype)
+    if dt not in _KEY_LANES:
+        raise ValueError(
+            f"join {label} key {series.name!r} has dtype {dt!r}; a join key "
+            "is int32/int64/bool/text/timestamp. Fix: encode it first "
+            "(float has no join-key semantics).")
+    return dt
+
+
+def _key_record(series, lane):
+    """One key column as the engine's record (values, validity, dictionary)."""
+    if lane == "text":
+        side = series._sidecar["values"]
+        dictionary = side.to_list() if hasattr(side, "to_list") else list(side)
+        return {"values": np.asarray(series._values),
+                "validity": series.validity, "dictionary": dictionary}
+    if lane == "timestamp":
+        return {"values": np.asarray(series.to_numpy_view()),
+                "validity": series.validity, "dictionary": None}
+    vals, valid = _valid_values(series, dtype=np.int64)
+    return {"values": vals, "validity": valid, "dictionary": None}
+
+
+def _as_bool_or_none(valid):
+    return None if valid is None else np.asarray(valid, dtype=bool)
+
+
+def _wrap_key(kernel, pair, lane, dictionary, name):
+    """(values int64, valid u8|None) -> the Series of the original lane."""
+    vals, valid = pair
+    vb = _as_bool_or_none(valid)
+    if lane == "text":
+        return Series(kernel, name, np.asarray(vals, dtype=np.int32), "text",
+                      validity=vb, sidecar={"values": dictionary})
+    if lane == "bool":
+        return Series(kernel, name, np.asarray(vals).astype(bool), "bool",
+                      validity=vb)
+    if lane == "timestamp":
+        return Series(kernel, name, np.asarray(vals, dtype=np.int64),
+                      "timestamp", validity=vb)
+    if lane == "int32":
+        return Series(kernel, name, np.asarray(vals, dtype=np.int32), "int32",
+                      validity=vb)
+    return Series(kernel, name, np.asarray(vals, dtype=np.int64), "int64",
+                  validity=vb)
+
+
+def join(kernel, left_keys, left_values, right_keys, right_values,
+         how="inner", threads=16, name=None):
+    """Equi-join: one key column or a composite key, inner/left/right/outer/
+    semi/anti. The one-key int32/int64 inner/left contract is exactly the
+    historical one (see `_join_simple`); every other shape runs the general
+    lane, documented in `_specs/numfast/S14_B4_JOIN_CONTRACT.md`.
+
+    Keys: Series or a list of Series, lanes int32/int64/bool/text/timestamp
+    (per column, both sides the same lane). Payloads stay one int32 column
+    per side. Many-to-many is allowed (a non-unique build side fans out one
+    output row per matching build row, build order preserved). Invalid key
+    rows never match (SQL semantics, not pandas NaN-matches-NaN). Row order:
+    probe order everywhere except `right` (build order) and `outer` (the
+    left rows, then the build-only rows in build order).
+    """
+    if how not in JOIN_HOWS:
+        raise ValueError(
+            f"join how must be one of {'/'.join(JOIN_HOWS)}, got {how!r}. "
+            "Fix: pass one of the documented joins.")
+    if isinstance(threads, bool) or not isinstance(threads, int) \
+            or threads < 1:
+        raise ValueError(
+            f"join threads must be a positive int, got {threads!r}. "
+            "Fix: pass threads=16.")
+    lk = _key_columns(left_keys, "left_keys")
+    rk = _key_columns(right_keys, "right_keys")
+    _need_series("left_values", left_values)
+    _need_series("right_values", right_values)
+    if len(lk) != len(rk):
+        raise ValueError(
+            f"join needs the same key column count on both sides, got "
+            f"{len(lk)} left and {len(rk)} right. Fix: pass matching key "
+            "lists.")
+    ldt = [_key_lane(k, "left") for k in lk]
+    rdt = [_key_lane(k, "right") for k in rk]
+    for i, (a, b) in enumerate(zip(ldt, rdt)):
+        if a == b:
+            continue
+        if a == "text" or b == "text":
+            raise ValueError(
+                f"join key column {i} is TEXT on one side and "
+                f"{b if a == 'text' else a} on the other. Fix: join columns "
+                "of the same logical type (text joins text only).")
+        raise ValueError(
+            f"join key column {i}: left is {a} and right is {b}; both sides "
+            "of one key column must share ONE lane (int32+int32, int64+int64, "
+            "bool+bool, text+text, timestamp+timestamp). Fix: cast one side.")
+    n = len(lk[0])
+    m = len(rk[0])
+    if any(len(k) != n for k in lk) or len(left_values) != n:
+        raise ValueError(
+            f"join probe keys/values length mismatch: key columns "
+            f"{[len(k) for k in lk]} vs values {len(left_values)}. "
+            "Fix: pass equal-length Series.")
+    if any(len(k) != m for k in rk) or len(right_values) != m:
+        raise ValueError(
+            f"join build keys/values length mismatch: key columns "
+            f"{[len(k) for k in rk]} vs values {len(right_values)}. "
+            "Fix: pass equal-length Series.")
+
+    # The historical fast path: one int key, inner/left, unique build side.
+    # A non-unique build side is now a supported many-to-many join instead of
+    # an error, so the documented "not unique" ValueError falls through.
+    if (len(lk) == 1 and ldt[0] in ("int32", "int64")
+            and how in ("inner", "left")):
+        try:
+            return _join_simple(kernel, lk[0], left_values, rk[0],
+                                right_values, how=how, threads=threads,
+                                name=name)
+        except ValueError as e:
+            if "not unique" not in str(e):
+                raise
+
+    t0 = _time.perf_counter()
+    lrec = [_key_record(k, dt) for k, dt in zip(lk, ldt)]
+    rrec = [_key_record(k, dt) for k, dt in zip(rk, rdt)]
+    lv, _lvalid = _valid_values(left_values)
+    rv, _rvalid = _valid_values(right_values)
+    res = kernel.alias["join_general"](lrec, (lv, None), rrec, (rv, None), how)
+    dicts = res["dictionaries"]
+    key_series = [_wrap_key(kernel, pair, dt, d, k.name)
+                  for pair, dt, d, k in zip(res["keys"], ldt, dicts, lk)]
+    out = {"keys": key_series[0] if len(key_series) == 1 else key_series}
+    if res.get("left") is not None:
+        vals, valid = res["left"]
+        out["left"] = Series(kernel, left_values.name,
+                             np.asarray(vals, dtype=np.int32), "int32",
+                             validity=_as_bool_or_none(valid))
+    if res.get("right") is not None:
+        vals, valid = res["right"]
+        out["right"] = Series(kernel, right_values.name,
+                              np.asarray(vals, dtype=np.int32), "int32",
+                              validity=_as_bool_or_none(valid))
+    if res.get("valid") is not None:
+        out["valid"] = Series(kernel, (name or lk[0].name) + "#valid",
+                              np.asarray(res["valid"], dtype=bool), "bool")
+    out["backend"] = "join-general (shared key ids, range expansion)"
+    out["ms"] = {"e2e": float((_time.perf_counter() - t0) * 1000)}
+    return out

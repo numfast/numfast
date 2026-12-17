@@ -16,8 +16,9 @@ from pathlib import Path
 
 from nfix import Column, OPS, write_record
 from oracle import (
-    astype, compare_values, cumsum_values, filter_rows, gather_cols, group,
-    is_null, isin, join, lookup, rolling,
+    astype, compare_values, cumsum_values, datetime_extract, filter_rows,
+    gather_cols, group,
+    is_null, isin, join, lookup, rolling, map_lane as oracle_map_lane,
     map_values, mask_not, mask_values, promote, reduce_value, shift_values,
     sort_perm, sort_perm_multi, valid_mask, where_values,
 )
@@ -33,21 +34,11 @@ def mask_of(col):
     return col.validity
 
 
-def map_out_dtype(source, fn, other_dtype):
-    if fn in ("add", "sub", "mul"):
-        return source
-    if fn in ("div", "pow"):
-        if source in ("int32", "int64", "bool"):
-            return "float64" if source == "bool" else source
-        return "float64"
-    # floor_div / mod
-    if source == "int32" and other_dtype == "scalar-float":
-        return "float64"
-    if source == "int64" and other_dtype == "scalar-float":
-        return "float64"
-    if source in ("float32", "float64"):
-        return source
-    return promote(source, "int64" if other_dtype == "scalar-int" else "float64")
+def map_out_dtype(source, fn, other_dtype, other):
+    """Result lane of one map (S14 promotion contract)."""
+    if fn == "div":
+        return "float64"          # truediv is always float64
+    return oracle_map_lane(source, other_dtype, other)
 
 
 def apply_pre(columns, pre):
@@ -89,9 +80,17 @@ def apply_pre(columns, pre):
 
 
 def run_case(op, params, inputs):
+    if op == "text" and params.get("pre"):
+        # S14 Block 8: a text expression in the CURRENT row space - the same
+        # sort/filter/slice the public chain runs first.
+        inputs = apply_pre(inputs, params["pre"])
     cols = {c.name: c for c in inputs}
     if op == "identity":
         return list(inputs)
+    if op == "cast":
+        a = cols[params["source"]]
+        vals = [astype(v, params["dtype"]) for v in a.values]
+        return [Column(params["out"], params["dtype"], vals, mask_of(a))]
     if op == "map_scalar":
         a = cols[params["source"]]
         sd = a.dtype
@@ -99,14 +98,14 @@ def run_case(op, params, inputs):
         kind = "scalar-int" if isinstance(val, int) and not isinstance(val, bool) \
             else "scalar-float" if isinstance(val, float) else str
         vals = map_values(sd, a.values, kind, val, params["fn"])
-        return [Column(params["out"], map_out_dtype(sd, params["fn"], kind),
+        return [Column(params["out"], map_out_dtype(sd, params["fn"], kind, val),
                        vals, mask_of(a))]
     if op == "map_array":
         a, b = cols[params["left"]], cols[params["right"]]
         vals = map_values(a.dtype, a.values, b.dtype, b.values, params["fn"])
         v = valid_mask(a)
         w = valid_mask(b)
-        return [Column(params["out"], map_out_dtype(a.dtype, params["fn"], b.dtype),
+        return [Column(params["out"], map_out_dtype(a.dtype, params["fn"], b.dtype, b.values),
                        vals, [min(x, y) for x, y in zip(v, w)])]
     if op == "compare_scalar":
         a = cols[params["source"]]
@@ -197,7 +196,8 @@ def run_case(op, params, inputs):
                               col.dictionary))
         return out
     if op == "group":
-        return group(inputs, params["keys"], params["aggs"])
+        return group(inputs, params["keys"], params["aggs"],
+                     params.get("ddof", 0))
     if op == "join":
         return join(inputs, params.get("how", "inner"))
     if op == "lookup":
@@ -264,6 +264,12 @@ def run_case(op, params, inputs):
         # S13: validity as a value, read AFTER the optional row-space pre-op.
         return is_null(apply_pre(inputs, params.get("pre")), params["source"],
                        params["out"])
+    if op == "datetime":
+        # S14 Block 3: a calendar field of a timestamp, read in the CURRENT
+        # row space (the same sort/filter/slice pre-op as is_null).
+        return datetime_extract(apply_pre(inputs, params.get("pre")),
+                                params["source"], params["component"],
+                                params["out"])
     if op == "reduce":
         a = cols[params["source"]]
         r = reduce_value(a.dtype, a.values, valid_mask(a), params["op"],
@@ -272,7 +278,7 @@ def run_case(op, params, inputs):
             dtype = "int64"
         elif params["op"] == "sum":
             dtype = "float64" if a.dtype in ("float32", "float64") else "int64"
-        elif params["op"] in ("mean", "var", "std"):
+        elif params["op"] in ("mean", "var", "std", "median"):
             dtype = "float64"
         elif r != r and isinstance(r, float):
             dtype = "float64"
@@ -339,6 +345,12 @@ NULL_MASK = Column("m", "bool", [1, 0, 1, 1], validity=[1, 0, 1, 1])
 
 NUM_TABLE = [INT32, I64, F32, F64, BOOL, TEXT]
 
+#: Datetime fixture: 2024-01-02 03:04:05, 1969-12-31 23:59:59.5, leap day
+#: 2000-02-29, a NULL row and the epoch - positive, negative and absent.
+DT_MIX = Column("ts", "timestamp",
+                [1704150000000000, -500000, 951782400000000, 0, 0],
+                validity=[1, 1, 1, 0, 1])
+
 CASES = [
     # series identity over every lane
     ("identity", "identity_all_lanes", {}, NUM_TABLE),
@@ -347,7 +359,7 @@ CASES = [
                                   "out": "m"}, [INT32]),
     ("map_scalar", "map_mul_i64", {"fn": "mul", "value": 3, "source": "l",
                                   "out": "m"}, [I64]),
-    ("map_scalar", "map_div_i32_rint", {"fn": "div", "value": 2,
+    ("map_scalar", "map_div_i32_true", {"fn": "div", "value": 2,
                                        "source": "i", "out": "m"}, [INT32]),
     ("map_scalar", "map_add_f32", {"fn": "add", "value": 1.5, "source": "f",
                                   "out": "m"}, [F32]),
@@ -358,6 +370,23 @@ CASES = [
      [INT32, I64]),
     ("map_array", "map_mul_f32", {"fn": "mul", "left": "f", "right": "f",
                                  "out": "m"}, [F32]),
+    # cast (S14): every conversion pair whose edge is worth pinning
+    ("cast", "cast_i32_f64", {"dtype": "float64", "source": "i",
+                             "out": "m"}, [INT32]),
+    ("cast", "cast_i64_f64", {"dtype": "float64", "source": "l",
+                             "out": "m"}, [I64]),
+    ("cast", "cast_f64_i32", {"dtype": "int32", "source": "d",
+                             "out": "m"}, [F64]),
+    ("cast", "cast_f64_bool", {"dtype": "bool", "source": "d",
+                              "out": "m"}, [F64]),
+    ("cast", "cast_bool_i64", {"dtype": "int64", "source": "b",
+                              "out": "m"}, [BOOL]),
+    ("cast", "cast_f32_f64", {"dtype": "float64", "source": "f",
+                             "out": "m"}, [F32]),
+    ("cast", "cast_f64_f32", {"dtype": "float32", "source": "d",
+                             "out": "m"}, [F64]),
+    ("cast", "cast_i32_bool", {"dtype": "bool", "source": "i",
+                              "out": "m"}, [INT32]),
     # compare
     ("compare_scalar", "cmp_i32_gt", {"op": ">", "value": 0, "source": "i",
                                      "out": "p"}, [INT32]),
@@ -824,6 +853,32 @@ CASES = [
      {"fn": "equals", "needle": "", "source": "t", "out": "o"}, [TEXT_U]),
     ("text", "text_equals_hit",
      {"fn": "equals", "needle": "abc", "source": "t", "out": "o"}, [TEXT_U]),
+    # ---- S14 Block 8: a text expression AFTER a row-space change ----------
+    # The dictionary rides the codes through sort/filter/slice, so the answer
+    # is the CURRENT rows' values, decoded through the column's OWN (unsorted
+    # here) dictionary - never the source order and never another dictionary.
+    ("text", "text_len_after_sort",
+     {"fn": "length", "needle": None, "source": "t", "out": "o",
+      "pre": {"op": "sort", "keys": ["r"]}},
+     [TEXT_U, Column("r", "int32", [30, 10, 20, 40, 50])]),
+    ("text", "text_contains_after_filter",
+     {"fn": "contains", "needle": "é", "source": "t", "out": "o",
+      "pre": {"op": "filter",
+              "predicate": {"source": "r", "op": ">", "value": 15}}},
+     [TEXT_U, Column("r", "int32", [5, 15, 25, 35, 45])]),
+    ("text", "text_eq_after_slice",
+     {"fn": "equals", "needle": "", "source": "t", "out": "o",
+      "pre": {"op": "slice", "limit": 3, "offset": 1}}, [TEXT_U]),
+    ("text", "text_starts_unsorted_dict_after_sort",
+     {"fn": "startswith", "needle": "a", "source": "t", "out": "o",
+      "pre": {"op": "sort", "keys": ["t"]}},
+     [Column("t", "text", [0, 1, 0, 2], dictionary=["m", "a", "z"]),
+      Column("r", "int32", [4, 3, 2, 1])]),
+    ("text", "text_endswith_after_sort",
+     {"fn": "endswith", "needle": "x", "source": "t", "out": "o",
+      "pre": {"op": "sort", "keys": ["r"], "desc": True}},
+     [Column("t", "text", [0, 1, 2, 1], dictionary=["qx", "x", ""]),
+      Column("r", "int32", [1, 2, 3, 4])]),
     # unique (S11 Block 3): i32, i64 extremes, NULL rows
     ("unique", "unique_i32", {"source": "k", "out": "k"},
      [Column("k", "int32", [3, 1, 3, 2, 1])]),
@@ -985,6 +1040,58 @@ CASES = [
     ("is_null", "is_null_text", {"source": "t", "out": "n"},
      [Column("t", "text", [0, 1, 2], validity=[1, 0, 1],
              dictionary=["b", "a", "c"])]),
+    # ---- datetime (S14 Block 3): calendar fields of a timestamp ----------
+    # 2024-01-02T... , 1969-12-31T23:59:59.5, 2000-02-29 (leap), NULL, epoch.
+    ("datetime", "datetime_year",
+     {"source": "ts", "out": "y", "component": "year"}, [DT_MIX]),
+    ("datetime", "datetime_month",
+     {"source": "ts", "out": "mo", "component": "month"}, [DT_MIX]),
+    ("datetime", "datetime_day",
+     {"source": "ts", "out": "d", "component": "day"}, [DT_MIX]),
+    ("datetime", "datetime_hour",
+     {"source": "ts", "out": "h", "component": "hour"}, [DT_MIX]),
+    ("datetime", "datetime_minute",
+     {"source": "ts", "out": "mi", "component": "minute"}, [DT_MIX]),
+    ("datetime", "datetime_second",
+     {"source": "ts", "out": "se", "component": "second"}, [DT_MIX]),
+    # The answer is read in the CURRENT row space: sorted by v, the calendar
+    # fields must follow the permuted rows, not the source order.
+    ("datetime", "datetime_after_sort",
+     {"source": "ts", "out": "y", "component": "year",
+      "pre": {"op": "sort", "keys": ["v"]}},
+     [DT_MIX, Column("v", "int32", [30, 10, 20, 40, 50])]),
+    # ---- statistical aggregates (S14 Block 6) ----------------------------
+    # group var/std, ddof 0 (the project default) over an int measure with
+    # NULLs: a group with one observation has var 0, an all-NULL group NaN.
+    ("group", "group_var_std_i32",
+     {"keys": ["k"], "aggs": {"v": ["var", "std", "count"]}, "ddof": 0},
+     [Column("k", "int32", [1, 1, 1, 2, 2, 3]),
+      Column("v", "int32", [1, 2, 4, 10, 12, 7], validity=[1, 1, 1, 1, 1, 0])]),
+    # ... ddof 1, float measure with a NaN (skipped) and an empty group:
+    # k <= ddof answers NaN.
+    ("group", "group_var_std_f64_ddof1",
+     {"keys": ["k"], "aggs": {"d": ["var", "std"]}, "ddof": 1},
+     [Column("k", "int32", [2, 1, 2, 1, 3]),
+      Column("d", "float64", [1.5, 2.0, float("nan"), 4.0, 0.0],
+             validity=[1, 1, 1, 1, 0])]),
+    # ... int64 measure above 2^53: the exact-moments lane.
+    ("group", "group_var_i64_exact",
+     {"keys": ["k"], "aggs": {"l": ["var", "std"]}},
+     [Column("k", "int32", [1, 1, 2, 2]),
+      Column("l", "int64", [2 ** 60, 2 ** 60 + 2, I64_MAX, I64_MIN])]),
+    # reduce median: odd (middle value), even (exact midpoint), NaN + NULL
+    # skipped, int64 above 2^53, and an all-NULL column (NaN).
+    ("reduce", "reduce_median_i32_odd", {"op": "median", "source": "i"},
+     [Column("i", "int32", [3, 1, 2])]),
+    ("reduce", "reduce_median_i32_even", {"op": "median", "source": "i"},
+     [Column("i", "int32", [4, 1, 3, 2])]),
+    ("reduce", "reduce_median_f64_gaps", {"op": "median", "source": "d"},
+     [Column("d", "float64", [1.0, float("nan"), 5.0, 3.0, 0.0],
+             validity=[1, 1, 1, 0, 1])]),
+    ("reduce", "reduce_median_i64_boundary", {"op": "median", "source": "l"},
+     [Column("l", "int64", [I64_MAX, I64_MIN, 2 ** 53 + 1, -(2 ** 53) - 1])]),
+    ("reduce", "reduce_median_all_null", {"op": "median", "source": "i"},
+     [Column("i", "int32", [7, 8], validity=[0, 0])]),
 ]
 
 

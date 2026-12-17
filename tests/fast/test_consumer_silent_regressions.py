@@ -725,38 +725,42 @@ def _float_table():
 
 
 @pytest.mark.fast
-def test_truediv_on_an_integer_left_operand_refuses_loudly():
+def test_truediv_on_an_integer_left_operand_answers_the_true_quotient():
+    """S14: truediv always promotes both operands to float64.
+
+    The frozen driver's div lane computes in float64 and then ROUNDS the
+    quotient back to the LEFT integer dtype (cpu.py:3109-3111); with no
+    promotion verb the facade used to refuse rather than lie. The facade now
+    inserts an explicit float64 cast, so the answer is the true quotient -
+    the old rounding is recomputed live below and shown to differ.
+    """
     import numfast as nf
+    import numpy as np
     import pandas as pd
     q = nf.app()
     t = _int_table()
-    for expr in (q.c("a") / q.c("b"), q.c("a") / 2, q.c("a") / 2.0):
-        with pytest.raises(ValueError) as err:
-            t.query().derive("r", expr).compile()
-        msg = str(err.value)
-        assert "ROUNDS THE QUOTIENT BACK" in msg
-        assert "cpu.py:3109-3111" in msg
-        assert "FROZEN" in msg
-        assert "no dtype-promotion verb" in msg
-    # a DERIVED left operand has no declared dtype, so v0 refuses rather than
-    # guess -- and says which of the two reasons applies
-    with pytest.raises(ValueError) as err:
-        t.query().derive("r", q.c("a").mul(2) / q.c("b")).compile()
-    assert "no declared dtype" in str(err.value)
-    assert "cpu.py:3109-3111" in str(err.value)
-    assert "no dtype-promotion verb" in str(err.value)
-    # the pre-fix answer, spelled out: pandas gives [0.5, 1.0, 1.5]
+    old = np.rint(np.array([1, 2, 3], dtype=np.float64) / 2).astype(np.int64)
+    assert old.tolist() == [0, 1, 2]          # the pre-fix answer, recomputed
     assert (pd.Series([1, 2, 3]) / 2).tolist() == [0.5, 1.0, 1.5]
+    sa, sb = pd.Series([1, 2, 3]), pd.Series([4, 5, 6])
+    for expr, oracle in ((q.c("a") / q.c("b"), sa / sb),
+                         (q.c("a") / 2, sa / 2),
+                         (q.c("a") / 2.0, sa / 2.0),
+                         (q.c("a").mul(2) / q.c("b"), (sa * 2) / sb)):
+        col = t.query().derive("r", expr).compile().column("r")
+        assert col.dtype == "float64", expr
+        assert col.to_numpy().tolist() == oracle.tolist(), expr
 
 
 @pytest.mark.fast
-def test_truediv_refuses_before_any_node_is_emitted():
+def test_truediv_emits_one_cast_and_one_map_not_a_copy_chain():
+    """The promotion is one cast node over the operand, then the map."""
     import numfast as nf
     q = nf.app()
-    ch = _int_table().query()
-    with pytest.raises(ValueError, match="ROUNDS THE QUOTIENT BACK"):
-        ch.derive("r", q.c("a") / 2)
-    assert ch.jobs() == [], ch.jobs()
+    ch = _int_table().query().derive("r", q.c("a") / 2)
+    ops = [j["op"] for j in ch.jobs()]
+    assert ops == ["series", "cast", "map"], ops
+    assert ch.jobs()[1]["params"] == {"dtype": "float64"}
 
 
 @pytest.mark.fast
@@ -776,18 +780,21 @@ def test_truediv_with_a_float_left_operand_still_works_and_matches_pandas():
 
 
 @pytest.mark.fast
-def test_truediv_refusal_does_not_change_the_column_dtype():
-    """The forbidden workaround: materialising a float64 copy of the column
-    would make its dtype depend on which expression consumed it. A refused
-    division must leave the chain and the source column exactly as they were."""
+def test_truediv_does_not_change_the_source_column_dtype():
+    """Promotion is a node in the DAG, not a mutation of the column.
+
+    A division must leave the source column exactly as it was: the cast is a
+    separate buffer, so a chain that divides `a` cannot change what `a`
+    means for the next expression.
+    """
     import numfast as nf
     q = nf.app()
     t = _int_table()
     assert t.column("a").dtype == "int64"
-    with pytest.raises(ValueError):
-        t.query().derive("r", q.c("a") / 2)
+    out = t.query().derive("r", q.c("a") / 2).compile()
+    assert out.column("r").dtype == "float64"
     assert t.column("a").dtype == "int64"
-    assert t.query().compile().column("a").to_numpy().tolist() == [1, 2, 3]
+    assert out.column("a").to_numpy().tolist() == [1, 2, 3]
 
 
 # --- 8. or_ is in v0 (Kleene); and_ / not_ are correct ------------------
@@ -812,7 +819,7 @@ def test_or_and_rolling_in_v0_and_window_verb_still_absent():
     assert "or_" in V0
     assert "window" not in V0
     assert "rolling" in V0
-    assert len(V0) == 47, len(V0)
+    assert len(V0) == 57, len(V0)
     # `is_null` is a null test (a hard True/False on every row), NOT a
     # negation; `where` is a row-wise select and neither. See tests/fast/
     # test_consumer_is_null.py::test_is_null_is_not_the_negation_of_a_predicate
@@ -893,6 +900,6 @@ def test_every_v0_name_is_reachable_by_a_real_attribute_lookup():
                   if not any(hasattr(carrier, name)
                              for carrier in carriers.values())]
     assert not unresolved, unresolved
-    assert len(V0) == 47, len(V0)
+    assert len(V0) == 57, len(V0)
     # the split the counts in names.py assert, re-derived from the objects
-    assert len(V0 - _NOT_CHAIN) == 33, len(V0 - _NOT_CHAIN)
+    assert len(V0 - _NOT_CHAIN) == 43, len(V0 - _NOT_CHAIN)

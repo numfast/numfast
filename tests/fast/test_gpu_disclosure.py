@@ -10,22 +10,23 @@ missing operation.
 
 What was missing was the DISCLOSURE. `nf.app().capabilities()` returned the
 cpu_capability record only -- 33 ops, no GPU key -- so a user of `nf.*` could
-not learn which 15 ops are on the GPU, could not get the 18 CPU-only names as
+not learn which 15 ops are on the GPU, could not get the 26 CPU-only names as
 a list, and could not see which backend produced a result. `gpu_capability`
 existed in the kernel alias and was in neither `nf.__all__` nor `App`, and
 `repr(Series)` read `Series('v', int32[100])`: shape and dtype, and nothing
 about which backend produced the data.
 
 Every count here is MEASURED AT RUN TIME, not asserted from a document. The
-headline numbers (15 of 33, 18 CPU-only) are asserted so a change in either
+headline numbers (15 of 41, 26 CPU-only) are asserted so a change in either
 set fails loudly instead of silently rewriting the published claim -- but they
 are also cross-checked against the two capability records, so the assertion
 and the derivation cannot drift apart.
 
-NO GPU KERNELS WERE ADDED. The split is disclosed, not widened: 10 of the 18
-are blocked on global ordering or sequential dependency rather than on kernel
-absence, so adding kernels would not move the headline and is not a
-publication task.
+NO GPU KERNELS WERE ADDED. The split is disclosed, not widened: the CPU-only
+set is not a kernel-absence list -- some operations are blocked on global
+ordering or sequential dependency, others on a host-side string domain or
+explicit float64 lanes -- so adding kernels would not move the headline and is
+not a publication task.
 """
 
 import numpy as np
@@ -99,12 +100,19 @@ def _has_gpu_extension():
 # graph -- not about the op's data path.
 
 def _series_jobs(alias):
-    """op -> jobs list, for all 21 CPU-only operations."""
+    """op -> jobs list, for all 26 CPU-only operations."""
     i32 = [3, 1, 2]
     f32 = np.array([1.0, 2.0, 3.0], dtype=np.float32)
     ser = lambda tag, v, d="int32": alias["ir_series"](tag, v, d)
     codes = ser("c", [0, 1, 2])
     return {
+        "cast": [ser("s", i32), alias["ir_cast"]("x", "s", "float64")],
+        "datetime_extract": [ser("s", i32, "int64"),
+                             alias["ir_datetime_extract"]("x", "s", "year")],
+        "ewm_agg": [ser("s", f32, "float32"),
+                    alias["ir_ewm_agg"]("x", "s", 0.5, True, 0)],
+        "expanding_agg": [ser("s", i32),
+                          alias["ir_expanding_agg"]("x", "s", 0, 1)],
         "encode_pattern": [ser("s", i32),
                            alias["ir_encode_pattern"]("x", ["a1", "a2", "a3"], "a")],
         "group_count_distinct": [ser("v", i32), ser("k", [0, 0, 1]),
@@ -122,6 +130,8 @@ def _series_jobs(alias):
         "text_contains": [codes, alias["ir_text_contains"]("x", "c", "a")],
         "text_endswith": [codes, alias["ir_text_endswith"]("x", "c", "a")],
         "text_equals": [codes, alias["ir_text_equals"]("x", "c", "a")],
+        "text_decode": [codes,
+                        alias["ir_text_decode"]("x", "c", ["a", "b", "c"])],
         "text_length": [codes, alias["ir_text_length"]("x", "c")],
         "text_regex_replace": [codes, alias["ir_text_regex_replace"](
             "x", "c", "a", "b")],
@@ -143,7 +153,7 @@ def _series_jobs(alias):
 def test_capabilities_report_the_gpu_op_count():
     """FAILS BEFORE: capabilities() had no gpu_op_count key at all.
 
-    The disclosure is the whole point -- 15 of 35, stated by a public call --
+    The disclosure is the whole point -- 15 of 41, stated by a public call --
     so the count is asserted AND derived, from the two live capability
     records. If a kernel is added to one set and not the other, both halves
     fail together instead of the published sentence quietly going stale.
@@ -152,9 +162,9 @@ def test_capabilities_report_the_gpu_op_count():
     caps = nf.app().capabilities()
     gpu = nf.gpu_capabilities()
 
-    assert caps["op_count"] == 36, caps["op_count"]
+    assert caps["op_count"] == 41, caps["op_count"]
     assert caps["gpu_op_count"] == 15, caps["gpu_op_count"]
-    assert caps["cpu_only_op_count"] == 21, caps["cpu_only_op_count"]
+    assert caps["cpu_only_op_count"] == 26, caps["cpu_only_op_count"]
 
     # derived, not asserted: the numbers must follow the records
     assert caps["op_count"] == len(caps["ops"])
@@ -192,10 +202,14 @@ def test_cpu_only_ops_are_named_and_complete():
     import numfast as nf
     caps = nf.app().capabilities()
     expected = [
-        "encode_pattern", "group_count_distinct", "is_null", "isin", "lookup",
+        "cast", "datetime_extract", "encode_pattern", "ewm_agg",
+        "expanding_agg", "group_count_distinct",
+        "is_null", "isin",
+        "lookup",
         "map_round", "rng_compat", "rng_fill_f64", "rng_permutation",
         "rng_sample_no_replace", "rolling_agg", "rolling_sum", "text_contains",
-        "text_endswith", "text_equals", "text_length", "text_regex_replace",
+        "text_decode", "text_endswith", "text_equals", "text_length",
+        "text_regex_replace",
         "text_startswith", "unique", "unique_inverse", "where",
     ]
     assert caps["cpu_only_ops"] == expected
@@ -278,7 +292,7 @@ def test_gpu_capabilities_is_on_the_public_surface():
 def test_every_cpu_only_op_is_a_named_gpu_blocker():
     """Locks the G3 clause the disclosure now makes in public.
 
-    For all 21, without exception: `select_backend` names the op as an
+    For all 26, without exception: `select_backend` names the op as an
     `op:<name>` blocker, and `evaluate(graph, 'gpu', n)` raises RuntimeError
     whose message CONTAINS that `op:<name>`. A silent CPU fallback would
     return a value instead of raising, and a raise that did not name the op
@@ -315,7 +329,7 @@ def test_every_cpu_only_op_is_a_named_gpu_blocker():
 def test_backend_gpu_on_a_cpu_only_op_is_an_error_not_a_cpu_result():
     """The public verb, not the raw alias: nf.rng_compat under backend='gpu'.
 
-    `rng_compat` is one of the 18. Asked for the GPU it must raise, and the
+    `rng_compat` is one of the 26. Asked for the GPU it must raise, and the
     message must name the op -- through the packaged surface a user actually
     calls, not only through kernel.alias.
     """

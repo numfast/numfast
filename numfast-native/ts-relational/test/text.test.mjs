@@ -88,15 +88,26 @@ test("chain methods lower to the shared text nodes", async () => {
   assert.deepEqual([...out.column("pre").data], [0, 1, 0]);
 });
 
-test("a text expression after a row-changing op is a named refusal", async () => {
+test("a text expression after a row-changing op reads the CURRENT row space", async () => {
+  // S14 Block 8: filter/sort/limit keep codes and dictionary together, so the
+  // text expression decodes at execute time through the column's own
+  // dictionary - never the source order, never another dictionary.
   const nf = await import("../dist/index.js");
   const app = await nf.app();
   const table = new nf.Table({
     t: textSeries("t", ["b", "a"], ["a", "b"]),
+    v: new nf.Series("v", "int32", new Int32Array([2, 1])),
   });
-  const q = app.query(table).filter(app.c("t").eq("b"));
-  assert.throws(() => q.derive("len", app.c("t").strLen()),
-    /after filter\/sort\/limit is not in this slice/);
+  const filtered = app.query(table).filter(app.c("t").eq("b"));
+  const len = await filtered.derive("len", app.c("t").strLen()).toTable();
+  assert.deepEqual([...len.column("len").data], [1]); // only "b"
+  const sorted = app.query(table).sort("v", { desc: true });
+  const hit = await sorted.derive("h", app.c("t").strEq("a")).toTable();
+  // sorted by v descending: "b" (2), "a" (1)
+  assert.deepEqual([...hit.column("h").data], [0, 1]);
+  const limited = app.query(table).limit(1);
+  const hit2 = await limited.derive("h", app.c("t").strContains("b")).toTable();
+  assert.deepEqual([...hit2.column("h").data], [1]);
 });
 
 test("a text expression on a non-text column is refused", async () => {

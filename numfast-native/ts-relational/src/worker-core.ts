@@ -45,6 +45,7 @@ const REQUIRED = [
 export const OPS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
   series: ["series"],
   map: ["map"],
+  cast: ["cast"],
   compare: ["compare"],
   mask: ["mask"],
   where: ["where"],
@@ -55,10 +56,11 @@ export const OPS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
   cumsum: ["cumsum"],
   shift: ["shift"],
   reduce: ["reduce"],
-  rolling: ["rolling_agg"],
+  rolling: ["rolling_agg", "expanding_agg", "ewm_agg"],
   text: ["text_length", "text_contains", "text_startswith", "text_endswith",
-         "text_equals"],
+         "text_equals", "text_decode"],
   is_null: ["is_null"],
+  datetime: ["datetime_extract"],
   isin: ["isin"],
   unique: ["unique_inverse", "unique"],
   group: ["group"],
@@ -163,8 +165,8 @@ export async function handleRequest(
         const ex = need(state);
         const a = req.args;
         const r = await ex.join(
-          wireToSeries(a.leftKeys), wireToSeries(a.leftValues),
-          wireToSeries(a.rightKeys), wireToSeries(a.rightValues),
+          a.leftKeys.map(wireToSeries), wireToSeries(a.leftValues),
+          a.rightKeys.map(wireToSeries), wireToSeries(a.rightValues),
           { how: a.how, name: a.name });
         return ok(req.id, joinToWire(r));
       }
@@ -207,12 +209,12 @@ function need(state: WorkerState): WasmExecutor {
 
 function joinToWire(r: JoinResult): Record<string, unknown> {
   const out: Record<string, unknown> = {
-    keys: seriesToWire(r.keys),
+    keys: Array.isArray(r.keys) ? r.keys.map(seriesToWire) : seriesToWire(r.keys),
     left: seriesToWire(r.left),
-    right: seriesToWire(r.right),
     backend: r.backend,
     ms: r.ms,
   };
+  if (r.right !== undefined) out.right = seriesToWire(r.right);
   if (r.valid !== undefined) out.valid = seriesToWire(r.valid);
   return out;
 }

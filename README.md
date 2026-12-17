@@ -25,13 +25,13 @@ Read this page to decide whether it is useful to you in thirty seconds:
 * **What it does well, and where it is slower than DuckDB** — where it loses, it
   loses on high-cardinality grouping by several times rather than a few percent.
   That is not a footnote, it is the main performance fact.
-* **What works today, and what does not** — the 34 operations, the guards, and
+* **What works today, and what does not** — the 41 operations, the guards, and
   the refusals you can rely on.
 * **What is absent** — the `window` verb, `replace` and `fill_null` are not in the
   API (`join` arrived as `nf.join`; window aggregates arrived as
   `Expr.rolling`). The reasons are named too.
-* **What the GPU does** — 15 of 34 operations, measured on one RTX 2060 over
-  Vulkan. The other 19 run on the CPU. No GPU speedup is claimed anywhere.
+* **What the GPU does** — 15 of 41 operations, measured on one RTX 2060 over
+  Vulkan. The other 26 run on the CPU. No GPU speedup is claimed anywhere.
 * **[Known limitations](KNOWN_LIMITATIONS.md)** — every entry tagged by how sure
   we are, with a reproduction. Read it before you rely on anything.
 * **[Licence](#licence)** — AGPL-3.0-only, with the Corresponding Source inside
@@ -149,13 +149,13 @@ More examples, each one runnable and each one with its real output:
 
 ## What works today
 
-**34 operations, all of them exact on `int32`. 15 have a GPU implementation; 19
+**41 operations, all of them exact on `int32`. 15 have a GPU implementation; 26
 are CPU-only and say so rather than falling back silently.**
 
 | | Count | Detail |
 |---|---|---|
-| Implemented | **33** | Every one raises rather than guessing: a fused indicator plan carrying a parameter key no operation consumes, an array exponent, a CPU-only op requested on the GPU — each refuses and names the cause. |
-| Absent | 2 names | the `window` verb, `replace` — reasons above; trailing window aggregates are `Expr.rolling`. |
+| Implemented | **41** | Every one raises rather than guessing: a fused indicator plan carrying a parameter key no operation consumes, an array exponent, a CPU-only op requested on the GPU — each refuses and names the cause. |
+| Absent | 2 names | the `window` verb and `replace` on `app`/the chain (`Expr.replace` exists) — reasons above; trailing window aggregates are `Expr.rolling`. |
 
 The one design decision that shows up as a limitation: logical values are
 `int32`. A BIGINT key or literal above 2³¹ **raises**, naming the column, rather
@@ -166,7 +166,7 @@ wrong answer on any table would cost more.
 
 ## Capabilities
 
-**The consumer surface is 47 names, and that is all of it.** It is a new layer —
+**The consumer surface is 57 names, and that is all of it.** It is a new layer —
 first released in 0.2.1 — and it is small on purpose.
 
 | Group | Count | Names |
@@ -174,24 +174,25 @@ first released in 0.2.1 — and it is small on purpose.
 | Boundary adapters | 6 | `app`, `from_numpy`, `from_arrow`, `to_numpy`, `to_pandas`, `to_arrow` |
 | App and column reference | 5 | `c`, `capabilities`, `open_stream`, `query`, `schema` |
 | Chain | 10 | `compile`, `derive`, `explain`, `filter`, `group`, `jobs`, `limit`, `nrows`, `reduce`, `sort` |
-| Expression | 26 | `add` `and_` `cumsum` `eq` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `or_` `pow` `rolling` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_startswith` `sub` `truediv` `where` |
+| Expression | 36 | `add` `and_` `cast` `coalesce` `cumsum` `dt_extract` `dt_offset` `eq` `fill_null` `ge` `gt` `is_null` `isin` `le` `lt` `mod` `mul` `ne` `not_` `or_` `pow` `replace` `rolling` `shift` `str_contains` `str_endswith` `str_eq` `str_len` `str_lower` `str_startswith` `str_to_number` `str_trim` `str_upper` `sub` `truediv` `where` |
 
 The count is asserted in the test suite, not maintained by hand.
 
-`nf.from_pandas`, `nf.Series`, `nf.Table`, `nf.native_info()`,
-`nf.gpu_capabilities()`, `nf.get_kernel()` and `nf.__version__` are also part of
-`import numfast`, and every example in this repository uses them. They are simply
-not entries in the 47-name v0 registry, which governs the *consumer* surface: the
-pandas entry point, the two public types, and the three disclosure functions.
+`nf.from_pandas`, `nf.from_parquet`, `nf.from_csv`, `nf.Series`, `nf.Table`,
+`nf.native_info()`, `nf.gpu_capabilities()`, `nf.get_kernel()` and
+`nf.__version__` are also part of `import numfast`, and every example in this
+repository uses them. They are simply not entries in the 57-name v0 registry,
+which governs the *consumer* surface: the pandas entry point, the columnar file
+readers, the two public types, and the three disclosure functions.
 
 **Absent from the surface, deliberately:**
 
 | Absent | Why |
 |---|---|
 | `window` (the verb) | no `app.window` / `Chain.window`: trailing aggregates are `Expr.rolling`, lowered to one additive IR node (exact integer accumulation, native kernels). |
-| `join` | present as `nf.join` (ONE key column of int32 or int64 via native_i64, payloads int32-only; kernel-level names stay unstable). |
-| `replace` | no method on `app` or a chain. Use `derive` with `isin` / `str_eq`. |
-| `fill_null` | filling is not chunkable over the current layout; it would be a row-count trap. |
+| `join` | present as `nf.join` (one key column or a composite key, int/text/bool/timestamp, inner/left/right/outer/semi/anti, payloads int32-only; kernel-level names stay unstable). |
+| `replace` (the app/chain method) | no method on `app` or a chain. The EXPRESSION form `Expr.replace` exists (S14 Block 5, one value map); use it inside `derive`. |
+| `fill_null` (the app/chain method) | no method on `app` or a chain. The EXPRESSION form `Expr.fill_null` exists (S14 Block 5: `is_null` + `where`); use it inside `derive`. |
 
 **"This refuses rather than lies" is a real feature, and here is the list of
 refusals you can rely on:**
@@ -204,7 +205,7 @@ refusals you can rely on:**
 | ordering a TEXT column (`< <= > >=`) | `filter` raises: ordering on text needs a collation the engine does not define. Use `str_eq` / `isin` / `str_len`. |
 | an `int64` value outside `int32` in an `int32` column | raises rather than wrapping. |
 | a BIGINT key or literal (ClickBench's `UserID`, `URLHash`, …) | raises rather than narrowing. |
-| `backend='gpu'` on a graph using one of the 19 CPU-only ops | `RuntimeError` naming `op:<name>`. There is no silent CPU fallback. |
+| `backend='gpu'` on a graph using one of the 26 CPU-only ops | `RuntimeError` naming `op:<name>`. There is no silent CPU fallback. |
 | a fused GPU indicator plan with a parameter key no operation consumes | raises, naming the output, the key, the op and that op's accepted keys. Dropping the key silently used to re-root the body to the wrong input. |
 
 Full surface, with signatures and worked output:
@@ -223,14 +224,14 @@ normative for the semantic contract.
    ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ Semantic/IR        one node per column, one DAG per chain    │
-│ Semantic/TableExpr the consumer facade; 47 public names      │
+│ Semantic/TableExpr the consumer facade; 57 public names      │
 ├─────────────────────────────────────────────────────────────┤
 │ Runtime/Planner    capability query + measured cost model    │
 │                    → ONE execution graph per chain           │
 │ Runtime/Runtime    job → IR → optimise → plan → execute     │
 ├─────────────────────────────────────────────────────────────┤
 │ Drivers/CPU        NumPy-backed reference executor (FROZEN)  │
-│ Drivers/GPU        wgpu-py / WGSL, 15 of 34 ops             │
+│ Drivers/GPU        wgpu-py / WGSL, 15 of 41 ops             │
 │ Drivers/GroupedHash, GroupedHashMT                           │
 ├─────────────────────────────────────────────────────────────┤
 │ Storage            schema, dictionary coding, NFS            │
@@ -256,10 +257,10 @@ normative for the semantic contract.
   schedule, does not stream, does not own memory. The executor is the Python
   planner and the CPU driver.
 * **The GPU split** is by operation, declared at run time: `gpu_capabilities()`
-  reports **15 of 34** operations, with a `chunkable` hint and dispatch limits
-  per operation. The other **18** are CPU-only and say so.
+  reports **15 of 41** operations, with a `chunkable` hint and dispatch limits
+  per operation. The other **26** are CPU-only and say so.
 * **The WASM path** compiles the same Rust kernels to
-  `@numfast/kernels` (npm): a portable kernel library, **204 function exports, one
+  `@numfast/kernels` (npm): a portable kernel library, **213 function exports, one
   memory, zero imports, 17 typed wrappers**. It is **not a compute core** — there
   is no executor, no graph runtime and no allocator inside the `.wasm`. The
   **`.wasm`** is host-independent; the **published npm package is Node-only** and
@@ -304,7 +305,7 @@ The GPU path runs through `wgpu-py` 0.31.1 (WebGPU over Vulkan/DX12; no CUDA).
 All GPU cost measurements in this repository were taken on **one** RTX 2060
 driving Vulkan.
 
-* **15 of 34** operations have a GPU implementation; **19 are CPU-only** and are
+* **15 of 41** operations have a GPU implementation; **26 are CPU-only** and are
   listed by `nf.app().gpu_capabilities()`.
 * The recorded GPU measurements at the sizes measured were **slower than the CPU
   path**. The GPU backend produces the same computed results and supports batch
@@ -410,7 +411,7 @@ Security policy: [`SECURITY.md`](SECURITY.md).
 ```
 src/Core/            canonical dtypes, the public Series / Table types
 src/Semantic/IR/     the semantic IR: one node per column
-src/Semantic/TableExpr/  the consumer facade (47 public names)
+src/Semantic/TableExpr/  the consumer facade (57 public names)
 src/Runtime/         planner + runtime  (FROZEN)
 src/Drivers/CPU/     the NumPy-backed reference driver (FROZEN)
 src/Drivers/GPU/     the wgpu-py / WGSL driver
@@ -499,7 +500,7 @@ green, so it is not published.
 | Document | What it is |
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | **how to install, all five channels**, and what each one gives you |
-| [docs/API.md](docs/API.md) | the 47-name surface, the kernel-level names, and every guard |
+| [docs/API.md](docs/API.md) | the 57-name surface, the kernel-level names, and every guard |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how the pieces fit: IR, Builder, CPU, native, GPU, WASM |
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | runnable programs with their real output |
 | [showcase/](showcase/README.md) | five executable notebooks — `Table`/`Series`, the GPU path and its crossover, the WASM package, the comparative matrix, and a full task cross-checked against pandas |

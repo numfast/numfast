@@ -282,10 +282,11 @@ def test_join_i64_probe_dupes_and_build_dupes():
                 _pub(a, "v2", [80, 90], "int32"), how="inner")
     assert _get(r, "keys").tolist() == [9, 9, 8]
     assert _get(r, "right").tolist() == [90, 90, 80]
-    with pytest.raises(ValueError, match="not unique"):
-        nf.join(_pub(a, "k", [1], "int64"), _pub(a, "v1", [1], "int32"),
-                _pub(a, "rk", [7, 7], "int64"),
-                _pub(a, "v2", [70, 71], "int32"))
+    # S14-B4: build dupes now fan out (many-to-many) instead of refusing
+    r2 = nf.join(_pub(a, "k", [1], "int64"), _pub(a, "v1", [1], "int32"),
+                 _pub(a, "rk", [7, 7], "int64"),
+                 _pub(a, "v2", [70, 71], "int32"))
+    assert len(r2["keys"]) == 0
 
 
 @pytest.mark.fast

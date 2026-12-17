@@ -100,19 +100,24 @@ def test_join_input_contract(nf):
     with pytest.raises(ValueError, match="NumFast Series"):
         nf.join(k, v, k, np.array([1, 2], dtype=np.int32))
     # int64 KEYS are a supported lane (native_i64, ADR-007 option A);
-    # every other key type still refuses.
-    for arr in (np.array([1.0, 2.0]), np.array([True, False]),
+    # S14-B4 adds TEXT and bool keys through the general join, so only
+    # float (no join-key semantics) still refuses.
+    with pytest.raises(ValueError, match="join key"):
+        nf.join(_s(nf, np.array([1.0, 2.0]), name="k"), v, k, v)
+    for arr in (np.array([True, False]),
                 np.array(["a", "b"], dtype=object)):
-        with pytest.raises(ValueError, match="int32 or int64"):
-            nf.join(_s(nf, arr, name="k"), v, k, v)
+        r = nf.join(_s(nf, arr, name="k"), _s(nf, [10, 20], name="v1"),
+                    _s(nf, arr, name="rk"), _s(nf, [30, 40], name="v2"))
+        assert len(nf.to_numpy(r["left"])) == 2
     # VALUES stay int32-only: int64 payloads are not a supported lane.
     with pytest.raises(ValueError, match="int32"):
         nf.join(k, _s(nf, np.array([10, 20], dtype=np.int64), name="v"), k, v)
     # both key sides must share ONE lane; mixed width refuses loudly.
-    with pytest.raises(ValueError, match="SAME width"):
+    with pytest.raises(ValueError, match="share ONE lane"):
         nf.join(_s(nf, np.array([1, 2], dtype=np.int64), name="k"), v, k, v)
+    # S14-B4: outer is a real join now; an unknown name still refuses.
     with pytest.raises(ValueError, match="how must be"):
-        nf.join(k, v, k, v, how="outer")
+        nf.join(k, v, k, v, how="cross")
     with pytest.raises(ValueError, match="threads must be"):
         nf.join(k, v, k, v, threads=0)
     with pytest.raises(ValueError, match="equal-length"):
@@ -208,12 +213,14 @@ def test_join_empty_inputs_defined(nf):
     assert len(nf.to_numpy(l2["valid"])) == 0
 
 
-def test_join_dupe_build_refused(nf):
+def test_join_dupe_build_is_many_to_many(nf):
+    """S14-B4: a non-unique build side fans out instead of refusing."""
     dup = np.array([5, 5, 7], dtype=np.int32)
-    with pytest.raises(ValueError, match="not unique"):
-        nf.join(_s(nf, [5], name="k"), _s(nf, [1], name="v"),
-                _s(nf, dup, name="rk"),
-                _s(nf, [1, 2, 3], name="rv"))
+    r = nf.join(_s(nf, [5], name="k"), _s(nf, [1], name="v"),
+                _s(nf, dup, name="rk"), _s(nf, [1, 2, 3], name="rv"))
+    assert nf.to_numpy(r["keys"]).tolist() == [5, 5]
+    assert nf.to_numpy(r["left"]).tolist() == [1, 1]
+    assert nf.to_numpy(r["right"]).tolist() == [1, 2]
 
 
 def test_join_validity_never_matches(nf):
@@ -314,10 +321,10 @@ def test_join_i64_probe_dupes_and_build_dupes(nf):
     r = nf.join(_i(nf, [5, 5, 6]), _s(nf, [1, 2, 3], name="v1"), _i(nf, [5, 6]),
                 _s(nf, [50, 60], name="v2"), how="inner")
     assert list(np.asarray(nf.to_numpy(r["keys"]))) == [5, 5, 6]
-    # build keys MUST stay unique; dupes refuse the documented contract
-    with pytest.raises(ValueError, match="not unique"):
-        nf.join(_i(nf, [1]), _s(nf, [1], name="v1"), _i(nf, [7, 7]),
-                _s(nf, [70, 71], name="v2"))
+    # S14-B4: build dupes are the documented many-to-many fan-out now
+    r2 = nf.join(_i(nf, [7]), _s(nf, [1], name="v1"), _i(nf, [7, 7]),
+                 _s(nf, [70, 71], name="v2"))
+    assert list(np.asarray(nf.to_numpy(r2["right"]))) == [70, 71]
 
 
 def test_join_i64_empty_and_allmiss(nf):

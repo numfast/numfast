@@ -43,8 +43,8 @@ async function _executor(): Promise<WasmExecutor> {
  * through the shared Worker (S7).
  */
 export async function join(
-  leftKeys: Series, leftValues: Series,
-  rightKeys: Series, rightValues: Series,
+  leftKeys: Series | Series[], leftValues: Series,
+  rightKeys: Series | Series[], rightValues: Series,
   opts: JoinOptions = {},
 ): Promise<JoinResult> {
   return (await _executor()).join(leftKeys, leftValues, rightKeys, rightValues, opts);

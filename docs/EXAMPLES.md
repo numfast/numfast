@@ -204,7 +204,7 @@ UNKNOWN. Combine predicates with `and_` / `&`, `or_` / `|` and `not_` / `~`.
 
 ## 6. Kernel-level operations on a `Series`
 
-These names are below the consumer facade and are **not** part of the 47-name v0
+These names are below the consumer facade and are **not** part of the 57-name v0
 registry:
 
 ```python
@@ -230,7 +230,7 @@ Nothing about the runtime has to be guessed:
 ```python
 caps = app.capabilities()
 print(caps["op_count"], caps["gpu_op_count"], caps["cpu_only_op_count"])
-# 33 15 18
+# 41 15 26
 
 print(caps["gpu_ops"])
 # ['compare', 'cumsum', 'filter', 'gather', 'groupby', 'groupby_multi', 'map',

@@ -21,6 +21,10 @@ _TABLE = {
     "f64": {"itemsize": 8, "logical": "float64", "accum": "float64"},
     "bool": {"itemsize": 0.125, "logical": "bool", "accum": "int64",
              "width": 1, "kind": "mask"},
+    # S14 Block 3: a timestamp is an int64 microsecond count with a calendar
+    # meaning; the logical label lives on the Series/Schema boundary (see
+    # _specs/numfast/S14_B3_DATETIME_CONTRACT.md), the engine lane is int64.
+    "timestamp": {"itemsize": 8, "logical": "int64", "accum": "int64"},
 }
 
 _ENUM_WIDTHS = (1, 2, 4, 8)

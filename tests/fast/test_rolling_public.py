@@ -297,13 +297,14 @@ def test_rolling_result_is_a_normal_expression(nf):
 
 
 @pytest.mark.fast
-def test_rolling_over_arithmetic_is_refused_while_dtype_is_undeclared(nf):
-    # v0 declares no dtype for arithmetic expressions, so rolling must not
-    # guess one - it refuses with a fix that names what does carry a dtype.
+def test_rolling_over_arithmetic_uses_the_promoted_dtype(nf):
+    # S14: arithmetic declares its promoted lane, so rolling no longer has to
+    # refuse it - the inner expression's dtype is known.
     app = nf.app()
     t = nf.from_numpy(np.array([[1], [2]], dtype=np.int32), names=["a"])
-    with pytest.raises(ValueError, match="cannot infer the dtype"):
-        app.query(t).derive("r", (app.c("a") * 2).rolling("sum", 2))
+    got = app.query(t).derive(
+        "r", (app.c("a") * 2).rolling("sum", 2, min_periods=1)).compile()
+    assert got.to_pandas()["r"].tolist() == [2, 6]
 
 
 @pytest.mark.fast

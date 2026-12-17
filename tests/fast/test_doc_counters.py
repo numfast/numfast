@@ -91,9 +91,11 @@ DOC_CLAIMS = (
 #: adding one is a deliberate act and not an accident this file would then flag.
 #: Each was confirmed by reading its line during the search.
 OTHER_COUNTS = (
-    ("README.md", r"Absent \| (\d+) names", "the names deliberately left out (2: window and replace)"),
+    ("README.md", r"Absent \| (\d+) names",
+     "the names deliberately left out (2: the window verb and app/chain replace)"),
     ("README_PYPI.md", r"a (\d+)-name expression vocabulary",
-     "the expression vocabulary, a subset of the surface"),
+     "the expression vocabulary, a subset of the surface (36: the seven "
+     "S14 Block 5 data-prep verbs joined `cast`)"),
 )
 
 
@@ -131,9 +133,10 @@ def test_the_non_surface_counts_are_still_what_the_docs_say():
     for rel, pattern, claim in OTHER_COUNTS:
         m = re.search(pattern, _text(rel))
         assert m, f"{rel} no longer states {claim}"
-        # 2 = names absent from v0 (README: the window verb, replace);
-        # 26 = the expression vocabulary (where joined in CASE, or_ in
-        # Kleene 3VL, rolling in Window).
-        assert int(m.group(1)) in (2, 26), (
+        # 2 = names absent from v0 (README: the window verb, app/chain
+        # replace); 36 = the expression vocabulary (where joined in CASE, or_
+        # in Kleene 3VL, rolling in Window, cast and dt_extract/dt_offset in
+        # earlier S14 blocks, and the seven data-prep verbs in Block 5).
+        assert int(m.group(1)) in (2, 36), (
             f"{rel} changed {claim} to {m.group(1)}. If that is a correction, "
             f"update this file with the new value and say why in the commit.")

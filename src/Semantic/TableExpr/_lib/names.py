@@ -6,7 +6,7 @@ PRIVATE file (07:36: PRIVATE = all of _lib). It is the *specification of
 publicness*: a name is public iff it is listed here. Nothing else in the
 Extension decides what is public.
 
-47 names, derived from the normative `Semantic/TableExpr` vocabulary of
+57 names, derived from the normative `Semantic/TableExpr` vocabulary of
 specs/core/07:60 (query/filter/derive/group/reduce, jobs/compile) plus the
 boundary adapters and the expression vocabulary.
 
@@ -27,9 +27,13 @@ plain-AND sidecar rule was fixed in IR + CPU_Driver + GPU_Driver
 `is_null` is a NULL TEST, not a negation: it reuses the
 `material()` the two NULL-key guards already call and answers hard True/False
 on every row, so it shares no path with `not_` (which is a correct 3VL
-predicate negation and is unchanged). `fill_null` stays out of v0 -- it would
-need `ir_where`, which `cpu_capability()['chunkable_hints']` does not carry,
-and its chunkability is unresolved.
+predicate negation and is unchanged).
+
+`fill_null`/`coalesce`/`replace` and the text cleaning verbs
+(`str_upper`, `str_lower`, `str_trim`, `str_to_number`) are S14 Block 5
+(contract S14_B5_DATA_PREP_CONTRACT.md). They add no IR node: numeric
+fill/coalesce compose `is_null` + `series` + `where`, and every TEXT verb
+runs at dictionary scale at bind time and emits one `series` node.
 """
 
 # boundary adapters (6)
@@ -54,22 +58,25 @@ CHAIN = frozenset({
     "compile", "jobs", "explain", "nrows",
 })
 
-# expression vocabulary (26)
+# expression vocabulary (36)
 EXPR = frozenset({
     "add", "sub", "mul", "truediv", "mod", "pow",
     "eq", "ne", "lt", "le", "gt", "ge", "and_", "or_", "not_",
-    "isin", "is_null", "where", "rolling", "cumsum", "shift",
+    "isin", "is_null", "where", "rolling", "cumsum", "shift", "cast",
     "str_len", "str_contains", "str_startswith", "str_endswith", "str_eq",
+    "dt_extract", "dt_offset",
+    "fill_null", "coalesce", "replace",
+    "str_upper", "str_lower", "str_trim", "str_to_number",
 })
 
 V0 = frozenset(BOUNDARY | APP_TABLE | CHAIN | EXPR)
 
-# recounted, not estimated: 6 + 5 + 10 + 26 = 47
+# recounted, not estimated: 6 + 5 + 10 + 36 = 57
 assert len(BOUNDARY) == 6, sorted(BOUNDARY)
 assert len(APP_TABLE) == 5, sorted(APP_TABLE)
 assert len(CHAIN) == 10, sorted(CHAIN)
-assert len(EXPR) == 26, sorted(EXPR)
-assert len(V0) == 47, sorted(V0)
+assert len(EXPR) == 36, sorted(EXPR)
+assert len(V0) == 57, sorted(V0)
 assert "window" not in V0
 # `is_null` is a null test; `not_` is the 3VL negation of a predicate. Two
 # names, two questions -- this step must not let one answer for the other.
@@ -79,7 +86,7 @@ SURFACE_VERSION = "0.1.0"
 
 
 def v0_names():
-    """Sorted tuple of the canonical v0 public names (47)."""
+    """Sorted tuple of the canonical v0 public names (57)."""
     return tuple(sorted(V0))
 
 

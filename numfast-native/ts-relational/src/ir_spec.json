@@ -6,7 +6,7 @@
       "inputs": "none",
       "params": {
         "values": {"type": "buffer", "required": true},
-        "dtype": {"type": "enum", "values": ["int32", "int64", "float32", "float64", "bool"], "default": "int32"},
+        "dtype": {"type": "enum", "values": ["int32", "int64", "float32", "float64", "bool", "timestamp"], "default": "int32"},
         "validity": {"type": "buffer", "required": false, "default": null},
         "scale": {"type": "number", "default": 1},
         "offset": {"type": "number", "default": 0}
@@ -17,6 +17,12 @@
       "params": {
         "fn": {"type": "enum", "values": ["add", "sub", "mul", "div", "pow", "floor_div", "mod"]},
         "value": {"type": "scalar", "required": false}
+      }
+    },
+    "cast": {
+      "inputs": 1,
+      "params": {
+        "dtype": {"type": "enum", "values": ["int32", "int64", "float32", "float64", "bool"]}
       }
     },
     "compare": {
@@ -47,7 +53,7 @@
     "reduce": {
       "inputs": 1,
       "params": {
-        "op": {"type": "enum", "values": ["sum", "count", "mean", "min", "max", "var", "std"]},
+        "op": {"type": "enum", "values": ["sum", "count", "mean", "min", "max", "var", "std", "median"]},
         "skipna": {"type": "bool", "default": false},
         "ddof": {"type": "int", "default": 0}
       }
@@ -65,47 +71,74 @@
       }
     },
     "rolling_agg": {
-      "inputs": 1,
+      "inputs": "1-2",
       "params": {
         "agg": {"type": "enum", "values": [0, 1, 2, 3, 4]},
         "window": {"type": "int"},
-        "min_periods": {"type": "int"}
+        "min_periods": {"type": "int"},
+        "partition": {"type": "bool", "required": false, "default": false}
       }
     },
+    "expanding_agg": {
+      "inputs": "1-2",
+      "params": {
+        "agg": {"type": "enum", "values": [0, 1, 2, 3, 4]},
+        "min_periods": {"type": "int"},
+        "partition": {"type": "bool", "required": false, "default": false}
+      }
+    },
+    "ewm_agg": {
+      "inputs": 1,
+      "params": {
+        "alpha": {"type": "number"},
+        "adjust": {"type": "bool", "default": true},
+        "min_periods": {"type": "int", "default": 0}
+      }
+    },
+    "text_decode": {
+      "inputs": 1,
+      "params": {"dictionary": {"type": "buffer", "required": true}}
+    },
     "text_length": {
-      "inputs": "none",
-      "params": {"values": {"type": "buffer", "required": true}}
+      "inputs": "0-1",
+      "params": {"values": {"type": "buffer", "required": false}}
     },
     "text_contains": {
-      "inputs": "none",
+      "inputs": "0-1",
       "params": {
-        "values": {"type": "buffer", "required": true},
+        "values": {"type": "buffer", "required": false},
         "substr": {"type": "scalar", "required": true}
       }
     },
     "text_startswith": {
-      "inputs": "none",
+      "inputs": "0-1",
       "params": {
-        "values": {"type": "buffer", "required": true},
+        "values": {"type": "buffer", "required": false},
         "prefix": {"type": "scalar", "required": true}
       }
     },
     "text_endswith": {
-      "inputs": "none",
+      "inputs": "0-1",
       "params": {
-        "values": {"type": "buffer", "required": true},
+        "values": {"type": "buffer", "required": false},
         "suffix": {"type": "scalar", "required": true}
       }
     },
     "text_equals": {
-      "inputs": "none",
+      "inputs": "0-1",
       "params": {
-        "values": {"type": "buffer", "required": true},
+        "values": {"type": "buffer", "required": false},
         "key": {"type": "scalar", "required": true}
       }
     },
     "unique_inverse": {"inputs": 1, "params": {}},
     "is_null": {"inputs": 1, "params": {}},
+    "datetime_extract": {
+      "inputs": 1,
+      "params": {
+        "component": {"type": "enum", "values": ["year", "month", "day", "hour", "minute", "second"]}
+      }
+    },
     "isin": {
       "inputs": 1,
       "params": {

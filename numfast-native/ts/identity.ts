@@ -30,7 +30,7 @@ export interface BuildInfo {
   readonly exportCount: number;
   readonly funcCount: number;
   readonly importCount: number;
-  /** 21 on the current build: exports whose FuncType touches i64, so a
+  /** 25 on the current build: exports whose FuncType touches i64, so a
    *  JavaScript `Number` is rejected rather than truncated. */
   readonly i64Count: number;
   readonly i64Exports: readonly string[];
@@ -41,13 +41,13 @@ export interface BuildInfo {
  * One line stating exactly what this package is and is not.
  *
  * Generated from the two counters the README quotes, so the three numbers that
- * move together (205 / 17 / 188) cannot disagree with each other here. The README
+ * move together (213 / 17 / 196) cannot disagree with each other here. The README
  * reproduces this word for word and `test/readme.test.mjs` fails when it drifts.
  *
  * `index.browser.ts` returns this same object: the scope is a property of the
  * package, not of the host.
  */
-// "a 205-function" / "an 8-function": the article follows how the
+// "a 213-function" / "an 8-function": the article follows how the
 // count is spoken, so the generated sentence stays grammatical when the
 // surface grows.
 const ARTICLE = /^(8|11|18)/.test(String(TOTAL_EXPORTS)) ? "an" : "a";

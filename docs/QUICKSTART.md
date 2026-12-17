@@ -90,7 +90,7 @@ OK: 5 composite groups agree with pandas (keys, sums, counts).
 
 - `docs/EXAMPLES.md` — a collection of runnable snippets with their
   real output (the two quickstart scripts above are the entry point).
-- `docs/API.md` — the 47-name consumer surface.
+- `docs/API.md` — the 57-name consumer surface.
 - `KNOWN_LIMITATIONS.md` — read this before relying on anything.
 - `showcase/` — five executed notebooks, including a 200k-row
   real-task roll-up checked against pandas.

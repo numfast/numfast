@@ -11,15 +11,15 @@ Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
 
 | Layer | What it is | Stability |
 |---|---|---|
-| **Consumer facade** | the 47-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
-| **Package boundary** | `Series`, `Table`, `from_pandas`, `to_arrow`, `native_info()`, `gpu_capabilities()`, `get_kernel()` | Stable within 0.2.x |
+| **Consumer facade** | the 57-name v0 registry: `app()`, `from_numpy`, `query()`, `filter` / `derive` / `group` / `sort` / `limit` / `reduce`, `compile()`, the expression vocabulary | **New in 0.2.1.** Small and deliberate. This is the layer to build on. |
+| **Package boundary** | `Series`, `Table`, `from_pandas`, `from_parquet`, `from_csv`, `to_arrow`, `native_info()`, `gpu_capabilities()`, `get_kernel()` | Stable within 0.2.x |
 | **Kernel-level names** | `nf.cumsum`, `nf.shift`, `nf.unique`, `nf.lookup`, `nf.map_round`, `nf.rolling_mean`, `nf.returns`, `nf.fused`, `nf.rng_*` | **Unstable.** Lower-level, not in the v0 registry, may change shape. |
 
 ---
 
-## Layer 1 — the consumer facade (47 names)
+## Layer 1 — the consumer facade (57 names)
 
-The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_47_names_and_has_rolling_not_window`.
+The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_57_names_and_has_rolling_not_window`.
 
 ### Boundary adapters (6)
 
@@ -33,7 +33,15 @@ nf.to_arrow(x)           -> pa.Table
 ```
 
 `nf.from_pandas(frame)` also exists and is what the quickstart uses. It is a
-pandas entry point, not one of the 47 registry entries.
+pandas entry point, not one of the 57 registry entries.
+
+`nf.from_parquet(path)` / `nf.from_csv(path, schema=)` are the columnar file
+readers (`pyarrow` required), also outside the 57-name registry. Nulls become
+validity masks, never sentinel values; the returned `Table` carries
+`provenance` (path, whole-file SHA-256, row count, per-column dtype and the
+exact row-group / record slice). The contract is
+`_specs/numfast/S14_B2_COLUMNAR_IO_CONTRACT.md`; temporal columns are refused
+until the datetime block.
 
 ### App (5)
 
@@ -64,9 +72,9 @@ out = ch.compile()   # -> Table
 
 `jobs()` is the semantic IR made visible: one node per column, no second IR
 anywhere. `Chain.material(col)` also exists on the class and takes a column; it
-is an internal helper and is not one of the 47 names.
+is an internal helper and is not one of the 57 names.
 
-### Expression (26)
+### Expression (36)
 
 | Group | Names |
 |---|---|
@@ -75,11 +83,45 @@ is an internal helper and is not one of the 47 names.
 | Logic / test | `and_` (`&`), `or_` (`|`), `not_` (`~`), `isin(list)`, `is_null()` |
 | Row-wise select | `where(cond, other)` — CASE; NULL cond takes `other`, result validity follows the chosen branch. The true branch is the expression itself; a literal true branch needs a column (no public `const` in v1) |
 | Positional | `cumsum()`, `shift(n)` |
-| Window | `rolling(agg, window, min_periods=None)` — trailing aggregate over the current row order; `agg` is `"sum"`, `"mean"`, `"min"`, `"max"` or `"stddev"` |
-| Text | `str_len()`, `str_contains(s)`, `str_startswith(s)`, `str_endswith(s)`, `str_eq(s)` |
+| Window | `rolling(agg, window, min_periods=None, partition_by=None)`, `expanding(agg, min_periods=1, partition_by=None)`, `ewm(alpha=None, span=None, adjust=True, min_periods=0)` — trailing aggregates over the current row order (expanding = the whole prefix, ewm = exponential weights); `agg` is `"sum"`, `"mean"`, `"min"`, `"max"` or `"stddev"`; `partition_by` restarts the window per key and keeps the row order. Contract `_specs/numfast/S14_B7_WINDOW_CONTRACT.md` |
+| Text | `str_len()`, `str_contains(s)`, `str_startswith(s)`, `str_endswith(s)`, `str_eq(s)`, `str_upper()`, `str_lower()`, `str_trim()`, `str_to_number(dtype="float64", errors="raise")` |
+| Data prep | `fill_null(v)`, `coalesce(other)`, `replace(mapping)` — contract `_specs/numfast/S14_B5_DATA_PREP_CONTRACT.md`: NULLs are replaced by fill/coalesce and preserved elsewhere; a TEXT map to `None` creates one; `replace` is one value map (O(rows + distinct)), never a chain per value |
+| Conversion | `cast(dtype)` — explicit lane cast to `int32`, `int64`, `float32`, `float64` or `bool` |
+| Datetime | `dt_extract(component)`, `dt_offset(amount, unit)` |
+
+### Datetime
+
+A datetime column is the `timestamp` logical type: int64 microseconds since
+1970-01-01 (naive, proleptic Gregorian; the unit is recorded in the column
+schema). Ingest converts EXACTLY from numpy/pandas `datetime64[s|ms|us|ns]`
+and Arrow `timestamp(unit, tz=None)`; a tz-aware value, a calendar unit
+(D/W/M/Y) or a nanosecond not divisible by 1000 is refused by name, never
+dropped or truncated. `NaT` is NULL. `to_numpy()/to_pandas()` restore
+`datetime64[us]` with `NaT`, `to_arrow()` a `timestamp[us]`.
+
+On a timestamp column: `filter`/`sort`/`limit`/`shift`/`group` (as a key) work
+like any column; comparing with another timestamp or a `np.datetime64` /
+`datetime` scalar is exact; `timestamp - timestamp` is an int64 duration in
+microseconds; `dt_extract("year"|"month"|"day"|"hour"|"minute"|"second")`
+returns the calendar field as int64; `dt_offset(amount, unit)` shifts by
+`amount` units (`s`/`ms`/`us`/`min`/`h`/`d`, negative subtracts). Arithmetic
+other than those two forms, `cast`, `cumsum`, `rolling` and `reduce` are
+refused by name: an instant is not a number. Full contract:
+`_specs/numfast/S14_B3_DATETIME_CONTRACT.md` in the dev-env.
 
 Notes that matter:
 
+* **Arithmetic promotes; it never truncates.** The result of a binary
+  arithmetic op runs in the matrix lane of the two operands
+  (`int32 x int64 -> int64`, `int32 x float32 -> float64`, `bool x int32 ->
+  int32`, `bool x bool -> bool`, ...), an integer literal is `int32` when it
+  fits and `int64` otherwise, and `truediv` is always `float64`. An operand
+  narrower than the lane is cast up by an explicit `cast` IR node over the
+  existing Rust cast kernels. Integer lanes wrap two's complement at the
+  RESULT lane; the full contract is the S14 arithmetic-promotion contract
+  (`_specs/numfast/S14_B1_ARITHMETIC_PROMOTION_CONTRACT.md` in the dev-env).
+  `cast(dtype)` is the explicit form; TEXT is refused (dictionary codes are
+  ranks, not values).
 * **`or_` is Kleene three-valued.** `(a > 1) | (b > 10)` keeps a row when
   either side is definitely TRUE, even if the other side is NULL; a row is
   UNKNOWN only when neither side decides it. AND follows the same rule
@@ -153,7 +195,7 @@ Three functions exist so that nothing about the runtime has to be guessed:
 
 >>> caps = nf.app().capabilities()
 >>> caps["op_count"], caps["gpu_op_count"], caps["cpu_only_op_count"]
-(36, 15, 21)
+(41, 15, 26)
 
 >>> nf.gpu_capabilities()["ops"]          # the 15
 ['series', 'pack_keys', 'compare', 'mask', 'filter', 'gather', 'reduce',
@@ -200,45 +242,53 @@ Large-scale and stress coverage is not claimed.
 
 ```python
 r = nf.join(left_keys, left_values, right_keys, right_values, how="inner")
-r = nf.join(left_keys, left_values, right_keys, right_values, how="left")
+r = nf.join([lk0, lk1], left_values, [rk0, rk1], right_values, how="outer")
 ```
 
-One key column of `int32` or `int64` (int64 lane: `native_i64`);
-inner and left join with fixed semantics. Keys are NumFast `int32`/`int64`
-Series (anything else is refused with a fix: `float`/`bool`/`text` have no
-join-key semantics). Payloads (`left_values`/`right_values`) stay `int32`-only
-(`int64` payloads raise `ValueError` by design). Both key sides must share
-ONE width (`int32`+`int32` or `int64`+`int64`; heterogeneous widths raise).
-Historical: keys were `int32`-only (`int64` keys refused -- pack wide keys
-to `int32` first); superseded by the `native_i64` lane. The build
-(right) keys must be unique over valid rows -- dupes raise `ValueError:
-... not unique ...`; the probe (left) keys may repeat freely (one output
-row per probe row).
+Equi-join on one key column or a composite key. `how` is one of `inner`,
+`left`, `right`, `outer`, `semi`, `anti`.
 
-`inner` drops unmatched probe rows and returns the survivors compacted in
-probe order; `left` keeps every probe row and adds a `valid` bool mask
-(miss means right payload 0 and valid False). Output keys are the probe
-keys. Invalid rows never match and never error: invalid build rows are
-excluded from the table, invalid probe rows are forced to miss even when
-the raw value coincides with a build key. Empty inputs are defined: an
-empty build gives inner 0 rows and left all-invalid rows; an empty probe
-gives 0-row outputs. No composite keys: join one key column (pack the
-grain yourself when it is multi-column; `np.isin` is point membership,
-never a substitute for a join).
+Keys are a NumFast `Series`, or a list of them for a composite key (one
+list per side). Key lanes: `int32`, `int64`, `bool`, `text`, `timestamp`;
+both sides of ONE key column share one lane (TEXT joins TEXT only), while a
+composite key mixes lanes freely. Anything else refuses with a fix
+(`float` has no join-key semantics). Payloads (`left_values`/`right_values`)
+stay one `int32` Series per side (`int64` payloads raise `ValueError` by
+design).
 
-The result is `{"keys", "left", "right"}` (keys follow the key lane dtype
-`int32`/`int64`; payloads `int32`; plus `"valid"`
-for `how="left"`) with `"backend"` (the engine that ran) and `"ms"`
-(per-stage milliseconds). The engine is native when available and proven
-NumPy otherwise (`NUMFAST_NATIVE_DISABLE=1` forces NumPy; both give the
-same rows). Stable within 0.2.x; the `join_*` kernel aliases stay
-unstable Layer 3.
+Matching: a row matches when every key component is equal AND valid on
+both rows. A row with any NULL key component never matches anything (SQL
+semantics - pandas' NaN-matches-NaN is deliberately NOT followed). Build
+keys need not be unique any more: a many-to-many join emits one output row
+per matching build row, with the build's original order inside a key.
+
+Row order: `inner`/`left` keep probe order; `right` keeps build order;
+`outer` is the `left` rows in probe order followed by the build-only rows
+in build order; `semi`/`anti` keep probe order. `semi`/`anti` return the
+probe rows that have (semi) or lack (anti) a match, once each.
+
+The result is `{"keys", "left", "right", "valid", "backend", "ms"}`:
+`keys` is a `Series` for one key column and a list of `Series` for a
+composite key (the coalesced key: the probe key where the probe row is
+present, the build key on build-only rows of `right`/`outer`);
+`left`/`right` are the int32 payloads, zeroed where that side is absent;
+`valid` (left/right/outer) is True where both sides are present. `semi`
+and `anti` return `{"keys", "left", "backend", "ms"}` only. `backend` is
+the engine that ran and `ms` the per-stage milliseconds.
+
+The historical one-key `int32`/`int64` `inner`/`left` call keeps its exact
+0.2.x behaviour (including the refusal-free fast path, the raw probe key
+output without a validity sidecar, and `backend` from the Join Extension).
+Every other shape runs the general lane (shared key ids, range expansion):
+the same pipeline in Python, Node and the Browser.
+
+Stable within 0.2.x; the `join_*` kernel aliases stay unstable Layer 3.
 
 ---
 
 ## Layer 3 — kernel-level names (unstable)
 
-These are in `numfast.__all__`, are not part of the 47-name registry, and may
+These are in `numfast.__all__`, are not part of the 57-name registry, and may
 change shape between releases. They work on a single `Series`.
 
 ```python
@@ -349,7 +399,7 @@ refusals you can rely on. Each is pinned by a named test.
 | ordering a TEXT column (`< <= > >=`) | `ValueError` at `filter`: it needs a collation the engine does not define. |
 | array exponent (`col ** col`) | `ValueError`: `pow` is scalar-exponent only. |
 | an out-of-`int32` value in an `int32` column | `ValueError` rather than wrap-around. |
-| a BIGINT key or literal above 2³¹ | `ValueError` rather than silent narrowing. |
+| a BIGINT key or literal above 2³¹ | promotes to `int64` and computes exactly (S14); never silently narrowed. |
 | `backend='gpu'` on a CPU-only operation | `RuntimeError` naming `op:<name>`. |
 | a fused GPU indicator plan with a parameter key no operation consumes | `ValueError` naming the output, the key, the op, and that op's accepted keys. |
 | `nf.fused` on a `Series` that carries a validity sidecar | `ValueError` naming the invalid row count. `fused` has no validity channel; an invalid row would come back as a number the caller reads as real. Fix: pass the materialised array, `nf.to_numpy(s)`. |

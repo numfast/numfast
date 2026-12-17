@@ -79,14 +79,15 @@ test("map covers i32/i64/f32/f64 lanes with exact int64", async () => {
   assert.deepEqual([...out.column("f64m").data], [3, -5]);
 });
 
-test("integer div rounds like NumPy (rint, ties to even)", async () => {
+test("integer truediv promotes to float64 (S14: no rint-back)", async () => {
   const tbl = new Table({
     v: new Series("v", "int32", new Int32Array([3, -3, 7, -7])),
   });
   const out = await app.query(tbl).derive("q", app.c("v").truediv(2)).toTable();
-  // np.rint(1.5)=2, np.rint(-1.5)=-2, np.rint(3.5)=4, np.rint(-3.5)=-4
-  assert.deepEqual([...out.column("q").data], [2, -2, 4, -4]);
-  assert.equal(out.column("q").dtype, "int32");
+  // The old answer was rint([1.5,-1.5,3.5,-3.5]) = [2,-2,4,-4] in int32;
+  // the contract promotes both operands to float64 instead.
+  assert.deepEqual([...out.column("q").data], [1.5, -1.5, 3.5, -3.5]);
+  assert.equal(out.column("q").dtype, "float64");
 });
 
 test("map validity is the AND of the operands", async () => {
@@ -100,7 +101,7 @@ test("map validity is the AND of the operands", async () => {
   assert.deepEqual([...out.column("s").validity], [1, 0, 0]);
 });
 
-test("bool map keeps bool (CPU astype-back rule)", async () => {
+test("bool arithmetic promotes: bool x int32 -> int32, bool x bool stays bool", async () => {
   const tbl = new Table({
     b: new Series("b", "bool", new Uint8Array([1, 0, 1])),
   });
@@ -108,8 +109,10 @@ test("bool map keeps bool (CPU astype-back rule)", async () => {
     .derive("p1", app.c("b").add(1))
     .derive("pp", app.c("b").add(app.c("b")))
     .toTable();
-  assert.equal(out.column("p1").dtype, "bool");
-  assert.deepEqual([...out.column("p1").data], [1, 1, 1]);
+  // S14: bool is 0/1 in arithmetic; the old answer was [1,1,1] bool (OR).
+  assert.equal(out.column("p1").dtype, "int32");
+  assert.deepEqual([...out.column("p1").data], [2, 1, 2]);
+  assert.equal(out.column("pp").dtype, "bool");
   assert.deepEqual([...out.column("pp").data], [1, 0, 1]);
 });
 

@@ -25,9 +25,10 @@ class ColumnCarry:
     """Columnar groupby result: ukeys/counts/sums, mean derived."""
 
     __slots__ = ("_keys", "_ukeys", "counts", "_counts_d", "sums", "_means",
-                 "mins", "maxs")
+                 "mins", "maxs", "_vars", "_stds")
 
-    def __init__(self, ukeys, counts, sums, mins=None, maxs=None, counts_d=None):
+    def __init__(self, ukeys, counts, sums, mins=None, maxs=None, counts_d=None,
+                 vars=None):
         self._keys, self._ukeys = _key_store(ukeys)
         self.counts = np.ascontiguousarray(np.asarray(counts, dtype=np.int64))
         self._counts_d = ({c: np.ascontiguousarray(np.asarray(n, dtype=np.int64))
@@ -38,6 +39,9 @@ class ColumnCarry:
                       for c, s in (mins or {}).items()})
         self.maxs = ({c: np.ascontiguousarray(np.asarray(s))
                       for c, s in (maxs or {}).items()})
+        self._vars = ({c: np.ascontiguousarray(np.asarray(v, dtype=np.float64))
+                       for c, v in (vars or {}).items()})
+        self._stds = {}
 
     @property
     def ukeys(self):
@@ -89,18 +93,40 @@ class ColumnCarry:
             self._means[col] = m = np.ascontiguousarray(m)
         return m
 
+    def variance(self, col):
+        """Per-group variance, ddof already applied by the Rust kernel.
+
+        NaN for an empty group or count <= ddof. A column with no var lane
+        is a programming error, never a silent 0.
+        """
+        v = self._vars.get(col)
+        if v is None:
+            raise ValueError(
+                f"ColumnCarry has no variance lane for {col!r} "
+                f"(lanes: {sorted(self._vars)})")
+        return v
+
+    def stddev(self, col):
+        """sqrt of the variance lane (vectorized f64, cached per column)."""
+        s = self._stds.get(col)
+        if s is None:
+            self._stds[col] = s = np.ascontiguousarray(np.sqrt(self.variance(col)))
+        return s
+
     # ---- explicit compatibility materialization (dict shapes) ----
 
     def to_dict_flat(self, op, threads=1):
-        """{key: scalar} for op in sum/count/mean/min/max (groupby legacy shape)."""
+        """{key: scalar} for op in sum/count/mean/min/max/var/std (groupby legacy shape)."""
         col = _flat_col(self)
         if op == "count":
             return _dict_from_cols(self._keys, self.counts_of(col), None, None,
                                    "count", threads)
-        if op == "mean":
+        if op in ("mean", "var", "std"):
+            lane = (self.means(col) if op == "mean"
+                    else self.variance(col) if op == "var"
+                    else self.stddev(col))
             return _dict_from_cols(self._keys, self.counts_of(col), None,
-                                   self.means(col),
-                                   "mean", threads)
+                                   lane, "mean", threads)
         if op == "min":
             return _dict_from_cols(self._keys, self.counts_of(col), self.mins[col],
                                    None, "sum", threads)
@@ -115,7 +141,9 @@ class ColumnCarry:
         counts = self.counts_of(col)
         mins = self.mins.get(col) if "min" in ops else None
         maxs = self.maxs.get(col) if "max" in ops else None
-        if mins is None and maxs is None:
+        vars_ = self.variance(col) if "var" in ops else None
+        stds = self.stddev(col) if "std" in ops else None
+        if mins is None and maxs is None and vars_ is None and stds is None:
             return _dict_single_from(self._keys, counts,
                                      self.sums[col],
                                      self.means(col) if "mean" in ops else None,
@@ -123,12 +151,14 @@ class ColumnCarry:
         return _dict_single_minmax(self._keys, counts,
                                    self.sums.get(col),
                                    self.means(col) if "mean" in ops else None,
-                                   mins, maxs, ops, threads)
+                                   mins, maxs, ops, threads,
+                                   vars_=vars_, stds=stds)
 
     def to_dict_multi(self, cols, ops_map, threads=1):
         """{key: {col: {op: val}}} (groupby_multi legacy shape)."""
         counts_list = [self.counts_of(c) for c in cols]
-        if not any("min" in ops_map[c] or "max" in ops_map[c] for c in cols):
+        if not any("min" in ops_map[c] or "max" in ops_map[c]
+                   or "var" in ops_map[c] or "std" in ops_map[c] for c in cols):
             sums_list = [self.sums[c] for c in cols]
             means_list = [self.means(c) if "mean" in ops_map[c] else None
                           for c in cols]
@@ -136,11 +166,16 @@ class ColumnCarry:
                                     means_list, ops_map, threads)
         return _dict_multi_minmax(self._keys, counts_list, cols, ops_map,
                                   self.sums, self._means_lazy(cols, ops_map),
-                                  self.mins, self.maxs, threads)
+                                  self.mins, self.maxs, threads,
+                                  vars_d=self._vars,
+                                  stds_d=self._stds_lazy(cols, ops_map))
 
     def _means_lazy(self, cols, ops_map):
         return [self.means(c) if "mean" in ops_map[c] else None
                 for c in cols]
+
+    def _stds_lazy(self, cols, ops_map):
+        return {c: self.stddev(c) for c in cols if "std" in ops_map[c]}
 
 
 def _key_store(ukeys):
@@ -363,14 +398,16 @@ def _dict_multi_from(ukeys, counts_list, cols, sums_list, means_list, ops_map,
 
 
 def _dict_single_minmax(ukeys, counts, sums, means, mins, maxs, ops,
-                        threads):
-    """Single-column {key: {op: val}} with min/max lanes (proven shape)."""
+                        threads, vars_=None, stds=None):
+    """Single-column {key: {op: val}} with min/max/var/std lanes."""
     kl = _key_list(ukeys)
     sl = sums.tolist() if sums is not None and "sum" in ops else None
     cl = counts.tolist() if "count" in ops else None
     ml = list(means.tolist()) if means is not None else None
     nl = mins.tolist() if mins is not None else None
     xl = maxs.tolist() if maxs is not None else None
+    vl = vars_.tolist() if vars_ is not None else None
+    tl = stds.tolist() if stds is not None else None
     res = {}
     for i in range(len(kl)):
         sub = {}
@@ -384,15 +421,21 @@ def _dict_single_minmax(ukeys, counts, sums, means, mins, maxs, ops,
             sub["min"] = nl[i]
         if "max" in ops:
             sub["max"] = xl[i]
+        if "var" in ops:
+            sub["var"] = vl[i]
+        if "std" in ops:
+            sub["std"] = tl[i]
         res[kl[i]] = sub
     return res
 
 
 def _dict_multi_minmax(ukeys, counts_list, cols, ops_map, sums_d, means_list,
-                       mins_d, maxs_d, threads):
-    """Multi-column {key: {col: {op: val}}} with min/max lanes."""
+                       mins_d, maxs_d, threads, vars_d=None, stds_d=None):
+    """Multi-column {key: {col: {op: val}}} with min/max/var/std lanes."""
     kl = _key_list(ukeys)
     cl = _count_lists(counts_list)
+    vars_d = vars_d or {}
+    stds_d = stds_d or {}
     col_data = []
     for j, (c, means) in enumerate(zip(cols, means_list)):
         ops = ops_map[c]
@@ -400,11 +443,13 @@ def _dict_multi_minmax(ukeys, counts_list, cols, ops_map, sums_d, means_list,
         ml = list(means.tolist()) if means is not None else None
         nl = mins_d[c].tolist() if c in mins_d and "min" in ops else None
         xl = maxs_d[c].tolist() if c in maxs_d and "max" in ops else None
-        col_data.append((c, sl, ml, cl[j], nl, xl, ops))
+        vl = vars_d[c].tolist() if c in vars_d and "var" in ops else None
+        tl = stds_d[c].tolist() if c in stds_d and "std" in ops else None
+        col_data.append((c, sl, ml, cl[j], nl, xl, vl, tl, ops))
     res = {}
     for i in range(len(kl)):
         cell = {}
-        for c, sl, ml, clj, nl, xl, ops in col_data:
+        for c, sl, ml, clj, nl, xl, vl, tl, ops in col_data:
             sub = {}
             if "sum" in ops:
                 sub["sum"] = sl[i]
@@ -416,6 +461,10 @@ def _dict_multi_minmax(ukeys, counts_list, cols, ops_map, sums_d, means_list,
                 sub["min"] = nl[i]
             if "max" in ops:
                 sub["max"] = xl[i]
+            if "var" in ops:
+                sub["var"] = vl[i]
+            if "std" in ops:
+                sub["std"] = tl[i]
             cell[c] = sub
         res[kl[i]] = cell
     return res

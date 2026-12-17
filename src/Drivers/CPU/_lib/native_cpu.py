@@ -970,6 +970,10 @@ def _req_group_rel():
             fn = getattr(_lib, "nf_group_accum_" + lane)
             fn.argtypes = [v, v, v, z, z, v, v, v, v, v, v]
             fn.restype = ctypes.c_int32
+        for lane in ("i64", "f64"):
+            fn = getattr(_lib, "nf_group_var_" + lane)
+            fn.argtypes = [v, v, v, z, z, ctypes.c_uint32, v, v, v]
+            fn.restype = ctypes.c_int32
         _lib.nf_group_minmax_to_f64.argtypes = [v, v, v, z, v, v]
         _lib.nf_group_minmax_to_f64.restype = ctypes.c_int32
         _lib.nf_group_minmax_f32_to_f64.argtypes = [v, v, v, z, v, v]
@@ -1044,6 +1048,34 @@ def group_accum(gid, values, valid, g, lane):
         raise RuntimeError("native_cpu: nf_group_accum_%s rc=%d" % (lane, rc))
     return {"sums": sums, "counts": counts, "mins": mins, "maxs": maxs,
             "found": found, "empty": int(empty[0])}
+
+
+def group_var(gid, values, valid, g, ddof=0, lane=None):
+    """Dense per-group variance in one Rust pass (S14 B6).
+
+    Returns {var, counts, found}: var already carries ddof (NaN for an empty
+    group or count <= ddof), counts are the observations (valid and not NaN),
+    found is 1 iff the group saw one. Integer measures ride the exact i64
+    lane (i128 sum + u256 sumsq), floats the shifted two-pass f64 lane.
+    """
+    lib = _group_lib()
+    gid = np.ascontiguousarray(gid, dtype=np.int32)
+    values = np.asarray(values).ravel()
+    if lane is None:
+        lane = "f64" if values.dtype.kind == "f" else "i64"
+    values = _as_lane(values, lane)
+    n = int(values.size)
+    valid = _valid_u8(valid, n)
+    g = int(g)
+    var_out = np.empty(g, dtype=np.float64)
+    counts = np.zeros(g, dtype=np.int64)
+    found = np.zeros(g, dtype=np.uint8)
+    rc = _req_symbol(lib, "nf_group_var_" + lane)(
+        gid.ctypes.data, values.ctypes.data, valid.ctypes.data, n, g, int(ddof),
+        var_out.ctypes.data, counts.ctypes.data, found.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_group_var_%s rc=%d" % (lane, rc))
+    return {"var": var_out, "counts": counts, "found": found}
 
 
 def group_minmax_to_f64(mins, maxs, found):
@@ -1779,6 +1811,9 @@ def _req_reduce():
                 fn = getattr(_lib, "nf_reduce_var_" + lane)
                 fn.argtypes = [v, v, z, ctypes.c_uint32, ctypes.c_uint32, v]
                 fn.restype = ctypes.c_int32
+                fn = getattr(_lib, "nf_reduce_median_" + lane)
+                fn.argtypes = [v, v, z, v]
+                fn.restype = ctypes.c_int32
             _lib.nf_reduce_count.argtypes = [v, z, v]
             _lib.nf_reduce_count.restype = ctypes.c_int32
             for lane in ("f32", "f64"):
@@ -1882,6 +1917,14 @@ def reduce_scalar(values, op, valid=None, ddof=0, skipna=True):
         if rc != 0:
             raise RuntimeError("native_cpu: nf_reduce_var rc=%d" % rc)
         return float(out[0])
+    if op == "median":
+        src = _as_lane(values, "f64") if lane == "u8" else _as_lane(values, lane)
+        out = np.empty(1, dtype=np.float64)
+        rc = _req_symbol(lib, "nf_reduce_median_" + ("f64" if lane == "u8" else lane))(
+            src.ctypes.data, vu.ctypes.data, n, out.ctypes.data)
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_reduce_median rc=%d" % rc)
+        return float(out[0])
     raise ValueError("native_cpu: unknown reduce op %r" % (op,))
 
 
@@ -1913,6 +1956,9 @@ _ROLLING_ERR = frozenset((
     "nf_rolling_sum_i32", "nf_rolling_sum_i64",
     "nf_rolling_stddev_i32", "nf_rolling_stddev_i64",
 ))
+#: The EWM filter is part of the same window family but has its own signature
+#: (alpha f64, adjust u32, min_periods size_t), so it is probed separately.
+_EWM_EXPORTS = ("nf_ewm_f64",)
 
 #: agg name -> (int lanes, float lanes) symbol suffix tables.
 _ROLLING_LANE = {np.dtype(np.int32): "i32", np.dtype(np.int64): "i64",
@@ -1945,6 +1991,11 @@ def _req_rolling():
                 fn = getattr(_lib, name)
                 fn.argtypes = base + ([ctypes.c_void_p] if name in _ROLLING_ERR else [])
                 fn.restype = ctypes.c_int32
+            fn = _lib.nf_ewm_f64
+            fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+                           ctypes.c_double, ctypes.c_uint32,
+                           ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
+            fn.restype = ctypes.c_int32
             # Touch one symbol to force lazy Windows lookup now.
             _ = _lib.nf_rolling_sum_i32
             _rolling_ok = True
@@ -2017,6 +2068,37 @@ def rolling_agg(src, valid, agg, window, min_periods):
     raise ValueError(
         f"rolling_agg {agg} ({lane}): native call failed rc={rc} "
         f"(window={w}, min_periods={mp}) Fix: check window/min_periods")
+
+
+def ewm_agg(src, valid, alpha, adjust, min_periods):
+    """Exponentially weighted mean over the native Rust kernel (NO fallback).
+
+    src is cast to float64 (the kernel's only lane - an EWM is a float
+    filter); valid is the validity sidecar (a NULL row is a missing
+    observation, a NaN value too). Returns (out f64, out_valid bool), or None
+    when the window capability is absent (the caller must refuse loudly).
+    """
+    lib = _req_rolling()
+    if lib is None:
+        return None
+    src = np.ascontiguousarray(np.asarray(src), dtype=np.float64)
+    n = int(src.size)
+    valid8 = np.ascontiguousarray(np.asarray(valid, dtype=bool).ravel(),
+                                  dtype=np.uint8)
+    if valid8.size != n:
+        raise ValueError(f"ewm_agg: validity size {valid8.size} != values {n}")
+    out = np.zeros(n, dtype=np.float64)
+    out_valid = np.zeros(n, dtype=np.uint8)
+    if n == 0:
+        return out, out_valid.astype(bool)
+    rc = lib.nf_ewm_f64(src.ctypes.data, valid8.ctypes.data, n, float(alpha),
+                       1 if adjust else 0, int(min_periods),
+                       out.ctypes.data, out_valid.ctypes.data)
+    if rc != 0:
+        raise ValueError(
+            f"ewm_agg: native call failed rc={rc} (alpha={alpha}) "
+            "Fix: pass alpha in (0, 1]")
+    return out, out_valid.astype(bool)
 
 
 def _req_map():
@@ -2286,6 +2368,50 @@ def _map_finish_int(out, dtype, rc):
     if rc != 0:
         raise RuntimeError("native_cpu: nf_map rc=%d" % rc)
     return out if out.dtype == np.dtype(dtype) else out.astype(dtype)
+
+#: logical value lane -> the ABI's C lane suffix (bool is stored as u8).
+_CAST_LANE = {"bool": "u8", "int32": "i32", "int64": "i64",
+              "float32": "f32", "float64": "f64"}
+#: the C lane suffix -> the NumPy buffer dtype the driver holds.
+_CAST_NP = {"u8": np.bool_, "i32": np.int32, "i64": np.int64,
+            "f32": np.float32, "f64": np.float64}
+
+def cast_values(values, dtype):
+    """Explicit lane cast through the Rust ``nf_cast_*`` kernels (no fallback).
+
+    The conversion is the documented NumPy-astype one (series/cast.rs). Used by
+    the CPU driver's additive ``cast`` op so a frontend can promote an operand
+    to the lane an arithmetic op needs instead of letting the map primitive
+    truncate to its left operand. A missing backend/symbol or an unsupported
+    source dtype raises a NAMED error -- never a silent NumPy conversion.
+    """
+    dst = _CAST_LANE.get(dtype)
+    if dst is None:
+        raise ValueError("cast target must be one of %s, got %r"
+                         % (sorted(_CAST_LANE), dtype))
+    a = np.asarray(values)
+    if a.ndim != 1:
+        a = a.ravel()
+    src = {"b": "u8", "i": "i32" if a.dtype.itemsize == 4 else "i64",
+           "f": "f32" if a.dtype.itemsize == 4 else "f64"}.get(a.dtype.kind)
+    if src is None or (a.dtype.kind == "i" and a.dtype.itemsize not in (4, 8)):
+        raise ValueError("cast source dtype %s is not a value lane "
+                         "(int32/int64/float32/float64/bool)" % a.dtype)
+    if src == dst:
+        return np.ascontiguousarray(a)
+    lib = _req_native()
+    fnp = _req_symbol(lib, "nf_cast_%s_%s" % (src, dst))
+    if getattr(fnp, "argtypes", None) is None:
+        # The DLL exports have no declared prototype; without argtypes ctypes
+        # guesses c_int for the buffer pointers and overflows on 64-bit.
+        fnp.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+        fnp.restype = ctypes.c_int32
+    aa = np.ascontiguousarray(a)
+    out = np.empty(a.size, dtype=_CAST_NP[dst])
+    rc = fnp(aa.ctypes.data, aa.size, out.ctypes.data)
+    if rc != 0:
+        raise RuntimeError("native_cpu: nf_cast rc=%d" % rc)
+    return out
 
 def pack_i32_direct(k1, k2, m2):
     k1 = np.ascontiguousarray(k1, dtype=np.int32)

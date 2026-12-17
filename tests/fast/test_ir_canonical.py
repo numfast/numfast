@@ -74,6 +74,14 @@ def fixtures():
                     validity=np.array([1, 0, 1], np.uint8)),
         N.ir_is_null("m", "s"),
     ]
+    # S14 Block 3: a timestamp is an int64 lane with a calendar meaning; the
+    # extraction node carries the component, never a unit (one unit, v1).
+    out["datetime_extract_chain"] = [
+        N.ir_series("ts", np.array([0, -1, 951782400000000], np.int64),
+                    "timestamp", validity=np.array([1, 1, 0], np.uint8)),
+        N.ir_datetime_extract("y", "ts", "year"),
+        N.ir_datetime_extract("d", "ts", "day"),
+    ]
     return out
 
 

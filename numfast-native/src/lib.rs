@@ -1272,6 +1272,58 @@ pub unsafe extern "C" fn nf_join_gather_i32(
     crate::join::join_gather_i32(payload, s, pos, m, out, nthreads)
 }
 
+/// FFI (S14-B4): many-to-many join expansion. Turns one dense probe key id
+/// per probe row into the Cartesian (probe row, build position) pairs.
+///
+/// Contract (caller-owned buffers, all contiguous):
+/// - `probe_pos[0..n]`: int32 dense key ids (`-1` = miss / invalid key)
+/// - `run_counts[0..u]`: int32 build rows per dense key id
+/// - `emit_miss`: `1` keeps one row for a miss (left/right/outer), `0`
+///   drops it (inner)
+/// - `starts[0..u+1]`: int32 scratch, OVERWRITTEN with the exclusive
+///   prefix of `run_counts` (`starts[0] = 0`)
+/// - `out_probe/out_pos/out_valid[0..cap]`: int32/int32/u8 outputs
+/// - returns the total row count (`>= 0`); when `cap < total` only
+///   `starts` is written and the caller retries with the exact size;
+///   `n == 0` returns 0 without dereferencing buffers
+/// - returns -2 null pointer, -3 bad geometry (id outside `[-1, u)`,
+///   negative count, prefix overflow).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn nf_join_expand_i32(
+    probe_pos: *const i32,
+    n: usize,
+    run_counts: *const i32,
+    u: usize,
+    emit_miss: i32,
+    starts: *mut i32,
+    out_probe: *mut i32,
+    out_pos: *mut i32,
+    out_valid: *mut u8,
+    cap: usize,
+) -> i64 {
+    if n == 0 && u == 0 {
+        return 0;
+    }
+    if !non_null(probe_pos) || !non_null(run_counts) || !non_null(starts) {
+        return NULL_STATE as i64;
+    }
+    if cap > 0 && (!non_null(out_probe) || !non_null(out_pos) || !non_null(out_valid)) {
+        return NULL_STATE as i64;
+    }
+    // SAFETY: upheld by caller contract above.
+    let probe_pos = unsafe { borrow(probe_pos, n) };
+    let run_counts = unsafe { borrow(run_counts, u) };
+    let starts = unsafe { borrow_mut(starts, u + 1) };
+    let out_probe = unsafe { borrow_mut(out_probe, cap) };
+    let out_pos = unsafe { borrow_mut(out_pos, cap) };
+    let out_valid = unsafe { borrow_mut(out_valid, cap) };
+    crate::join::join_expand(
+        probe_pos, n, run_counts, u, emit_miss != 0, starts, out_probe, out_pos, out_valid,
+        cap,
+    )
+}
+
 /// FFI (M3): fused LEFT — single-pass hash probe -> direct full-size
 /// output (keys/v1/v2 + valid NULL sidecar), no pos/pos[hit]/
 /// fancy-indexing temps, no separate materialize.
@@ -3885,6 +3937,69 @@ reduce_var_ffi!(nf_reduce_var_i64, i64);
 reduce_var_ffi!(nf_reduce_var_f32, f32);
 reduce_var_ffi!(nf_reduce_var_f64, f64);
 
+// Median lanes (S14 B6): exact selection, f64 result, NaN when no observation.
+// Semantics: series/median.rs (NULL and valid NaN skipped).
+macro_rules! median_ffi {
+    ($name:ident, $ty:ty, $kernel:path) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            values: *const $ty, valid: *const u8, n: usize, out: *mut f64,
+        ) -> i32 {
+            if !non_null(out) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: out checked above.
+            unsafe { *out = f64::NAN; }
+            if n == 0 {
+                return OK;
+            }
+            if !non_null(values) || !non_null(valid) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            // SAFETY: out checked above.
+            $kernel(values, valid, n, unsafe { &mut *out })
+        }
+    };
+}
+median_ffi!(nf_reduce_median_i32, i32,
+            crate::series::median::median_int::<i32>);
+median_ffi!(nf_reduce_median_i64, i64,
+            crate::series::median::median_int::<i64>);
+median_ffi!(nf_reduce_median_f32, f32,
+            crate::series::median::median_float::<f32>);
+median_ffi!(nf_reduce_median_f64, f64,
+            crate::series::median::median_float::<f64>);
+
+// Exponential weighted mean (S14 B7): a recursive filter, so no existing
+// kernel can compose it. Contract: series/ewm.rs.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn nf_ewm_f64(
+    values: *const f64, valid: *const u8, n: usize,
+    alpha: f64, adjust: u32, min_periods: usize,
+    out: *mut f64, out_valid: *mut u8,
+) -> i32 {
+    if n == 0 {
+        return OK;
+    }
+    if !non_null(values) || !non_null(valid) || !non_null(out)
+        || !non_null(out_valid) {
+        return NULL_OR_ABORT;
+    }
+    // SAFETY: upheld by caller contract above.
+    let values = unsafe { borrow(values, n) };
+    let valid = unsafe { borrow(valid, n) };
+    let out = unsafe { borrow_mut(out, n) };
+    let out_valid = unsafe { borrow_mut(out_valid, n) };
+    let spec = crate::series::ewm::EwmSpec {
+        alpha, adjust: adjust != 0, min_periods,
+    };
+    crate::series::ewm::ewm_f64(values, valid, n, spec, out, out_valid)
+}
+
 // --- relational S3: executor glue ------------------------------------------
 //
 // Per-row work the executor must not do in TypeScript: zero-fill before a
@@ -4108,6 +4223,40 @@ group_accum_ffi!(nf_group_accum_f64, f64,
                  crate::series::group::group_accum_f64);
 group_accum_ffi!(nf_group_accum_f32, f32,
                  crate::series::group::group_accum_f32);
+
+// Per-group variance (S14 B6): M2/(k-ddof) per dense group, NaN for an empty
+// group or k <= ddof. Integer lane is exact (i128 sum, u256 sumsq).
+macro_rules! group_var_ffi {
+    ($name:ident, $ty:ty, $kernel:path) => {
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $name(
+            gid: *const i32, values: *const $ty, valid: *const u8,
+            n: usize, g: usize, ddof: u32,
+            var_out: *mut f64, counts: *mut i64, found: *mut u8,
+        ) -> i32 {
+            if n == 0 || g == 0 {
+                return OK;
+            }
+            if !non_null(gid) || !non_null(values) || !non_null(valid)
+                || !non_null(var_out) || !non_null(counts) || !non_null(found) {
+                return NULL_OR_ABORT;
+            }
+            // SAFETY: upheld by caller contract above.
+            let gid = unsafe { borrow(gid, n) };
+            let values = unsafe { borrow(values, n) };
+            let valid = unsafe { borrow(valid, n) };
+            let var_out = unsafe { borrow_mut(var_out, g) };
+            let counts = unsafe { borrow_mut(counts, g) };
+            let found = unsafe { borrow_mut(found, g) };
+            $kernel(gid, values, valid, n, g, ddof, var_out, counts, found)
+        }
+    };
+}
+group_var_ffi!(nf_group_var_i64, i64,
+               crate::series::group_var::group_var_i64);
+group_var_ffi!(nf_group_var_f64, f64,
+               crate::series::group_var::group_var_f64);
 
 /// FFI: per-group mean `sums/counts`, NaN where the count is 0.
 #[no_mangle]

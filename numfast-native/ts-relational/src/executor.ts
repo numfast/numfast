@@ -33,15 +33,15 @@ export type OutputSpec =
 
 /** Options of the equi-join (Python `nf.join(..., how=)`). */
 export interface JoinOptions {
-  how?: "inner" | "left";
+  how?: "inner" | "left" | "right" | "outer" | "semi" | "anti";
   name?: string;
 }
 
 /** Join outputs: fresh, owned Series (Python returns the same dict shape). */
 export interface JoinResult {
-  keys: Series;
+  keys: Series | Series[];
   left: Series;
-  right: Series;
+  right?: Series;
   valid?: Series;
   backend: string;
   ms: number;
@@ -79,6 +79,14 @@ const _CMP_OP: Record<string, number> = {
   "==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5,
 };
 
+//: The join kinds (S14-B4; Python JOIN_HOWS is the same list).
+const _JOIN_HOWS = new Set(
+  ["inner", "left", "right", "outer", "semi", "anti"]);
+
+//: Key lanes a join accepts (text joins text, the rest share one lane).
+const _JOIN_KEY_LANES = new Set<LogicalDType>(
+  ["int32", "int64", "bool", "text", "timestamp"]);
+
 //: Reduce op codes for min/max (`series/relational.rs` R_MIN/R_MAX).
 const _MM_OP: Record<string, number> = { min: 1, max: 2 };
 
@@ -101,6 +109,7 @@ function _lane(d: LogicalDType): "i32" | "i64" | "f32" | "f64" | "u8" {
     case "float64": return "f64";
     case "bool": return "u8";
     case "text": return "i32"; // dictionary codes
+    case "timestamp": return "i64"; // int64 microseconds
   }
 }
 
@@ -111,7 +120,8 @@ function _width(d: LogicalDType): number {
     case "float32":
     case "text": return 4;
     case "int64":
-    case "float64": return 8;
+    case "float64":
+    case "timestamp": return 8;
     case "bool": return 1;
   }
 }
@@ -242,10 +252,13 @@ export class WasmExecutor implements Executor {
       switch (nd.op) {
         case "series": {
           const validity = (nd.params.validity as Uint8Array | undefined) ?? null;
+          // A timestamp is an int64 lane inside the executor; only the
+          // boundary label (output spec) says timestamp (S14 Block 3).
+          const declared = nd.params.dtype as LogicalDType;
           bufs.set(nd.out, {
             data: nd.params.values as TypedData,
             validity,
-            dtype: nd.params.dtype as LogicalDType,
+            dtype: declared === "timestamp" ? "int64" : declared,
             dictionary: context.dictionaries?.get(nd.out) ?? null,
           });
           break;
@@ -258,6 +271,11 @@ export class WasmExecutor implements Executor {
             ? this._mapArray(a, b, fn)
             : this._mapScalar(a, nd.params.value, fn);
           bufs.set(nd.out, out);
+          break;
+        }
+        case "cast": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          bufs.set(nd.out, this._cast(a, nd.params.dtype as LogicalDType));
           break;
         }
         case "compare": {
@@ -317,11 +335,6 @@ export class WasmExecutor implements Executor {
         }
         case "rolling_agg": {
           const a = this._get(bufs, nd, nd.inputs[0]);
-          if (!_NUMERIC.has(a.dtype)) {
-            throw new RuntimeError(
-              `WASM executor: rolling_agg needs a numeric lane, got ${a.dtype}`);
-          }
-          const n = a.data.length;
           const w = nd.params.window as number;
           const mp = nd.params.min_periods as number;
           if (!Number.isInteger(w) || w < 1 || !Number.isInteger(mp)
@@ -330,45 +343,38 @@ export class WasmExecutor implements Executor {
               `WASM executor: rolling needs 1 <= min_periods <= window, ` +
               `got window=${w} min_periods=${mp}`);
           }
-          const aggName = ["sum", "mean", "min", "max", "stddev"][
-            nd.params.agg as number];
-          if (aggName === undefined) {
-            throw new RuntimeError(
-              `WASM executor: unknown rolling agg code ${nd.params.agg}`);
-          }
-          const lane = _lane(a.dtype);
-          const outDtype = this._rollingOutDtype(a.dtype, aggName);
-          const sp = this._putData(a);
-          const vp = this._putValidity(a);
-          const o = this._bridge.alloc(Math.max(n, 1) * _width(outDtype), 8);
-          const ov = this._bridge.alloc(Math.max(n, 1), 8);
-          let rc: number;
-          // The exactness lanes (int sum, int stddev) are the `rolling_err_ffi`
-          // ABI: one extra err_row pointer. The others take seven arguments.
-          const errLane = (aggName === "stddev" || aggName === "sum")
-            && (lane === "i32" || lane === "i64");
-          if (errLane) {
-            const errRow = this._bridge.alloc(8, 8);
-            rc = this._num(`nf_rolling_${aggName}_${lane}`,
-              sp, vp, n, w, mp, o, ov, errRow);
-            if (rc !== 0) {
-              const row = this._bridge.u32(errRow, 1)[0];
-              throw new RuntimeError(
-                `WASM executor: rolling ${aggName} failed (rc=${rc}, row=${row})`);
-            }
+          if (nd.params.partition === true) {
+            const part = this._get(bufs, nd, nd.inputs[1]);
+            bufs.set(nd.out, this._partitioned(a, part,
+              (s) => this._rollingCore(s, nd.params.agg as number, w, mp)));
           } else {
-            rc = this._num(`nf_rolling_${aggName}_${lane}`,
-              sp, vp, n, w, mp, o, ov);
-            if (rc !== 0) {
-              throw new RuntimeError(
-                `WASM executor: rolling ${aggName} failed (rc=${rc})`);
-            }
+            bufs.set(nd.out, this._rollingCore(a, nd.params.agg as number, w, mp));
           }
-          bufs.set(nd.out, {
-            data: this._take(outDtype, o, n),
-            validity: this._validityOrNull(ov, n),
-            dtype: outDtype, dictionary: null,
-          });
+          break;
+        }
+        case "expanding_agg": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const mp = nd.params.min_periods as number;
+          if (!Number.isInteger(mp) || mp < 1) {
+            throw new RuntimeError(
+              `WASM executor: expanding needs min_periods >= 1, got ${mp}`);
+          }
+          const n = a.data.length;
+          if (nd.params.partition === true) {
+            const part = this._get(bufs, nd, nd.inputs[1]);
+            bufs.set(nd.out, this._partitioned(a, part,
+              (s, len) => this._rollingCore(s, nd.params.agg as number,
+                                            Math.max(len, mp), mp)));
+          } else {
+            bufs.set(nd.out, this._rollingCore(a, nd.params.agg as number,
+                                              Math.max(n, mp), mp));
+          }
+          break;
+        }
+        case "ewm_agg": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          bufs.set(nd.out, this._ewm(a, nd.params.alpha as number,
+            nd.params.adjust !== false, nd.params.min_periods as number));
           break;
         }
         case "cumsum":
@@ -386,12 +392,26 @@ export class WasmExecutor implements Executor {
             (nd.params.ddof as number) ?? 0));
           break;
         }
+        case "text_decode": {
+          // Codes + dictionary in the current row space: a passthrough in
+          // this runtime (the dict-code path). The dictionary travels with
+          // the codes through every row-space op; the param is the bind-time
+          // snapshot of the same dictionary and is only a fallback.
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          const dict = a.dictionary
+            ?? (nd.params.dictionary as readonly string[] | undefined) ?? null;
+          bufs.set(nd.out, {
+            data: a.data, validity: a.validity, dtype: "text",
+            dictionary: dict === null ? null : [...dict],
+          });
+          break;
+        }
         case "text_length":
         case "text_contains":
         case "text_startswith":
         case "text_endswith":
         case "text_equals": {
-          bufs.set(nd.out, this._textExpr(nd));
+          bufs.set(nd.out, this._textExpr(nd, bufs));
           break;
         }
         case "unique_inverse": {
@@ -410,6 +430,12 @@ export class WasmExecutor implements Executor {
         case "is_null": {
           const a = this._get(bufs, nd, nd.inputs[0]);
           bufs.set(nd.out, this._isNull(a));
+          break;
+        }
+        case "datetime_extract": {
+          const a = this._get(bufs, nd, nd.inputs[0]);
+          bufs.set(nd.out, this._datetimeExtract(
+            a, nd.params.component as string));
           break;
         }
         case "isin": {
@@ -814,6 +840,12 @@ export class WasmExecutor implements Executor {
           "numeric/bool only (same as the CPU driver)");
       }
     }
+    // A length-1 branch is a scalar literal and broadcasts to the mask's
+    // length (the same rule as the CPU driver). Without it a literal branch
+    // would need the CURRENT row count at bind time, which a lazy chain does
+    // not know after filter/limit.
+    t = this._broadcast(t, m.data.length);
+    f = this._broadcast(f, m.data.length);
     const p = resultType(t.dtype, f.dtype);
     const tt = this._cast(t, p);
     const ff = this._cast(f, p);
@@ -834,6 +866,24 @@ export class WasmExecutor implements Executor {
   }
 
   // ---------------------------------------------------------------- gather
+
+  /**
+   * Broadcast a length-1 branch to `n`: the scalar-literal rule `where` shares
+   * with the CPU driver. Any other length is returned untouched (the kernels
+   * own the equal-length contract).
+   */
+  private _broadcast(b: Buf, n: number): Buf {
+    if (b.data.length !== 1 || n === 1) return b;
+    const data = new (b.data.constructor as
+      new (len: number) => typeof b.data)(n);
+    (data as unknown as { fill(v: number | bigint): void }).fill(b.data[0]);
+    const validity = b.validity === null ? null : (() => {
+      const v = new Uint8Array(n);
+      v.fill(b.validity[0]);
+      return v;
+    })();
+    return { data, validity, dtype: b.dtype, dictionary: b.dictionary };
+  }
 
   private _gather(a: Buf, idx: Buf): Buf {
     if (idx.dtype !== "int32") {
@@ -914,6 +964,57 @@ export class WasmExecutor implements Executor {
       data: this._bridge.u8v(o, n).slice(), validity: null,
       dtype: "bool", dictionary: null,
     };
+  }
+
+  // -------------------------------------------------------------- datetime
+
+  /**
+   * Calendar field of an int64 microsecond lane (S14 B3 contract section 5).
+   *
+   * Proleptic Gregorian, floor arithmetic (negative instants included), no
+   * tables and no loop: every step is an existing WASM map/compare/where
+   * kernel, and intermediates are local so memory stays O(1) buffers.
+   */
+  private _datetimeExtract(a: Buf, component: string): Buf {
+    if (a.dtype !== "int64") {
+      throw new RuntimeError(
+        `WASM executor: datetime_extract needs an int64 timestamp lane, ` +
+        `got ${a.dtype}`);
+    }
+    const m = (v: Buf, fn: string, s: number | Buf): Buf =>
+      typeof s === "number" ? this._mapScalar(v, s, fn) : this._mapArray(v, s, fn);
+    const day = m(a, "floor_div", 86_400_000_000);
+    const sod = m(a, "mod", 86_400_000_000);
+    if (component === "hour") return m(sod, "floor_div", 3_600_000_000);
+    if (component === "minute") {
+      return m(m(sod, "mod", 3_600_000_000), "floor_div", 60_000_000);
+    }
+    if (component === "second") {
+      return m(m(sod, "mod", 60_000_000), "floor_div", 1_000_000);
+    }
+    // civil_from_days (Hinnant), every division a floor division.
+    const z = m(day, "add", 719468);
+    const era = m(z, "floor_div", 146097);
+    const doe = m(z, "sub", m(era, "mul", 146097));
+    let yoe = m(doe, "sub", m(doe, "floor_div", 1460));
+    yoe = m(yoe, "add", m(doe, "floor_div", 36524));
+    yoe = m(yoe, "sub", m(doe, "floor_div", 146096));
+    yoe = m(yoe, "floor_div", 365);
+    const y0 = m(yoe, "add", m(era, "mul", 400));
+    let doy = m(m(yoe, "mul", 365), "add", m(yoe, "floor_div", 4));
+    doy = m(doy, "sub", m(yoe, "floor_div", 100));
+    doy = m(doe, "sub", doy);
+    const mp = m(m(m(doy, "mul", 5), "add", 2), "floor_div", 153);
+    if (component === "year" || component === "month") {
+      const lt10 = this._compareScalar(mp, 10, _CMP_OP["<"], "<");
+      const month = this._where(lt10, m(mp, "add", 3), m(mp, "sub", 9));
+      if (component === "month") return month;
+      const le2 = this._compareScalar(month, 2, _CMP_OP["<="], "<=");
+      return this._where(le2, m(y0, "add", 1), y0);
+    }
+    // component === "day"
+    return m(m(doy, "sub", m(m(m(mp, "mul", 153), "add", 2), "floor_div", 5)),
+      "add", 1);
   }
 
   /**
@@ -1322,6 +1423,16 @@ export class WasmExecutor implements Executor {
       if (rc !== 0) throw new RuntimeError(`WASM executor: reduce ${op} rc=${rc}`);
       return this._scalarBuf("float64", o);
     }
+    if (op === "median") {
+      // NULL and NaN are never observations (np.nanmedian rule); the kernel
+      // selects exactly and answers f64.
+      const src = a.dtype === "bool" ? this._cast(a, "int32") : a;
+      const o = this._bridge.alloc(8, 8);
+      const rc = this._num(`nf_reduce_median_${_lane(src.dtype)}`,
+                           this._putData(src), valid, n, o);
+      if (rc !== 0) throw new RuntimeError(`WASM executor: reduce median rc=${rc}`);
+      return this._scalarBuf("float64", o);
+    }
     throw new RuntimeError(`WASM executor: unknown reduce op '${op}'`);
   }
 
@@ -1355,10 +1466,11 @@ export class WasmExecutor implements Executor {
     }));
     const composite = keys.length > 1;
     for (const k of keys) {
-      if (k.dtype !== "int32" && k.dtype !== "int64" && k.dtype !== "text") {
+      if (k.dtype !== "int32" && k.dtype !== "int64" && k.dtype !== "text"
+          && k.dtype !== "timestamp") {
         throw new RuntimeError(
           `group: key column '${k.name}' has dtype ${k.dtype}; v1 keys must be ` +
-          "integer or text (encode other dtypes first)");
+          "integer, timestamp or text (encode other dtypes first)");
       }
     }
     for (const m of measures) {
@@ -1366,6 +1478,12 @@ export class WasmExecutor implements Executor {
         throw new RuntimeError(
           `group: aggregate over TEXT column '${m.name}' is meaningless ` +
           "(dictionary codes are ranks, not values)");
+      }
+      if (m.series.dtype === "timestamp"
+          && m.ops.some((op) => op !== "count")) {
+        throw new RuntimeError(
+          `group: aggregate over timestamp column '${m.name}' supports count ` +
+          "only (sum/mean/min/max of instants have no meaning)");
       }
       if (composite) {
         for (const op of m.ops) {
@@ -1469,15 +1587,18 @@ export class WasmExecutor implements Executor {
         out[k.name] = new Series(k.name, "text", codes,
           { dictionary: textDicts.get(c) ?? k.dictionary });
       } else {
-        // the CPU's grouped key column is int64, whatever the input width
-        out[k.name] = new Series(k.name, "int64", new BigInt64Array(vals));
+        // the CPU's grouped key column is int64, whatever the input width;
+        // a timestamp key keeps its calendar label (same int64 lane).
+        out[k.name] = k.dtype === "timestamp"
+          ? new Series(k.name, "timestamp", new BigInt64Array(vals))
+          : new Series(k.name, "int64", new BigInt64Array(vals));
       }
     });
     measures.forEach((m, mi) => {
       const series = sortedMeasures[mi];
       for (const op of m.ops) {
         out[`${m.name}.${op}`] = this._groupAggregate(
-          `${m.name}.${op}`, op, series, gid, ng);
+          `${m.name}.${op}`, op, series, gid, ng, spec.ddof ?? 0);
       }
     });
     return new Table(out);
@@ -1494,7 +1615,9 @@ export class WasmExecutor implements Executor {
         // the same sorted-dictionary normalization as the non-empty path
         ? new Series(k.name, "text", new Int32Array(),
             { dictionary: [...(k.dictionary ?? [])].sort(_cmpCodePoint) })
-        : new Series(k.name, "int64", new BigInt64Array());
+        : k.dtype === "timestamp"
+          ? new Series(k.name, "timestamp", new BigInt64Array())
+          : new Series(k.name, "int64", new BigInt64Array());
     }
     for (const m of measures) {
       for (const op of m.ops) {
@@ -1553,7 +1676,9 @@ export class WasmExecutor implements Executor {
 
   private _seriesBuf(s: Series): Buf {
     return {
-      data: s.data, validity: s.validity, dtype: s.dtype,
+      data: s.data, validity: s.validity,
+      // A timestamp is an int64 lane inside the executor (S14 Block 3).
+      dtype: s.dtype === "timestamp" ? "int64" : s.dtype,
       dictionary: s.dictionary,
     };
   }
@@ -1585,6 +1710,154 @@ export class WasmExecutor implements Executor {
     });
   }
 
+  // ------------------------------------------------------------- windows
+
+  /** One rolling aggregate over a Buf (the IR rolling kernel dispatch). */
+  private _rollingCore(a: Buf, aggCode: number, w: number, mp: number): Buf {
+    if (!_NUMERIC.has(a.dtype)) {
+      throw new RuntimeError(
+        `WASM executor: rolling needs a numeric lane, got ${a.dtype}`);
+    }
+    const n = a.data.length;
+    const aggName = ["sum", "mean", "min", "max", "stddev"][aggCode];
+    if (aggName === undefined) {
+      throw new RuntimeError(
+        `WASM executor: unknown rolling agg code ${aggCode}`);
+    }
+    const lane = _lane(a.dtype);
+    const outDtype = this._rollingOutDtype(a.dtype, aggName);
+    const sp = this._putData(a);
+    const vp = this._putValidity(a);
+    const o = this._bridge.alloc(Math.max(n, 1) * _width(outDtype), 8);
+    const ov = this._bridge.alloc(Math.max(n, 1), 8);
+    let rc: number;
+    // The exactness lanes (int sum, int stddev) are the `rolling_err_ffi`
+    // ABI: one extra err_row pointer. The others take seven arguments.
+    const errLane = (aggName === "stddev" || aggName === "sum")
+      && (lane === "i32" || lane === "i64");
+    if (errLane) {
+      const errRow = this._bridge.alloc(8, 8);
+      rc = this._num(`nf_rolling_${aggName}_${lane}`,
+        sp, vp, n, w, mp, o, ov, errRow);
+      if (rc !== 0) {
+        const row = this._bridge.u32(errRow, 1)[0];
+        throw new RuntimeError(
+          `WASM executor: rolling ${aggName} failed (rc=${rc}, row=${row})`);
+      }
+    } else {
+      rc = this._num(`nf_rolling_${aggName}_${lane}`,
+        sp, vp, n, w, mp, o, ov);
+      if (rc !== 0) {
+        throw new RuntimeError(
+          `WASM executor: rolling ${aggName} failed (rc=${rc})`);
+      }
+    }
+    return {
+      data: this._take(outDtype, o, n),
+      validity: this._validityOrNull(ov, n),
+      dtype: outDtype, dictionary: null,
+    };
+  }
+
+  /** Zero-copy sub-range of a Buf (typed-array views). */
+  private _subBuf(b: Buf, start: number, end: number): Buf {
+    const data = (b.data as Int32Array).subarray(start, end) as TypedData;
+    return {
+      data,
+      validity: b.validity === null ? null : b.validity.subarray(start, end),
+      dtype: b.dtype, dictionary: b.dictionary,
+    };
+  }
+
+  /** Concatenate same-dtype Bufs (the inverse of `_subBuf`). */
+  private _concatManyBufs(bs: Buf[]): Buf {
+    const total = bs.reduce((s, b) => s + b.data.length, 0);
+    const Ctor = bs[0].data.constructor as new (n: number) => TypedData;
+    const data = new Ctor(total);
+    let at = 0;
+    for (const b of bs) {
+      (data as Int32Array).set(b.data as Int32Array, at);
+      at += b.data.length;
+    }
+    let validity: Uint8Array | null = null;
+    if (bs.some((b) => b.validity !== null)) {
+      validity = new Uint8Array(total);
+      at = 0;
+      for (const b of bs) {
+        if (b.validity === null) validity.fill(1, at, at + b.data.length);
+        else validity.set(b.validity, at);
+        at += b.data.length;
+      }
+    }
+    return { data, validity, dtype: bs[0].dtype, dictionary: bs[0].dictionary };
+  }
+
+  /**
+   * Run `fn` on every partition, in the ORIGINAL row order.
+   *
+   * One stable native sort of the key (TEXT by sorted-dictionary rank, never
+   * by raw codes), one call per contiguous segment on typed-array views and
+   * one native gather back: no per-group copy of the whole column.
+   */
+  private _partitioned(a: Buf, part: Buf,
+                       fn: (b: Buf, len: number) => Buf): Buf {
+    const n = a.data.length;
+    if (part.data.length !== n) {
+      throw new RuntimeError(
+        `WASM executor: partition key length ${part.data.length} != ${n}`);
+    }
+    if (n === 0) return fn(a, 0);
+    let pk = part;
+    if (pk.dtype === "text") pk = this._textSortKey(pk);
+    if (!_NUMERIC.has(pk.dtype) && pk.dtype !== "bool"
+        && pk.dtype !== "timestamp") {
+      throw new RuntimeError(
+        `WASM executor: partition key needs a groupable lane, got ${pk.dtype}`);
+    }
+    if (pk.validity !== null && pk.validity.includes(0)) {
+      throw new RuntimeError(
+        "WASM executor: partition_by key has NULL rows (a NULL key belongs " +
+        "to no partition)");
+    }
+    const perm = this._sortKey(pk, false);
+    const sortedA = this._gather(a, perm);
+    const codes = this._gather(pk, perm).data;
+    const outs: Buf[] = [];
+    let start = 0;
+    for (let i = 1; i <= n; i++) {
+      if (i === n || codes[i] !== codes[start]) {
+        outs.push(fn(this._subBuf(sortedA, start, i), i - start));
+        start = i;
+      }
+    }
+    const o = outs.length === 1 ? outs[0] : this._concatManyBufs(outs);
+    const inv = this._sortKey(perm, false); // argsort of a permutation
+    return this._gather(o, inv);
+  }
+
+  /** Exponentially weighted mean (nf_ewm_f64; the kernel is the only impl). */
+  private _ewm(a: Buf, alpha: number, adjust: boolean, mp: number): Buf {
+    if (!_NUMERIC.has(a.dtype)) {
+      throw new RuntimeError(
+        `WASM executor: ewm needs a numeric lane, got ${a.dtype}`);
+    }
+    const f = a.dtype === "float64" ? a : this._cast(a, "float64");
+    const n = f.data.length;
+    const sp = this._putData(f);
+    const vp = this._putValidity(f);
+    const o = this._bridge.alloc(Math.max(n, 1) * 8, 8);
+    const ov = this._bridge.alloc(Math.max(n, 1), 8);
+    const rc = this._num("nf_ewm_f64", sp, vp, n, alpha, adjust ? 1 : 0, mp, o, ov);
+    if (rc !== 0) {
+      throw new RuntimeError(`WASM executor: ewm failed rc=${rc}`);
+    }
+    return {
+      data: this._take("float64", o, n),
+      validity: this._validityOrNull(ov, n),
+      dtype: "float64", dictionary: null,
+    };
+  }
+
   /** Lexicographic stable sort of the key tuple; returns the int32 perm. */
   private _sortKeys(keyBufs: Buf[]): Buf {
     return this._sortKeysWithDesc(keyBufs, keyBufs.map(() => false));
@@ -1612,11 +1885,35 @@ export class WasmExecutor implements Executor {
   /** One aggregate column of a measure, already in group order. */
   private _groupAggregate(
     field: string, op: string, series: Buf, gid: Buf, ng: number,
+    ddof = 0,
   ): Series {
     if (op === "nunique") {
       return new Series(field, "int64", this._nunique(series, gid, ng));
     }
     const n = series.data.length;
+    if (op === "var" || op === "std") {
+      // The kernel reads the STORAGE lane (i64 exact / f64 shifted): a bool
+      // rides int32->int64, an int32 measure widens to int64, f32 to f64.
+      let src = series.dtype === "bool" ? this._cast(series, "int32") : series;
+      const lane = src.dtype === "float32" || src.dtype === "float64"
+        ? "f64" : "i64";
+      src = this._cast(src, lane === "f64" ? "float64" : "int64");
+      const g = Math.max(ng, 1);
+      const varOff = this._bridge.alloc(g * 8, 8);
+      const countsOff = this._bridge.alloc(g * 8, 8);
+      const foundOff = this._bridge.alloc(g, 8);
+      // Every pointer is put into a const BEFORE the call: a later put may
+      // grow the arena, so an inline argument list could pass a stale offset.
+      const sp = this._putData(src);
+      const vp = this._putValidity(src);
+      const gp = this._putData(gid);
+      const rc = this._num(`nf_group_var_${lane}`,
+        gp, sp, vp, n, ng, ddof, varOff, countsOff, foundOff);
+      if (rc !== 0) throw new RuntimeError(`group: ${op} rc=${rc}`);
+      const v = this._bridge.f64(varOff, ng).slice();
+      if (op === "var") return new Series(field, "float64", v);
+      return new Series(field, "float64", v.map((x) => Math.sqrt(x)));
+    }
     // The lane each aggregate is accumulated in, matching the CPU driver:
     // integer sums are int64; float32 sums/means run on the f64 dense lane
     // but min/max keep float32; bool sums ride f64.
@@ -1749,23 +2046,88 @@ export class WasmExecutor implements Executor {
   // ------------------------------------------------------------ join / lookup
 
   /**
-   * Equi-join on ONE key column (Python `nf.join`): inner or left, probe
-   * order preserved, payloads int32-only, both key sides the same width.
+   * Equi-join (Python `nf.join`): one key column or a composite key,
+   * inner/left/right/outer/semi/anti, TEXT keys, many-to-many.
    *
-   * The build (right) keys must be unique over valid rows; invalid build rows
-   * never match; invalid probe rows are forced to miss (inner drops them,
-   * left marks `valid` false and zeroes the right payload). Outputs are fresh,
-   * owned arrays without validity sidecars, exactly like the CPU contract.
+   * The one-key int32/int64 inner/left path is the historical `_joinSimple`
+   * (hash build + probe); anything wider or newer runs `_joinGeneral`, the
+   * same shared-key-id sort pipeline Python runs, over the same WASM kernels.
+   * Contract: `_specs/numfast/S14_B4_JOIN_CONTRACT.md`.
    */
   async join(
-    leftKeys: Series, leftValues: Series,
-    rightKeys: Series, rightValues: Series,
+    leftKeys: Series | Series[], leftValues: Series,
+    rightKeys: Series | Series[], rightValues: Series,
     opts: JoinOptions = {},
   ): Promise<JoinResult> {
     const how = opts.how ?? "inner";
-    if (how !== "inner" && how !== "left") {
-      throw new ValueError(`join how must be 'inner' or 'left', got ${how}`);
+    if (!_JOIN_HOWS.has(how)) {
+      throw new ValueError(
+        `join how must be one of ${[..._JOIN_HOWS].join("/")}, got '${how}'`);
     }
+    const lks = Array.isArray(leftKeys) ? leftKeys : [leftKeys];
+    const rks = Array.isArray(rightKeys) ? rightKeys : [rightKeys];
+    if (lks.length === 0 || lks.length !== rks.length) {
+      throw new ValueError(
+        `join needs the same key column count on both sides, got ` +
+        `${lks.length} left and ${rks.length} right. Fix: pass matching key lists.`);
+    }
+    for (const [label, ks] of [["left", lks], ["right", rks]] as const) {
+      for (const k of ks) {
+        if (!_JOIN_KEY_LANES.has(k.dtype)) {
+          throw new ValueError(
+            `join ${label} key '${k.name}' has dtype ${k.dtype}; a join key is ` +
+            "int32/int64/bool/text/timestamp. Fix: encode it first " +
+            "(float has no join-key semantics).");
+        }
+      }
+    }
+    for (let i = 0; i < lks.length; i++) {
+      const a = lks[i].dtype, b = rks[i].dtype;
+      if (a === b) continue;
+      if (a === "text" || b === "text") {
+        throw new ValueError(
+          `join key column ${i} is TEXT on one side and ` +
+          `${a === "text" ? b : a} on the other. Fix: join columns of the ` +
+          "same logical type (text joins text only).");
+      }
+      throw new ValueError(
+        `join key column ${i}: left is ${a} and right is ${b}; both sides of ` +
+        "one key column must share ONE lane (int32+int32, int64+int64, " +
+        "bool+bool, text+text, timestamp+timestamp). Fix: cast one side.");
+    }
+    const n = lks[0].length, m = rks[0].length;
+    if (lks.some((k) => k.length !== n) || leftValues.length !== n) {
+      throw new ValueError(
+        "join probe keys/values length mismatch. Fix: pass equal-length Series.");
+    }
+    if (rks.some((k) => k.length !== m) || rightValues.length !== m) {
+      throw new ValueError(
+        "join build keys/values length mismatch. Fix: pass equal-length Series.");
+    }
+    if (leftValues.dtype !== "int32" || rightValues.dtype !== "int32") {
+      throw new ValueError("join payloads must be int32");
+    }
+    // The historical fast path: one int key, inner/left, unique build side.
+    // A non-unique build side is a supported many-to-many join now, so the
+    // documented "not unique" ValueError falls through.
+    if (lks.length === 1
+        && (lks[0].dtype === "int32" || lks[0].dtype === "int64")
+        && (how === "inner" || how === "left")) {
+      try {
+        return this._joinSimple(lks[0], leftValues, rks[0], rightValues,
+                                how as "inner" | "left", opts.name);
+      } catch (e) {
+        if (!(e instanceof ValueError) || !/not unique/.test(e.message)) throw e;
+      }
+    }
+    return this._joinGeneral(lks, leftValues, rks, rightValues, how, opts.name);
+  }
+
+  private _joinSimple(
+    leftKeys: Series, leftValues: Series,
+    rightKeys: Series, rightValues: Series,
+    how: "inner" | "left", name?: string,
+  ): JoinResult {
     const keyLane = leftKeys.dtype;
     if (keyLane !== "int32" && keyLane !== "int64") {
       throw new ValueError(`join keys must be int32/int64, got ${keyLane}`);
@@ -1845,7 +2207,7 @@ export class WasmExecutor implements Executor {
       }
       validOut = hit;
     }
-    const tag = opts.name ?? leftKeys.name;
+    const tag = name ?? leftKeys.name;
     // The CPU contract returns plain value arrays: no validity sidecar on
     // any output lane (invalid rows are represented by the probe filters and
     // the `valid` mask, not by NULLs).
@@ -1861,6 +2223,436 @@ export class WasmExecutor implements Executor {
       result.valid = this._finishSeries(tag + "#valid", plain(validOut));
     }
     return result;
+  }
+
+  // ------------------------------------------------- general join (S14-B4)
+  //
+  // The same pipeline Python runs in Relational/Join/_lib/general.py:
+  // shared int64 key codes -> stable lexicographic tuple sort ->
+  // nf_group_id_sorted_i64 -> build ranges per key id -> nf_join_expand_i32
+  // -> gathers. Every per-row step is a WASM kernel; this code decides
+  // sizes and moves buffers.
+
+  /** u8 validity as a bool Buf (null -> all ones). */
+  private _joinValidBuf(v: Uint8Array | null, n: number): Buf {
+    return {
+      data: v ?? new Uint8Array(n).fill(1), validity: null, dtype: "bool",
+      dictionary: null,
+    };
+  }
+
+  /** Concatenate two value Bufs of one dtype (validity concatenated too). */
+  private _concatBufs(a: Buf, b: Buf): Buf {
+    if (a.dtype !== b.dtype) {
+      throw new RuntimeError(
+        `WASM executor: concat lanes differ ${a.dtype} vs ${b.dtype}`);
+    }
+    const na = a.data.length, nb = b.data.length;
+    const Ctor = a.data.constructor as new (n: number) => TypedData;
+    const data = new Ctor(na + nb);
+    (data as Int32Array).set(a.data as Int32Array, 0);
+    (data as Int32Array).set(b.data as Int32Array, na);
+    let validity: Uint8Array | null = null;
+    if (a.validity !== null || b.validity !== null) {
+      validity = new Uint8Array(na + nb).fill(1);
+      if (a.validity !== null) validity.set(a.validity, 0);
+      if (b.validity !== null) validity.set(b.validity, na);
+    }
+    return { data, validity, dtype: a.dtype, dictionary: a.dictionary };
+  }
+
+  private _sliceBuf(b: Buf, start: number, len: number): Buf {
+    return {
+      data: (b.data as Int32Array).subarray(start, start + len),
+      validity: b.validity === null
+        ? null : b.validity.subarray(start, start + len),
+      dtype: b.dtype, dictionary: b.dictionary,
+    };
+  }
+
+  /** Gather a validity sidecar (null stays null). */
+  private _gatherValid(v: Uint8Array | null, idx: Buf): Uint8Array | null {
+    if (v === null) return null;
+    const g = this._gather(
+      { data: v, validity: null, dtype: "bool", dictionary: null }, idx);
+    return g.data as Uint8Array;
+  }
+
+  /** Filter a validity sidecar (null stays null). */
+  private _selectValid(v: Uint8Array | null, keep: Buf): Uint8Array | null {
+    if (v === null) return null;
+    const f = this._filter(
+      { data: v, validity: null, dtype: "bool", dictionary: null }, keep);
+    return f.data as Uint8Array;
+  }
+
+  /** Any int/bool/timestamp Buf widened to the int64 code lane. */
+  private _asI64(b: Buf): Buf {
+    if (b.dtype === "int64" || b.dtype === "timestamp") return b;
+    if (b.dtype === "bool") b = this._cast(b, "int32");
+    if (b.dtype === "int32") return this._cast(b, "int64");
+    throw new RuntimeError(
+      `WASM executor: join key lane ${b.dtype} has no int64 code space`);
+  }
+
+  /**
+   * TEXT key codes with NULL placeholders zeroed and valid codes checked.
+   * A valid row must carry a code in [0, d): anything else is a NAMED error.
+   */
+  private _joinTextCodes(k: Series, d: number, label: string): Int32Array {
+    let codes = k.data as Int32Array;
+    const bad = this._firstBadCode(codes, k.validity, d);
+    if (bad.row >= 0) {
+      throw new ValueError(
+        `join ${label} TEXT row ${bad.row} has dictionary code ${bad.code} ` +
+        `outside [0, ${d}). Fix: rebuild the column with dictionary_encode ` +
+        "so the codes index its own dictionary.");
+    }
+    if (k.validity !== null && codes.length > 0) {
+      const cp = this._bridge.put(codes);
+      const vp = this._bridge.put(k.validity);
+      const safe = this._bridge.alloc(codes.length * 4, 8);
+      if (this._num("nf_zero_invalid_i32", cp, vp, codes.length, safe) !== 0) {
+        throw new RuntimeError(
+          "WASM executor: join TEXT placeholder cleanup failed");
+      }
+      codes = this._bridge.i32(safe, codes.length).slice();
+    }
+    return codes;
+  }
+
+  /** Count of build rows per dense key id (int32; counts <= m). */
+  private _joinGroupCount(gid: Buf, ng: number): Int32Array {
+    const gp = this._putData(gid);
+    const cp = this._bridge.alloc(Math.max(ng, 1) * 8, 8);
+    if (this._num("nf_group_count_only", gp, gid.data.length, cp, ng) !== 0) {
+      throw new RuntimeError("WASM executor: join key count failed");
+    }
+    const counts = this._bridge.i64(cp, Math.max(ng, 1)).slice(0, ng);
+    return this._cast(
+      { data: counts, validity: null, dtype: "int64", dictionary: null },
+      "int32").data as Int32Array;
+  }
+
+  /**
+   * nf_join_expand_i32: (probe key id, build range) -> output rows.
+   * `probePos[i]` is the dense build id of probe row i (-1 = miss);
+   * `counts[p]` is the build row count of id p.
+   */
+  private _joinExpand(
+    probePos: Buf, counts: Int32Array, emitMiss: boolean,
+  ): { probe: Buf; pos: Buf; valid: Uint8Array } {
+    const n = probePos.data.length;
+    const u = counts.length;
+    const pp = this._putData(probePos);
+    const cp = this._bridge.put(counts);
+    const sp = this._bridge.alloc(Math.max(u + 1, 1) * 4, 8);
+    const call = (cap: number, op: number, ov: number, vv: number): number =>
+      this._num("nf_join_expand_i32", pp, n, cp, u, emitMiss ? 1 : 0, sp,
+                op, ov, vv, cap);
+    const total = call(0,
+      this._bridge.alloc(4, 8), this._bridge.alloc(4, 8),
+      this._bridge.alloc(1, 8));
+    if (total < 0) {
+      throw new RuntimeError(`WASM executor: join expand rc=${total}`);
+    }
+    const cap = Math.max(total, 1);
+    const op = this._bridge.alloc(cap * 4, 8);
+    const ov = this._bridge.alloc(cap * 4, 8);
+    const vv = this._bridge.alloc(cap, 8);
+    const got = call(total, op, ov, vv);
+    if (got !== total) {
+      throw new RuntimeError(
+        `WASM executor: join expand second pass ${got} != ${total}`);
+    }
+    const mk = (data: TypedData): Buf =>
+      ({ data, validity: null, dtype: "int32", dictionary: null });
+    return {
+      probe: mk(this._bridge.i32(op, total).slice()),
+      pos: mk(this._bridge.i32(ov, total).slice()),
+      valid: this._bridge.u8v(vv, total).slice(),
+    };
+  }
+
+  /** A key code column finished back into its original logical lane. */
+  private _joinFinishKey(
+    name: string, b: Buf, lane: LogicalDType, dict: readonly string[] | null,
+    validity: Uint8Array | null = b.validity,
+  ): Series {
+    if (lane === "text") {
+      // Codes are already int32 when the source Buf is text; a composite key
+      // carries them as int64, so narrow only that case.
+      const c = b.dtype === "text" ? b : this._cast({ ...b, validity }, "int32");
+      return new Series(name, "text", c.data as Int32Array, {
+        validity, dictionary: dict ?? [],
+      });
+    }
+    if (lane === "bool") {
+      const c = this._compareScalar(
+        this._cast({ ...b, validity }, "int32"), 0, _CMP_OP["!="], "!=");
+      return new Series(name, "bool", c.data, { validity });
+    }
+    if (lane === "int32") {
+      const c = this._cast({ ...b, validity }, "int32");
+      return new Series(name, "int32", c.data, { validity });
+    }
+    if (lane === "timestamp") {
+      return new Series(name, "timestamp", b.data, { validity });
+    }
+    return new Series(name, "int64", b.data, { validity });
+  }
+
+  private _joinGeneral(
+    leftKeys: Series[], leftValues: Series,
+    rightKeys: Series[], rightValues: Series,
+    how: string, name?: string,
+  ): JoinResult {
+    this._bridge.reset();
+    const t0 = performance.now();
+    const n = leftKeys[0].length;
+    const m = rightKeys[0].length;
+    const N = n + m;
+    if (N > 0x7fffffff) {
+      throw new ValueError(
+        "join: more than 2^31-1 rows over both sides; positions are int32.");
+    }
+    const nk = leftKeys.length;
+
+    // --- 0. one int64 code lane per key column, shared by both sides
+    const lcols: Buf[] = [], rcols: Buf[] = [];
+    const outDicts: (readonly string[] | null)[] = [];
+    for (let c = 0; c < nk; c++) {
+      const lk = leftKeys[c], rk = rightKeys[c];
+      if (lk.dtype === "text") {
+        const dl = lk.dictionary ?? [], dr = rk.dictionary ?? [];
+        const union = [...new Set([...dl, ...dr])].sort(_cmpCodePoint);
+        const rank = new Map(union.map((v, i) => [v, i]));
+        const cl = this._joinTextCodes(lk, dl.length, `column ${c} left`);
+        const cr = this._joinTextCodes(rk, dr.length, `column ${c} right`);
+        const ml = dl.length
+          ? this._applyLut(cl, Int32Array.from(dl, (v) => rank.get(v)!))
+          : new Int32Array(cl.length);
+        const mr = dr.length
+          ? this._applyLut(cr, Int32Array.from(dr, (v) => rank.get(v)!))
+          : new Int32Array(cr.length);
+        lcols.push(this._asI64({
+          data: ml, validity: lk.validity, dtype: "int32", dictionary: null,
+        }));
+        rcols.push(this._asI64({
+          data: mr, validity: rk.validity, dtype: "int32", dictionary: null,
+        }));
+        outDicts.push(union);
+      } else {
+        lcols.push(this._asI64(this._seriesBuf(lk)));
+        rcols.push(this._asI64(this._seriesBuf(rk)));
+        outDicts.push(null);
+      }
+    }
+
+    // --- 1. row validity (a row is a valid key only when every column is)
+    const lvalid = this._andAllValidity(
+      lcols.map((b) => ({ validity: b.validity, length: n })));
+    const rvalid = this._andAllValidity(
+      rcols.map((b) => ({ validity: b.validity, length: m })));
+    const combValid = lvalid === null && rvalid === null ? null : (() => {
+      const v = new Uint8Array(N).fill(1);
+      if (lvalid !== null) v.set(lvalid, 0);
+      if (rvalid !== null) v.set(rvalid, n);
+      return v;
+    })();
+
+    // --- 2. combined rows, stable lexicographic sort (values only: invalid
+    //        rows may share a group, they are excluded by the masks below)
+    const cols = lcols.map((b, c) => this._concatBufs(b, rcols[c]));
+    const perm = this._sortKeys(cols.map((b) => ({ ...b, validity: null })));
+    const block = this._bridge.alloc(Math.max(N * nk, 1) * 8, 8);
+    cols.forEach((b, c) => {
+      const g = this._gather(b, perm);
+      this._bridge.i64(block + c * N * 8, N).set(g.data as BigInt64Array);
+    });
+
+    // --- 3. shared dense key ids over the combined rows
+    const gidOff = this._bridge.alloc(Math.max(N, 1) * 4, 8);
+    const ukeysOff = this._bridge.alloc(Math.max(N * nk, 1) * 8, 8);
+    const ngOff = this._bridge.alloc(8, 8);
+    if (this._num("nf_group_id_sorted_i64", block, N, nk, gidOff, ukeysOff,
+                  ngOff) !== 0) {
+      throw new RuntimeError("WASM executor: join key index failed");
+    }
+    const ng = Number(this._bridge.i64(ngOff, 1)[0]);
+    const gid: Buf = {
+      data: this._bridge.i32(gidOff, N).slice(), validity: null,
+      dtype: "int32", dictionary: null,
+    };
+
+    // --- 4. build rows in the sorted space and their counts per key id
+    const side = new Int32Array(N);
+    side.fill(1, n);
+    const sideSorted = this._gather(
+      { data: side, validity: null, dtype: "int32", dictionary: null }, perm);
+    let keepB = this._compareScalar(sideSorted, 1, _CMP_OP["=="], "==");
+    if (combValid !== null) {
+      keepB = this._mask(keepB, this._gather(
+        { data: combValid, validity: null, dtype: "bool", dictionary: null },
+        perm), "and");
+    }
+    const buildRows = this._filter(perm, keepB);
+    const counts = this._joinGroupCount(this._filter(gid, keepB), ng);
+
+    // --- 5. probe key id in the original probe order (inverse permutation)
+    const inv = this._sortKey(perm, false);
+    const gidOrig = this._gather(gid, inv);
+    const probeGid = this._sliceBuf(gidOrig, 0, n);
+    const probePos = lvalid !== null
+      ? this._where(this._joinValidBuf(lvalid, n), probeGid,
+                    this._constI32(n, -1))
+      : probeGid;
+
+    // --- semi / anti: probe rows by match existence, no expansion
+    const tag = name ?? leftKeys[0].name;
+    if (how === "semi" || how === "anti") {
+      const countsBuf: Buf = {
+        data: counts, validity: null, dtype: "int32", dictionary: null,
+      };
+      const has = this._compareScalar(
+        this._gather(countsBuf, probeGid), 0, _CMP_OP[">"], ">");
+      let keep = has;
+      if (lvalid !== null) {
+        keep = this._mask(keep, this._joinValidBuf(lvalid, n), "and");
+      }
+      const keepK = how === "semi"
+        ? keep : this._compareScalar(keep, 0, _CMP_OP["=="], "==");
+      const keys = leftKeys.map((k, c) => {
+        // the SHARED code lane: for TEXT these are union-dictionary ranks
+        const b = this._filter(lcols[c], keepK);
+        return this._joinFinishKey(k.name, b, k.dtype, outDicts[c]);
+      });
+      return {
+        keys: keys.length === 1 ? keys[0] : keys,
+        left: this._finishSeries(leftValues.name,
+                                this._filter(this._seriesBuf(leftValues),
+                                             keepK)),
+        backend: "wasm-join-general", ms: performance.now() - t0,
+      };
+    }
+
+    // --- 6. expansion (misses kept when one side may be absent)
+    const emitMiss = how === "left" || how === "right" || how === "outer";
+    const ex = this._joinExpand(probePos, counts, emitMiss);
+
+    // --- 7. primary direction: probe rows preserved (inner / left)
+    const lvBuf = this._seriesBuf(leftValues);
+    const leftOut = this._gather(lvBuf, ex.probe);
+    const rvBuf = this._seriesBuf(rightValues);
+    const buildPayload = this._gather(
+      rvBuf, this._mapScalar(buildRows, n, "sub"));
+    const rightOut = this._where(
+      this._joinValidBuf(ex.valid, ex.valid.length),
+      buildPayload.data.length
+        ? this._gather(buildPayload, ex.pos)
+        : this._constI32(ex.pos.data.length, 0),
+      this._constI32(ex.pos.data.length, 0));
+    const keysOut = (): Series[] => leftKeys.map((k, c) => {
+      // the SHARED code lane: for TEXT these are union-dictionary ranks
+      const b = this._gather(lcols[c], ex.probe);
+      return this._joinFinishKey(k.name, b, k.dtype, outDicts[c]);
+    });
+
+    if (how === "inner") {
+      const ks = keysOut();
+      return {
+        keys: ks.length === 1 ? ks[0] : ks,
+        left: this._finishSeries(leftValues.name, leftOut),
+        right: this._finishSeries(rightValues.name, rightOut),
+        backend: "wasm-join-general", ms: performance.now() - t0,
+      };
+    }
+    if (how === "left") {
+      const ks = keysOut();
+      return {
+        keys: ks.length === 1 ? ks[0] : ks,
+        left: this._finishSeries(leftValues.name, leftOut),
+        right: this._finishSeries(rightValues.name, rightOut),
+        valid: this._finishSeries(tag + "#valid", {
+          data: ex.valid, validity: null, dtype: "bool", dictionary: null,
+        }),
+        backend: "wasm-join-general", ms: performance.now() - t0,
+      };
+    }
+
+    // --- 8. mirror direction for right / outer: build rows as probe
+    let mirrorPos = this._sliceBuf(gidOrig, n, m);
+    if (rvalid !== null) {
+      mirrorPos = this._where(this._joinValidBuf(rvalid, m), mirrorPos,
+                              this._constI32(m, -1));
+    }
+    const keepL = combValid !== null
+      ? this._mask(this._compareScalar(sideSorted, 0, _CMP_OP["=="], "=="),
+                   this._gather(
+                     { data: combValid, validity: null, dtype: "bool",
+                       dictionary: null }, perm), "and")
+      : this._compareScalar(sideSorted, 0, _CMP_OP["=="], "==");
+    const leftRows = this._filter(perm, keepL);
+    const countsL = this._joinGroupCount(this._filter(gid, keepL), ng);
+    const exM = this._joinExpand(mirrorPos, countsL, true);
+
+    const keysM = rightKeys.map((k, c) => {
+      const b = this._gather(rcols[c], exM.probe);
+      return this._joinFinishKey(k.name, b, k.dtype, outDicts[c]);
+    });
+    const leftPayload = this._gather(lvBuf, leftRows);
+    const leftM = this._where(
+      this._joinValidBuf(exM.valid, exM.valid.length),
+      leftPayload.data.length
+        ? this._gather(leftPayload, exM.pos)
+        : this._constI32(exM.pos.data.length, 0),
+      this._constI32(exM.pos.data.length, 0));
+    const rightM = this._gather(rvBuf, exM.probe);
+
+    if (how === "right") {
+      return {
+        keys: keysM.length === 1 ? keysM[0] : keysM,
+        left: this._finishSeries(leftValues.name, leftM),
+        right: this._finishSeries(rightValues.name, rightM),
+        valid: this._finishSeries(tag + "#valid", {
+          data: exM.valid, validity: null, dtype: "bool", dictionary: null,
+        }),
+        backend: "wasm-join-general", ms: performance.now() - t0,
+      };
+    }
+
+    // --- outer: the left result, then the build-only rows in build order
+    const miss = this._compareScalar(
+      this._joinValidBuf(exM.valid, exM.valid.length), 0, _CMP_OP["=="], "==");
+    const nMiss = this._num("nf_select_count", this._putData(miss),
+                            miss.data.length);
+    const ksOut = keysOut();
+    const keysO = ksOut.map((ks, c) => {
+      const km = keysM[c];
+      const mv = this._filter(km, miss);
+      const merged = this._concatBufs(ks, mv);
+      const kv = ks.validity ?? new Uint8Array(ks.data.length).fill(1);
+      const mvv = this._selectValid(km.validity, miss)
+        ?? new Uint8Array(mv.data.length).fill(1);
+      const validity = new Uint8Array(merged.data.length).fill(1);
+      validity.set(kv.subarray(0, ks.data.length), 0);
+      validity.set(mvv.subarray(0, mv.data.length), ks.data.length);
+      return this._joinFinishKey(leftKeys[c].name, merged, leftKeys[c].dtype,
+                                 outDicts[c], validity);
+    });
+    const validO = new Uint8Array(ex.valid.length + nMiss);
+    validO.set(ex.valid, 0);
+    return {
+      keys: keysO.length === 1 ? keysO[0] : keysO,
+      left: this._finishSeries(leftValues.name,
+                             this._concatBufs(leftOut, this._filter(leftM, miss))),
+      right: this._finishSeries(rightValues.name,
+                              this._concatBufs(rightOut, this._filter(rightM, miss))),
+      valid: this._finishSeries(tag + "#valid", {
+        data: validO, validity: null, dtype: "bool", dictionary: null,
+      }),
+      backend: "wasm-join-general", ms: performance.now() - t0,
+    };
   }
 
   /**
@@ -1986,11 +2778,59 @@ export class WasmExecutor implements Executor {
     return { data, offs, valid };
   }
 
-  private _textExpr(nd: IRNode): Buf {
-    const values = nd.params.values as ReadonlyArray<string | null>;
-    if (!Array.isArray(values)) {
+  /**
+   * Decoded strings of a TEXT Buf in the CURRENT row space.
+   *
+   * A text column is int32 dictionary codes plus the dictionary that built
+   * them (preserved by filter/sort/limit/gather), so decoding through the
+   * buffer's OWN dictionary can never compare codes across dictionaries. A
+   * NULL row never indexes the dictionary; a valid code outside [0, D) is a
+   * named error, never an index wrap.
+   */
+  private _decodedText(a: Buf): (string | null)[] {
+    if (a.dtype !== "text") {
       throw new RuntimeError(
-        `WASM executor: ${nd.op} values must be a decoded string array`);
+        `WASM executor: a text expression needs a TEXT input, got ${a.dtype}`);
+    }
+    const dict = a.dictionary;
+    if (dict === null) {
+      throw new RuntimeError(
+        "WASM executor: text input carries no dictionary. " +
+        "Fix: pass the dictionary with the Series.");
+    }
+    const d = dict.length;
+    const n = a.data.length;
+    const codes = a.data as Int32Array;
+    const out: (string | null)[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      if (a.validity !== null && a.validity[i] === 0) {
+        out[i] = null;
+        continue;
+      }
+      const c = codes[i];
+      if (c < 0 || c >= d) {
+        throw new RuntimeError(
+          `WASM executor: text row ${i} has dictionary code ${c} outside ` +
+          `[0, ${d}); a valid row must carry a real dictionary code`);
+      }
+      out[i] = dict[c];
+    }
+    return out;
+  }
+
+  private _textExpr(nd: IRNode, bufs: Map<string, Buf>): Buf {
+    let values: ReadonlyArray<string | null>;
+    if (nd.inputs.length > 0) {
+      // Current row space: the codes and their dictionary come from the
+      // input buffer, decoded HERE (execute time), never from the bind-time
+      // dictionary order.
+      values = this._decodedText(this._get(bufs, nd, nd.inputs[0]));
+    } else {
+      values = nd.params.values as ReadonlyArray<string | null>;
+      if (!Array.isArray(values)) {
+        throw new RuntimeError(
+          `WASM executor: ${nd.op} values must be a decoded string array`);
+      }
     }
     const n = values.length;
     const { data, offs, valid } = this._textBuffers(values);

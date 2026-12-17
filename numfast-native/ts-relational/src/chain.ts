@@ -10,14 +10,20 @@
  * be returned after it.
  */
 import type { LogicalDType } from "./dtypes.js";
-import { c, Expr, exprKey, ROLLING_AGG_CODE, ValueError, type RollingAgg } from "./expr.js";
+import { bufferCtor } from "./dtypes.js";
 import {
-  IRValidationError, irCompare, irCumsum, irFilter, irGather, irIsin, irIsNull,
-  irMap, irMask, irReduce, irRollingAgg, irSeries, irShift, irSlice, irSort,
-  irText, irWhere, type CmpOp, type IRNode, type MapFn, type MaskOp,
-  type ReduceOp, type TextOp,
+  c, cmpCodePoint, DT_UNITS, Expr, exprKey, ROLLING_AGG_CODE, ValueError,
+  type RollingAgg,
+} from "./expr.js";
+import {
+  IRValidationError, irCast, irCompare, irCumsum, irDatetimeExtract,
+  irEwmAgg, irExpandingAgg, irFilter,
+  irGather, irIsin, irIsNull, irMap, irMask, irReduce, irRollingAgg, irSeries,
+  irShift, irSlice, irSort, irText, irTextDecode, irTextOn, irWhere,
+  type CmpOp, type IRNode,
+  type MapFn, type MaskOp, type ReduceOp, type TextOp,
 } from "./ir.js";
-import type { Series } from "./series.js";
+import { Series } from "./series.js";
 import { Table } from "./table.js";
 
 export interface Executor {
@@ -51,12 +57,15 @@ export interface ExecContext {
 }
 
 /** The v0 aggregate set (Semantic/TableExpr plan.GROUPBY_OPS + nunique). */
-export type GroupAgg = "sum" | "count" | "mean" | "min" | "max" | "nunique";
+export type GroupAgg =
+  "sum" | "count" | "mean" | "min" | "max" | "var" | "std" | "nunique";
 
 /** One grouping request: key columns + measured aggregates. */
 export interface GroupSpec {
   keys: string[];
   measures: { name: string; ops: GroupAgg[] }[];
+  /** Denominator offset for var/std (S14 B6); 0 when absent. */
+  ddof?: number;
 }
 
 interface Column {
@@ -67,6 +76,18 @@ interface Column {
   seriesNode?: string;
 }
 
+/**
+ * One bound expression. `series` is present when the bind produced a TEXT
+ * column of its own (S14 Block 5 dictionary-scale verbs): those carry codes
+ * plus a dictionary, and `derive` must record both or the derived column
+ * would lose its dictionary.
+ */
+interface BindResult {
+  node: string;
+  dtype: LogicalDType | null;
+  series?: Series;
+}
+
 const _CMP_TO_IR: Record<string, CmpOp> = {
   eq: "==", ne: "!=", lt: "<", le: "<=", gt: ">", ge: ">=",
 };
@@ -75,14 +96,25 @@ const _BIN_TO_IR: Record<string, MapFn> = {
 };
 //: The v0 aggregate set (Semantic/TableExpr plan.REDUCE_OPS).
 const _REDUCE_OPS = new Set<ReduceOp>(
-  ["sum", "count", "mean", "min", "max", "var", "std"]);
+  ["sum", "count", "mean", "min", "max", "var", "std", "median"]);
 const _GROUP_AGGS = new Set<GroupAgg>(
-  ["sum", "count", "mean", "min", "max", "nunique"]);
+  ["sum", "count", "mean", "min", "max", "var", "std", "nunique"]);
 
 //: NumPy-compatible promotion for the five logical dtypes (design D).
 const _PROMOTE: LogicalDType[] = [
   "bool", "int32", "int64", "float32", "float64",
 ];
+
+/** A timestamp scalar -> int64 microseconds (Date is exact: ms * 1000). */
+function timestampUs(value: unknown): bigint | null {
+  if (typeof value === "bigint") return value;
+  if (value instanceof Date) {
+    const t = value.getTime();
+    if (Number.isNaN(t)) return null; // Invalid Date is no instant
+    return BigInt(t) * 1000n;
+  }
+  return null;
+}
 
 //: S12 adaptive needle->rank threshold (owner decision 2026-12-16). Below it
 //: the O(D) Map stays exactly as before; at or above it the dictionary is
@@ -140,6 +172,46 @@ function _resolveRanks(dict: readonly string[], needles: readonly string[],
 }
 
 
+/**
+ * One TEXT value -> a number of `dtype`, or throw (never a guess).
+ *
+ * The grammar is the contract's (S14_B5_DATA_PREP_CONTRACT section 6) and is
+ * the same one the Python facade matches: no surrounding whitespace, no
+ * inf/nan words, no hex, no grouping. Overflow throws, underflow rounds per
+ * IEEE.
+ */
+const _INT_RE = /^[+-]?[0-9]+$/;
+const _FLOAT_RE = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
+
+function _parseNumber(
+  value: string, dtype: "int32" | "int64" | "float32" | "float64",
+): number | bigint {
+  if (dtype === "int32" || dtype === "int64") {
+    if (!_INT_RE.test(value)) throw new ValueError("not an integer");
+    const iv = BigInt(value.startsWith("+") ? value.slice(1) : value);
+    const lo = dtype === "int32" ? -(2n ** 31n) : -(2n ** 63n);
+    const hi = dtype === "int32" ? 2n ** 31n - 1n : 2n ** 63n - 1n;
+    if (iv < lo || iv > hi) {
+      throw new ValueError(`overflow: ${value} does not fit ${dtype}`);
+    }
+    return dtype === "int64" ? iv : Number(iv);
+  }
+  if (!_FLOAT_RE.test(value)) throw new ValueError("not a number");
+  const fv = Number(value);
+  if (!Number.isFinite(fv)) {
+    throw new ValueError(`overflow: '${value}' is not a finite float64`);
+  }
+  if (dtype === "float32") {
+    const f32 = Math.fround(fv);
+    if (!Number.isFinite(f32)) {
+      throw new ValueError(`overflow: '${value}' does not fit float32`);
+    }
+    return f32;
+  }
+  return fv;
+}
+
+
 /** NumPy-compatible promotion of two logical dtypes (design D). */
 export function resultType(a: LogicalDType, b: LogicalDType): LogicalDType {
   if (a === "text" || b === "text") return "text";
@@ -160,6 +232,57 @@ export function resultType(a: LogicalDType, b: LogicalDType): LogicalDType {
   return _PROMOTE[Math.max(ra, rb)];
 }
 
+const INT32_MIN = -2147483648;
+const INT32_MAX = 2147483647;
+
+/**
+ * Lane of a scalar literal (S14 contract section 3). An integer is int32 when
+ * it fits that window and int64 otherwise - it NEVER wraps, and beyond the
+ * exact JS integer range (2^53) it is refused by name rather than rounded.
+ * A float is float64, except the one weak rule: with a float32 counterpart and
+ * an exactly representable value it stays float32.
+ */
+export function literalLane(value: number | boolean | bigint,
+                            other: LogicalDType | null): LogicalDType {
+  if (typeof value === "boolean") return "bool";
+  if (typeof value === "bigint") {
+    // A JS bigint is the only exact carrier above 2^53; it is an int64
+    // literal (or refused - no lane can hold it).
+    if (value < -(2n ** 63n) || value > 2n ** 63n - 1n) {
+      throw new ValueError(
+        `the integer literal ${value} fits no value lane (int64 is the ` +
+        "widest). Fix: use a float when the approximation is acceptable.");
+    }
+    return "int64";
+  }
+  if (!Number.isInteger(value)) {
+    if (other === "float32" && Math.fround(value) === value) return "float32";
+    return "float64";
+  }
+  if (value >= INT32_MIN && value <= INT32_MAX) {
+    if (other === "float32" && Math.fround(value) === value) return "float32";
+    return "int32";
+  }
+  if (!Number.isSafeInteger(value)) {
+    throw new ValueError(
+      `the integer literal ${value} is beyond the exact JS integer range ` +
+      "(2^53): it would round silently. Fix: pass a bigint-backed column or a " +
+      `smaller value.`);
+  }
+  return "int64";
+}
+
+/**
+ * The lane a binary op computes in (S14 contract section 2). Known x known:
+ * the one matrix. Unknown on one side: float64, the only lane that can hold
+ * ANY unknown operand without truncating it.
+ */
+export function targetLane(ld: LogicalDType | null,
+                           rd: LogicalDType | null): LogicalDType {
+  if (ld !== null && rd !== null) return resultType(ld, rd);
+  return "float64";
+}
+
 /** Contract dtype of a rolling aggregate (WINDOW_CONTRACT section 4). */
 export function rollingDtype(src: LogicalDType, agg: number): LogicalDType | null {
   if (!["int32", "int64", "float32", "float64"].includes(src)) return null;
@@ -172,13 +295,13 @@ export class Chain {
   private readonly _cols: Map<string, Column>;
   private readonly _order: string[];
   private _jobs: IRNode[];
-  private _memo: Map<string, { node: string; dtype: LogicalDType | null }>;
+  private _memo: Map<string, BindResult>;
   private readonly _space: number;
   private readonly _seq: { n: number };
   private readonly _executor: Executor | null;
 
   constructor(cols: Map<string, Column>, order: string[], jobs: IRNode[],
-              memo: Map<string, { node: string; dtype: LogicalDType | null }>,
+              memo: Map<string, BindResult>,
               space: number, seq: { n: number }, executor: Executor | null) {
     this._cols = cols;
     this._order = order;
@@ -265,27 +388,6 @@ export class Chain {
     return col;
   }
 
-  /**
-   * Decoded values of a SOURCE text column: dictionary string, or null for a
-   * NULL row. This is the Python `_text_values` materialization (the text IR
-   * nodes carry values, not codes); it is only legal while the column is
-   * still its source node, which the caller checks.
-   */
-  private _textValues(s: Series): (string | null)[] {
-    const dict = s.dictionary;
-    if (dict === null) {
-      throw new ValueError(
-        `text column '${s.name}' carries no dictionary. ` +
-        "Fix: pass the dictionary with the Series.");
-    }
-    const codes = s.data as Int32Array;
-    const out: (string | null)[] = new Array(s.length);
-    for (let i = 0; i < s.length; i++) {
-      out[i] = s.isValid(i) ? dict[codes[i]] : null;
-    }
-    return out;
-  }
-
   // ------------------------------------------------------- dtype inference
 
   /** Declared logical dtype, read-only (never emits a node). */
@@ -321,14 +423,77 @@ export class Chain {
         const [op] = expr.arg as [TextOp, string | null];
         return op === "length" ? "int32" : "bool";
       }
+      case "cleantext": return "text";
+      case "tonum": return (expr.arg as [LogicalDType, string])[0];
+      case "fill": {
+        const ld = this.dtypeOf(expr.name!);
+        if (ld === null || ld === "text" || ld === "timestamp" || ld === "bool") {
+          return ld;
+        }
+        return targetLane(ld, literalLane(expr.arg as number, ld));
+      }
+      case "coalesce": {
+        const ld = this.dtypeOf(expr.name!);
+        const rd = expr.arg instanceof Expr
+          ? this.dtypeOf(expr.arg) : literalLane(expr.arg as number, ld);
+        if (ld === "text" || rd === "text") return "text";
+        if (ld === "timestamp" || rd === "timestamp") {
+          return ld === rd ? "timestamp" : null;
+        }
+        return targetLane(ld, rd);
+      }
+      case "replace": {
+        let lane = this.dtypeOf(expr.name!);
+        for (const [, v] of expr.arg as [string, unknown][]) {
+          if (v === null) continue;
+          lane = resultType(lane as LogicalDType,
+                            literalLane(v as number, lane));
+        }
+        return lane;
+      }
       case "isin": return "bool";
-      default: return null; // bin: no declared dtype in v0
+      case "dt": return "int64";
+      case "dt_offset": return "timestamp";
+      case "bin": {
+        const [fn, l, r] = expr.arg as
+          [string, Expr, Expr | number | boolean | bigint];
+        if (fn === "truediv") return "float64";
+        const ld = this.dtypeOf(l);
+        const rd = r instanceof Expr ? this.dtypeOf(r) : literalLane(r, ld);
+        if (ld === "text" || rd === "text") return null;
+        if (ld === "timestamp" || rd === "timestamp") {
+          return fn === "sub" && ld === "timestamp" ? "int64" : null;
+        }
+        return targetLane(ld, rd);
+      }
+      case "cast":
+        return (expr.arg as [Expr, LogicalDType])[1];
+      default: return null;
     }
   }
 
   // ------------------------------------------------------------------ bind
 
-  private _bind(expr: Expr | string): { node: string; dtype: LogicalDType | null } {
+  /**
+   * Bind `operand` and promote it to `lane` with one explicit cast (S14).
+   * `have === null` (unprovable dtype) is cast too: `targetLane` only asks
+   * for float64 in that case, which cannot truncate an unknown.
+   */
+  private _bindLane(operand: Expr | string, have: LogicalDType | null,
+                    lane: LogicalDType): string {
+    const node = this._bind(operand).node;
+    if (have === lane || lane === "text" || have === "text") return node;
+    return this._castNode(node, lane);
+  }
+
+  /** One cast node over an already-bound buffer (S14). */
+  private _castNode(node: string, lane: LogicalDType): string {
+    const out = this._next("k");
+    this._emit(irCast(out, node, lane));
+    return out;
+  }
+
+  private _bind(expr: Expr | string): BindResult {
     if (typeof expr === "string") {
       // A flat scan/rolling source is its column name, exactly like Python's
       // `_bind(source)`; going through `_col` keeps the row-space epoch.
@@ -343,6 +508,37 @@ export class Chain {
     return bound;
   }
 
+  /** timestamp - timestamp (or datetime scalar) -> int64 duration in us. */
+  private _bindTimestampBin(
+    fn: string, left: Expr, right: Expr | number | boolean | bigint,
+    ld: LogicalDType | null, rd: LogicalDType | null,
+  ): { node: string; dtype: LogicalDType } {
+    if (fn !== "sub" || ld !== "timestamp") {
+      throw new ValueError(
+        `${fn} between ${ld} and ${rd} involves a timestamp: an instant is ` +
+        "not a multiplicand and a bare number carries no unit. " +
+        "Fix: dtOffset(amount, unit) shifts a timestamp; timestamp - " +
+        "timestamp is a duration.");
+    }
+    const lnode = this._bind(left).node;
+    const out = this._next("m");
+    if (right instanceof Expr) {
+      if (rd !== "timestamp") {
+        throw new ValueError(`timestamp - ${rd} has no meaning`);
+      }
+      this._emit(irMap(out, lnode, "sub", this._bind(right).node));
+    } else {
+      const us = timestampUs(right);
+      if (us === null) {
+        throw new ValueError(
+          `timestamp - ${String(right)} has no meaning: the right operand ` +
+          "is not a datetime (pass bigint microseconds or a Date)");
+      }
+      this._emit(irMap(out, lnode, "sub", us));
+    }
+    return { node: out, dtype: "int64" };
+  }
+
   private _bindNew(expr: Expr): { node: string; dtype: LogicalDType | null } {
     switch (expr.kind) {
       case "col": {
@@ -350,26 +546,75 @@ export class Chain {
         return { node: col.node, dtype: col.dtype };
       }
       case "bin": {
-        const [fn, left, right] = expr.arg as [string, Expr, Expr | number];
-        const l = this._bind(left);
-        const rightNode = right instanceof Expr ? this._bind(right).node : right;
+        const [fn, left, right] = expr.arg as
+          [string, Expr, Expr | number | boolean | bigint];
+        // S14 Block 3: a timestamp has exactly one arithmetic rule
+        // (timestamp - timestamp -> int64 us); everything else refuses.
+        const tld = this.dtypeOf(left);
+        const trd = right instanceof Expr ? this.dtypeOf(right) : null;
+        if (tld === "timestamp" || trd === "timestamp"
+            || (right instanceof Date)) {
+          return this._bindTimestampBin(fn, left, right, tld, trd);
+        }
+        // S14: promote BOTH operands to the lane the answer needs. `map`
+        // computes on its left operand, so a narrower left operand would
+        // truncate the result (the release blocker this closes).
+        const ld = tld;
+        const rd = right instanceof Expr ? trd
+          : literalLane(right, ld);
+        if (ld === "text" || rd === "text") {
+          throw new ValueError(
+            "arithmetic on TEXT is refused: a text column is a dictionary " +
+            "code vector and the codes are ranks, not values");
+        }
+        const lane = fn === "truediv" ? "float64" : targetLane(ld, rd);
+        const leftNode = this._bindLane(left, ld, lane);
+        const rightNode = right instanceof Expr
+          ? this._bindLane(right, rd, lane) : right;
         const out = this._next("m");
-        this._emit(irMap(out, l.node, _BIN_TO_IR[fn], rightNode));
-        return { node: out, dtype: null };
+        this._emit(irMap(out, leftNode, _BIN_TO_IR[fn], rightNode));
+        return { node: out, dtype: lane };
+      }
+      case "cast": {
+        const [source, dtype] = expr.arg as [Expr, LogicalDType];
+        const sd = this.dtypeOf(source);
+        if (sd === "text") {
+          throw new ValueError(
+            "cast on TEXT is refused: a text column executes as int32 " +
+            "dictionary CODES, and those codes are ranks, not values");
+        }
+        const node = this._bind(source).node;
+        if (sd === dtype) return { node, dtype };
+        const out = this._next("k");
+        this._emit(irCast(out, node, dtype));
+        return { node: out, dtype };
       }
       case "cmp": {
-        const [fn, left, right] = expr.arg as [string, Expr, Expr | number | string];
+        const [fn, left, right] = expr.arg as
+          [string, Expr, Expr | number | string | bigint | Date];
         const l = this._bind(left);
         const op = _CMP_TO_IR[fn];
         const out = this._next("cmp");
         if (right instanceof Expr) {
           const r = this._bind(right);
+          if (l.dtype === "timestamp" || r.dtype === "timestamp") {
+            if (l.dtype !== "timestamp" || r.dtype !== "timestamp") {
+              throw new ValueError(
+                `compare between ${l.dtype} and ${r.dtype} involves a ` +
+                "timestamp: an instant is not a number");
+            }
+            this._emit(irCompare(out, l.node, r.node, op));
+            return { node: out, dtype: "bool" };
+          }
           if (l.dtype === "text" || r.dtype === "text") {
             throw new ValueError(
               "text-to-text comparison is refused: the engine has no " +
               "collation (dictionary codes are ranks, not values)");
           }
-          this._emit(irCompare(out, l.node, r.node, op));
+          const lane = targetLane(l.dtype, r.dtype);
+          this._emit(irCompare(out,
+            l.dtype === lane ? l.node : this._castNode(l.node, lane),
+            r.dtype === lane ? r.node : this._castNode(r.node, lane), op));
           return { node: out, dtype: "bool" };
         }
         if (typeof right === "string") {
@@ -392,7 +637,27 @@ export class Chain {
           });
           return { node: out, dtype: "bool" };
         }
-        this._emit(irCompare(out, l.node, right, op));
+        // S14: compare in the matrix lane, exactly like arithmetic.
+        const ld = this.dtypeOf(left);
+        if (ld === "timestamp") {
+          const us = timestampUs(right);
+          if (us === null) {
+            throw new ValueError(
+              `timestamp ${op} ${String(right)} has no meaning: the right ` +
+              "operand is not a datetime (pass bigint microseconds or a Date)");
+          }
+          this._emit(irCompare(out, l.node, us, op));
+          return { node: out, dtype: "bool" };
+        }
+        if (right instanceof Date) {
+          throw new ValueError(
+            `compare ${String(right)} with ${ld}: a datetime scalar needs a ` +
+            "timestamp column");
+        }
+        const rd = literalLane(right, ld);
+        const lane = targetLane(ld, rd);
+        const leftNode = ld === lane ? l.node : this._castNode(l.node, lane);
+        this._emit(irCompare(out, leftNode, right, op));
         return { node: out, dtype: "bool" };
       }
       case "logic": {
@@ -410,16 +675,14 @@ export class Chain {
           throw new ValueError(
             `text expression 'str_${op}' needs a TEXT column, got ${col.dtype}`);
         }
-        if (col.seriesNode === undefined || col.node !== col.seriesNode) {
-          throw new ValueError(
-            `text expression 'str_${op}' on column '${expr.name}' after ` +
-            "filter/sort/limit is not in this slice: values are read from the " +
-            "source column and the shared IR has no text materialization " +
-            "node. Fix: apply text expressions before row-changing ops.");
-        }
+        // Current-row-space path: the codes are read at EXECUTE time from the
+        // input node and decoded through the dictionary that travels with
+        // them, so a text expression works after filter/sort/limit/gather.
+        const dec = this._next("td");
+        this._emit(irTextDecode(dec, col.node,
+          col.series?.dictionary ?? []));
         const out = this._next("tx");
-        this._emit(irText(out, this._textValues(col.series), op,
-                          needle ?? undefined));
+        this._emit(irTextOn(out, dec, op, needle ?? undefined));
         return { node: out, dtype: op === "length" ? "int32" : "bool" };
       }
       case "null": {
@@ -455,6 +718,21 @@ export class Chain {
         this._emit(irIsin(out, col.node, dict.length, ranks));
         return { node: out, dtype: "bool" };
       }
+      case "cleantext": {
+        const [op] = expr.arg as [string, null];
+        return this._textClean(expr.name!, this._col(expr.name!), op);
+      }
+      case "fill":
+        return this._bindFill(expr.name!, expr.arg);
+      case "coalesce":
+        return this._bindCoalesce(expr.name!, expr.arg);
+      case "replace":
+        return this._bindReplace(expr.name!, expr.arg as [string, unknown][]);
+      case "tonum": {
+        const [dt, errs] = expr.arg as
+          ["int32" | "int64" | "float32" | "float64", "raise" | "null"];
+        return this._strToNumber(expr.name!, this._col(expr.name!), dt, errs);
+      }
       case "where": {
         const [t, cond, f] = expr.arg as [Expr, Expr, Expr | number];
         const cd = this.dtypeOf(cond);
@@ -463,10 +741,14 @@ export class Chain {
         }
         const cn = this._bind(cond).node;
         const tn = this._bind(t).node;
+        // A literal branch is a ONE-element series: `where` broadcasts a
+        // length-1 branch (the executor materializes it), so this stays
+        // correct after filter/limit, where the row count is no longer the
+        // source length.
         const fn = f instanceof Expr
           ? this._bind(f).node
           : this._emit(irSeries(this._next("lit"),
-                                new Int32Array(this.nrowsHint).fill(Number(f)), "int32"));
+                                new Int32Array([Number(f)]), "int32"));
         const out = this._next("wh");
         this._emit(irWhere(out, cn, tn, fn));
         return { node: out, dtype: this.dtypeOf(expr) };
@@ -479,6 +761,12 @@ export class Chain {
         if (sd === "text" || sd === "bool") {
           throw new ValueError(`${op} has no lowering over ${sd}`);
         }
+        if (sd === "timestamp" && op === "cumsum") {
+          throw new ValueError(
+            "cumsum over a timestamp has no meaning: an instant is not a " +
+            "summand. Fix: shift() a timestamp works; dtExtract a component " +
+            "before accumulating");
+        }
         const s = this._bind(source as Expr).node;
         const out = this._next("sc");
         this._emit(op === "cumsum" ? irCumsum(out, s) : irShift(out, s, val as number));
@@ -486,8 +774,9 @@ export class Chain {
       }
       case "rolling": {
         const [agg, w, mp] = expr.arg as [number, number, number];
-        const source = (expr.arg as unknown[]).length === 4
-          ? (expr.arg as [number, number, number, Expr])[3] : expr.name!;
+        const rest = (expr.arg as unknown[]).slice(3);
+        const source = rest.length ? rest[0] as Expr | string : expr.name!;
+        const part = rest.length > 1 ? rest[1] as string : null;
         const sd = this.dtypeOf(source);
         const od = sd === null ? null : rollingDtype(sd, agg);
         if (od === null) {
@@ -495,9 +784,64 @@ export class Chain {
             `rolling needs an int32/int64/float32/float64 column, got ${sd}`);
         }
         const s = this._bind(source as Expr).node;
+        const pnode = part === null ? null : this._partitionNode(part, "rolling");
         const out = this._next("rw");
-        this._emit(irRollingAgg(out, s, agg, w, mp));
+        this._emit(irRollingAgg(out, s, agg, w, mp, pnode));
         return { node: out, dtype: od };
+      }
+      case "expanding": {
+        const [agg, mp] = expr.arg as [number, number];
+        const rest = (expr.arg as unknown[]).slice(2);
+        const source = rest.length ? rest[0] as Expr | string : expr.name!;
+        const part = rest.length > 1 ? rest[1] as string : null;
+        const sd = this.dtypeOf(source);
+        const od = sd === null ? null : rollingDtype(sd, agg);
+        if (od === null) {
+          throw new ValueError(
+            `expanding needs an int32/int64/float32/float64 column, got ${sd}`);
+        }
+        const s = this._bind(source as Expr).node;
+        const pnode = part === null ? null : this._partitionNode(part, "expanding");
+        const out = this._next("ex");
+        this._emit(irExpandingAgg(out, s, agg, mp, pnode));
+        return { node: out, dtype: od };
+      }
+      case "ewm": {
+        const [alpha, adjust, mp, source] = expr.arg as
+          [number, boolean, number, Expr];
+        const sd = this.dtypeOf(source);
+        if (sd !== "int32" && sd !== "int64" && sd !== "float32"
+            && sd !== "float64") {
+          throw new ValueError(
+            `ewm needs an int32/int64/float32/float64 column, got ${sd}`);
+        }
+        const s = this._bind(source).node;
+        const out = this._next("ew");
+        this._emit(irEwmAgg(out, s, alpha, adjust, mp));
+        return { node: out, dtype: "float64" };
+      }
+      case "dt": {
+        const [component, source] = expr.arg as [string, Expr];
+        const s = this._bind(source);
+        if (s.dtype !== "timestamp") {
+          throw new ValueError(
+            `dtExtract needs a timestamp column, got ${s.dtype}`);
+        }
+        const out = this._next("dt");
+        this._emit(irDatetimeExtract(out, s.node,
+          component as Parameters<typeof irDatetimeExtract>[2]));
+        return { node: out, dtype: "int64" };
+      }
+      case "dt_offset": {
+        const [us, source] = expr.arg as [bigint, Expr];
+        const s = this._bind(source);
+        if (s.dtype !== "timestamp") {
+          throw new ValueError(
+            `dtOffset needs a timestamp column, got ${s.dtype}`);
+        }
+        const out = this._next("m");
+        this._emit(irMap(out, s.node, "add", us));
+        return { node: out, dtype: "timestamp" };
       }
       default:
         throw new ValueError(`no lowering for expression kind '${expr.kind}' yet`);
@@ -511,10 +855,15 @@ export class Chain {
       throw new ValueError(`derive: column '${name}' already exists`);
     }
     this._branch();
-    const { node, dtype } = this._bind(expr);
+    const { node, dtype, series } = this._bind(expr);
     const cols = new Map(this._cols);
-    cols.set(name, { dtype: dtype as LogicalDType, node,
-                     series: null as unknown as Series });
+    const col: Column = { dtype: dtype as LogicalDType, node,
+                          series: null as unknown as Series };
+    if (series !== undefined) {
+      col.series = series;
+      col.seriesNode = node;
+    }
+    cols.set(name, col);
     return this._spawn(cols, [...this._order, name], this._jobs);
   }
 
@@ -607,7 +956,11 @@ export class Chain {
   async group(
     keys: string | string[],
     aggs: Record<string, GroupAgg | GroupAgg[]>,
+    ddof = 0,
   ): Promise<Chain> {
+    if (!Number.isInteger(ddof) || ddof < 0) {
+      throw new ValueError(`group: ddof must be a non-negative integer, got ${ddof}`);
+    }
     const keyNames = typeof keys === "string" ? [keys] : [...keys];
     if (keyNames.length === 0) {
       throw new ValueError("group needs at least one key column");
@@ -619,10 +972,11 @@ export class Chain {
     const composite = keyNames.length > 1;
     for (const k of keyNames) {
       const kc = this._col(k);
-      if (kc.dtype !== "int32" && kc.dtype !== "int64" && kc.dtype !== "text") {
+      if (kc.dtype !== "int32" && kc.dtype !== "int64" && kc.dtype !== "text"
+          && kc.dtype !== "timestamp") {
         throw new ValueError(
           `group: key column '${k}' has dtype ${kc.dtype}; v1 keys must be ` +
-          "integer or text");
+          "integer, timestamp or text");
       }
     }
     if (aggs === null || typeof aggs !== "object"
@@ -631,6 +985,7 @@ export class Chain {
         "group: aggs must be a non-empty {col: (ops,)} object");
     }
     const measures: { name: string; ops: GroupAgg[] }[] = [];
+    let anyVar = false;
     for (const [name, raw] of Object.entries(aggs)) {
       const ops = (typeof raw === "string" ? [raw] : [...raw]) as GroupAgg[];
       if (ops.length === 0) {
@@ -642,6 +997,7 @@ export class Chain {
             `group: unknown aggregate '${op}' for '${name}': use one of ` +
             `${[..._GROUP_AGGS].join(", ")}`);
         }
+        if (op === "var" || op === "std") anyVar = true;
         if (composite && (op === "min" || op === "max" || op === "nunique")) {
           throw new ValueError(
             `group: aggregate '${op}' on composite keys is not supported in ` +
@@ -654,7 +1010,16 @@ export class Chain {
           `group: aggregate over TEXT column '${name}' is meaningless ` +
           "(dictionary codes are ranks, not values)");
       }
+      if (mc.dtype === "timestamp" && ops.some((o) => o !== "count")) {
+        throw new ValueError(
+          `group: aggregate over timestamp column '${name}' supports count ` +
+          "only: sum/mean/min/max of instants have no meaning");
+      }
       measures.push({ name, ops });
+    }
+    if (ddof !== 0 && !anyVar) {
+      throw new ValueError(
+        `group: ddof=${ddof} is only meaningful for var/std`);
     }
     const table = await this.toTable();
     if (this._executor === null || this._executor.group === undefined) {
@@ -663,9 +1028,27 @@ export class Chain {
         "(`await nf.app()`), or a backend that implements group().");
     }
     const grouped = await this._executor.group(table, {
-      keys: keyNames, measures,
+      keys: keyNames, measures, ddof,
     });
     return Chain.fromTable(grouped, this._executor);
+  }
+
+  /**
+   * Partition key node for a window op: any groupable column. TEXT travels as
+   * its codes and the EXECUTOR normalizes them to sorted-dictionary ranks at
+   * execute time (the dictionary survives row-space ops), so a partition key
+   * works after filter/sort even though the bind is lazy. NULL keys are
+   * refused by the executor in the current row space.
+   */
+  private _partitionNode(part: string, what: string): string {
+    const col = this._col(part);
+    if (col.dtype !== "int32" && col.dtype !== "int64" && col.dtype !== "bool"
+        && col.dtype !== "text" && col.dtype !== "timestamp") {
+      throw new ValueError(
+        `${what} partition_by column '${part}' has dtype ${col.dtype}; v1 ` +
+        "partitions need integer, timestamp, bool or text");
+    }
+    return col.node;
   }
 
   // ---------------------------------------------------------------- terminal
@@ -711,10 +1094,14 @@ export class Chain {
    * min/max keep their lane (`boolean` for a bool column).
    */
   async reduce(op: ReduceOp,
-               col?: string): Promise<bigint | number | boolean | null> {
+               col?: string, ddof = 0): Promise<bigint | number | boolean | null> {
     if (!_REDUCE_OPS.has(op)) {
       throw new ValueError(
         `unknown reduce op '${op}': use one of ${[..._REDUCE_OPS].join(", ")}`);
+    }
+    if (ddof !== 0 && op !== "var" && op !== "std") {
+      throw new ValueError(
+        `ddof=${ddof} is only meaningful for var/std, got '${op}'`);
     }
     let name = col;
     if (name === undefined) {
@@ -732,12 +1119,399 @@ export class Chain {
     const out = this._next("red");
     // Do not mutate this chain's job list: Python's reduce detaches with
     // `_branch()` first, and a later terminal must not execute this node.
-    const jobs = [...this._jobs, irReduce(out, target.node, op, true, 0)];
+    const jobs = [...this._jobs, irReduce(out, target.node, op, true, ddof)];
     const bufs = await this._execute(
       { __reduce__: { node: out, dtype: null } }, jobs);
     const s = bufs.__reduce__;
     if (s === undefined || s.length === 0) return null;
     return s.get(0) as bigint | number | boolean | null;
+  }
+
+  // ------------------------------------------------- S14 Block 5 data prep
+  // Contract: _specs/numfast/S14_B5_DATA_PREP_CONTRACT.md. The numeric verbs
+  // compose existing IR nodes (is_null + series + where); TEXT verbs run at
+  // dictionary scale and are limited to SOURCE-space columns in this slice
+  // because their codes are read at bind time.
+
+  private _textPrep(exprName: string, col: Column): {
+    codes: Int32Array; validity: Uint8Array | null; dict: string[];
+  } {
+    if (col.seriesNode === undefined || col.node !== col.seriesNode
+        || col.series === undefined || col.series === null) {
+      throw new ValueError(
+        `text data preparation on column '${exprName}' after ` +
+        "filter/sort/limit is not in this slice: the codes are read at bind " +
+        "time from the source column. Fix: apply it before row-changing ops.");
+    }
+    const s = col.series;
+    if (s.dtype !== "text" || s.dictionary === null) {
+      throw new ValueError(
+        `text column '${exprName}' carries no dictionary. ` +
+        "Fix: pass the dictionary with the Series.");
+    }
+    return {
+      codes: s.data as Int32Array,
+      validity: s.validity,
+      dict: [...s.dictionary],
+    };
+  }
+
+  private _safeCodes(codes: Int32Array,
+                     validity: Uint8Array | null): Int32Array {
+    if (validity === null) return codes;
+    const out = codes.slice();
+    for (let i = 0; i < out.length; i++) if (!validity[i]) out[i] = 0;
+    return out;
+  }
+
+  private _textResult(exprName: string, codes: Int32Array,
+                      validity: Uint8Array | null,
+                      dict: string[]): BindResult {
+    const out = this._next("tp");
+    this._emit(irSeries(out, codes, "int32", validity));
+    return {
+      node: out, dtype: "text",
+      series: new Series(exprName, "text", codes, { validity, dictionary: dict }),
+    };
+  }
+
+  private _textClean(exprName: string, col: Column, op: string): BindResult {
+    if (col.dtype !== "text") {
+      throw new ValueError(`${op} needs a TEXT column, '${exprName}' is ${col.dtype}`);
+    }
+    const st = this._textPrep(exprName, col);
+    const fn = op === "str_upper" ? (v: string) => v.toUpperCase()
+      : op === "str_lower" ? (v: string) => v.toLowerCase()
+      : (v: string) => v.replace(/^[ \t\n\r\v\f]+|[ \t\n\r\v\f]+$/g, "");
+    const newValues = st.dict.map(fn);
+    if (newValues.every((v, i) => v === st.dict[i])) {
+      return { node: col.node, dtype: "text", series: col.series };
+    }
+    const newDict = [...new Set(newValues)].sort(cmpCodePoint);
+    const rank = new Map(newDict.map((v, i) => [v, i]));
+    const remap = Int32Array.from(newValues, (v) => rank.get(v)!);
+    const safe = this._safeCodes(st.codes, st.validity);
+    const newCodes = new Int32Array(safe.length);
+    for (let i = 0; i < safe.length; i++) newCodes[i] = remap[safe[i]];
+    return this._textResult(exprName, newCodes, st.validity, newDict);
+  }
+
+  private _textFill(exprName: string, col: Column, value: unknown): BindResult {
+    if (typeof value !== "string") {
+      throw new ValueError(
+        `fill_null on TEXT column '${exprName}' needs a string, got ` +
+        `${typeof value}`);
+    }
+    const st = this._textPrep(exprName, col);
+    if (st.validity === null) {
+      return { node: col.node, dtype: "text", series: col.series };
+    }
+    const newDict = [...new Set([...st.dict, value])].sort(cmpCodePoint);
+    const rank = new Map(newDict.map((v, i) => [v, i]));
+    const vrank = rank.get(value)!;
+    const remap = Int32Array.from(st.dict, (v) => rank.get(v)!);
+    const safe = this._safeCodes(st.codes, st.validity);
+    const newCodes = new Int32Array(safe.length);
+    for (let i = 0; i < safe.length; i++) {
+      newCodes[i] = st.validity[i] ? remap[safe[i]] : vrank;
+    }
+    return this._textResult(exprName, newCodes, null, newDict);
+  }
+
+  private _textCoalesce(exprName: string, col: Column,
+                        other: Expr): BindResult {
+    const st = this._textPrep(exprName, col);
+    if (other.kind !== "col" || other.name === null) {
+      throw new ValueError(
+        `coalesce on TEXT column '${exprName}' needs the other side to be a ` +
+        "column reference. Fix: derive('b2', ...) first.");
+    }
+    const ocol = this._col(other.name);
+    if (ocol.dtype !== "text") {
+      throw new ValueError(
+        `coalesce on TEXT column '${exprName}' needs TEXT on the other side, ` +
+        `'${other.name}' is ${ocol.dtype}`);
+    }
+    const ob = this._textPrep(other.name, ocol);
+    const union = [...new Set([...st.dict, ...ob.dict])].sort(cmpCodePoint);
+    const rank = new Map(union.map((v, i) => [v, i]));
+    const ra = Int32Array.from(st.dict, (v) => rank.get(v)!);
+    const rb = Int32Array.from(ob.dict, (v) => rank.get(v)!);
+    const safeA = this._safeCodes(st.codes, st.validity);
+    const safeB = this._safeCodes(ob.codes, ob.validity);
+    const newCodes = new Int32Array(st.codes.length);
+    const newValid = new Uint8Array(st.codes.length);
+    let anyInvalid = false;
+    for (let i = 0; i < newCodes.length; i++) {
+      const aOk = st.validity === null || st.validity[i] !== 0;
+      const bOk = ob.validity === null || ob.validity[i] !== 0;
+      newCodes[i] = aOk
+        ? (ra.length ? ra[safeA[i]] : 0)
+        : (rb.length ? rb[safeB[i]] : 0);
+      newValid[i] = aOk || bOk ? 1 : 0;
+      if (newValid[i] === 0) anyInvalid = true;
+    }
+    return this._textResult(exprName, newCodes,
+                            anyInvalid ? newValid : null, union);
+  }
+
+  private _textReplace(exprName: string, col: Column,
+                       entries: [string, unknown][]): BindResult {
+    const mapping = new Map<string, string | null>();
+    for (const [k, v] of entries) {
+      if (typeof v !== "string" && v !== null) {
+        throw new ValueError(
+          `replace on TEXT column '${exprName}' needs str or null values, ` +
+          `got ${typeof v}`);
+      }
+      mapping.set(k, v);
+    }
+    const st = this._textPrep(exprName, col);
+    const mapped = st.dict.map(
+      (v) => (mapping.has(v) ? mapping.get(v)! : v));
+    const newDict = [...new Set(mapped.filter(
+      (m): m is string => m !== null))].sort(cmpCodePoint);
+    const rank = new Map(newDict.map((v, i) => [v, i]));
+    const remap = Int32Array.from(
+      mapped, (m) => (m === null ? 0 : rank.get(m)!));
+    const keep = mapped.map((m) => m !== null);
+    const safe = this._safeCodes(st.codes, st.validity);
+    const newCodes = new Int32Array(safe.length);
+    const newValid = new Uint8Array(safe.length);
+    let anyInvalid = false;
+    for (let i = 0; i < safe.length; i++) {
+      newCodes[i] = remap.length ? remap[safe[i]] : 0;
+      const base = st.validity === null || st.validity[i] !== 0;
+      const ok = base && keep[safe[i]];
+      newValid[i] = ok ? 1 : 0;
+      if (!ok) anyInvalid = true;
+    }
+    return this._textResult(exprName, newCodes,
+                            anyInvalid ? newValid : st.validity, newDict);
+  }
+
+  private _strToNumber(
+    exprName: string, col: Column,
+    dtype: "int32" | "int64" | "float32" | "float64",
+    errors: "raise" | "null",
+  ): BindResult {
+    if (col.dtype !== "text") {
+      throw new ValueError(
+        `str_to_number needs a TEXT column, '${exprName}' is ${col.dtype}`);
+    }
+    const st = this._textPrep(exprName, col);
+    const d = st.dict.length;
+    const ctor = bufferCtor(dtype);
+    const parsed = new ctor(d) as
+      Int32Array | BigInt64Array | Float32Array | Float64Array;
+    const ok: boolean[] = new Array(d).fill(true);
+    let firstBad: { rank: number; value: string; why: string } | null = null;
+    for (let i = 0; i < d; i++) {
+      try {
+        const v = _parseNumber(st.dict[i], dtype);
+        if (dtype === "int64") (parsed as BigInt64Array)[i] = v as bigint;
+        else (parsed as Int32Array | Float32Array | Float64Array)[i] =
+          v as number;
+      } catch (e) {
+        ok[i] = false;
+        if (firstBad === null) {
+          firstBad = { rank: i, value: st.dict[i], why: (e as Error).message };
+        }
+      }
+    }
+    if (firstBad !== null && errors === "raise") {
+      let row = -1;
+      for (let i = 0; i < st.codes.length; i++) {
+        const valid = st.validity === null || st.validity[i] !== 0;
+        if (valid && st.codes[i] === firstBad.rank) { row = i; break; }
+      }
+      throw new ValueError(
+        `str_to_number: '${firstBad.value}' is not a ${dtype} ` +
+        `(${firstBad.why}); dictionary rank ${firstBad.rank}, row ${row}. ` +
+        "Fix: fix the value, trim it first, or pass errors='null'");
+    }
+    const safe = this._safeCodes(st.codes, st.validity);
+    const outData = new ctor(safe.length) as
+      Int32Array | BigInt64Array | Float32Array | Float64Array;
+    const outValid = new Uint8Array(safe.length);
+    let anyInvalid = false;
+    for (let i = 0; i < safe.length; i++) {
+      const base = st.validity === null || st.validity[i] !== 0;
+      const good = base && ok[safe[i]];
+      if (d) {
+        if (dtype === "int64") (outData as BigInt64Array)[i] =
+          (parsed as BigInt64Array)[safe[i]];
+        else (outData as Int32Array | Float32Array | Float64Array)[i] =
+          (parsed as Int32Array | Float32Array | Float64Array)[safe[i]];
+      }
+      outValid[i] = good ? 1 : 0;
+      if (!good) anyInvalid = true;
+    }
+    const out = this._next("tn");
+    this._emit(irSeries(out, outData, dtype, anyInvalid ? outValid : null));
+    return { node: out, dtype };
+  }
+
+  private _constSeries(value: number | bigint, lane: LogicalDType): string {
+    const arr = new (bufferCtor(lane))(1);
+    if (lane === "int64") (arr as BigInt64Array)[0] = value as bigint;
+    else (arr as Int32Array | Float32Array | Float64Array | Uint8Array)[0] =
+      Number(value);
+    const out = this._next("lit");
+    this._emit(irSeries(out, arr, lane));
+    return out;
+  }
+
+  private _bindFill(exprName: string, value: unknown): BindResult {
+    const col = this._col(exprName);
+    if (col.dtype === "text") return this._textFill(exprName, col, value);
+    if (col.dtype === "timestamp") {
+      const us = timestampUs(value);
+      if (us === null) {
+        throw new ValueError(
+          `fill_null on timestamp column '${exprName}' needs a naive ` +
+          "datetime scalar (Date or bigint us), got " + String(value));
+      }
+      const mask = this._next("nul");
+      this._emit(irIsNull(mask, col.node));
+      const lit = this._constSeries(us, "int64");
+      const out = this._next("w");
+      this._emit(irWhere(out, mask, lit, col.node));
+      return { node: out, dtype: "timestamp" };
+    }
+    const ld = col.dtype;
+    let lane: LogicalDType;
+    if (ld === "bool") {
+      if (typeof value !== "boolean") {
+        throw new ValueError(
+          `fill_null on a bool column needs a boolean, got ${typeof value}`);
+      }
+      lane = "bool";
+    } else {
+      if (typeof value !== "number") {
+        throw new ValueError(
+          `fill_null on ${ld} column '${exprName}' needs a number, got ` +
+          typeof value);
+      }
+      lane = targetLane(ld, literalLane(value, ld));
+    }
+    const mask = this._next("nul");
+    this._emit(irIsNull(mask, col.node));
+    const lit = this._constSeries(
+      ld === "bool" ? ((value as boolean) ? 1 : 0) : (value as number), lane);
+    const src = lane === ld ? col.node : this._castNode(col.node, lane);
+    const out = this._next("w");
+    this._emit(irWhere(out, mask, lit, src));
+    return { node: out, dtype: lane };
+  }
+
+  private _bindCoalesce(exprName: string, other: unknown): BindResult {
+    const col = this._col(exprName);
+    if (!(other instanceof Expr)) return this._bindFill(exprName, other);
+    const ld = col.dtype;
+    const rd = this.dtypeOf(other);
+    if (ld === "text" || rd === "text") {
+      return this._textCoalesce(exprName, col, other);
+    }
+    if (ld === "timestamp" || rd === "timestamp") {
+      if (ld !== "timestamp" || rd !== "timestamp") {
+        throw new ValueError(`coalesce mixes a timestamp (${ld}) with ${rd}`);
+      }
+      const mask = this._next("nul");
+      this._emit(irIsNull(mask, col.node));
+      const b = this._bind(other).node;
+      const out = this._next("w");
+      this._emit(irWhere(out, mask, b, col.node));
+      return { node: out, dtype: "timestamp" };
+    }
+    const lane = targetLane(ld, rd);
+    const a = this._bindLane(exprName, ld, lane);
+    const b = this._bindLane(other, rd, lane);
+    const mask = this._next("nul");
+    this._emit(irIsNull(mask, a));
+    const out = this._next("w");
+    this._emit(irWhere(out, mask, b, a));
+    return { node: out, dtype: lane };
+  }
+
+  private _bindReplace(exprName: string,
+                       entries: [string, unknown][]): BindResult {
+    const col = this._col(exprName);
+    if (col.dtype === "text") return this._textReplace(exprName, col, entries);
+    if (col.dtype === "timestamp") {
+      throw new ValueError(
+        `replace on timestamp column '${exprName}' is refused in v1: a map ` +
+        "over instants needs an equality and a key grammar that is not " +
+        "pinned yet. Fix: replace on the extracted component instead.");
+    }
+    if (col.seriesNode === undefined || col.node !== col.seriesNode
+        || col.series === undefined || col.series === null) {
+      throw new ValueError(
+        `replace on column '${exprName}' after filter/sort/limit is not in ` +
+        "this slice: values are read at bind time. Fix: apply it before " +
+        "row-changing ops.");
+    }
+    const ld = col.dtype;
+    const s = col.series;
+    let lane: LogicalDType = ld;
+    const mapping = new Map<string, number | bigint>();
+    for (const [rawKey, v] of entries) {
+      if (ld === "bool") {
+        if (rawKey !== "true" && rawKey !== "false") {
+          throw new ValueError(
+            `replace on a bool column needs 'true'/'false' keys, got '${rawKey}'`);
+        }
+        if (typeof v !== "boolean") {
+          throw new ValueError(
+            `replace on a bool column needs boolean values, got ${typeof v}`);
+        }
+        mapping.set(rawKey, v ? 1 : 0);
+        continue;
+      }
+      if (typeof v !== "number") {
+        throw new ValueError(
+          `replace on ${ld} column '${exprName}' needs numeric values, got ` +
+          typeof v);
+      }
+      if (ld === "int64") {
+        if (!/^[+-]?\d+$/.test(rawKey)) {
+          throw new ValueError(
+            `replace on int64 column '${exprName}' needs integer keys, got '${rawKey}'`);
+        }
+        const k = BigInt(rawKey.startsWith("+") ? rawKey.slice(1) : rawKey);
+        if (!Number.isInteger(v)) {
+          throw new ValueError(
+            `replace on int64 column '${exprName}' needs integer values, got ${v}`);
+        }
+        mapping.set(k.toString(), BigInt(v));
+      } else {
+        const numKey = Number(rawKey);
+        if (rawKey === "" || Number.isNaN(numKey)) {
+          throw new ValueError(
+            `replace on ${ld} column '${exprName}' needs numeric keys, got '${rawKey}'`);
+        }
+        mapping.set(String(numKey), v);
+      }
+      lane = resultType(lane, literalLane(v, lane));
+    }
+    const n = s.data.length;
+    const outData = new (bufferCtor(lane))(n);
+    for (let i = 0; i < n; i++) {
+      const v = (s.data as unknown as (number | bigint)[])[i];
+      const key = ld === "bool" ? ((v as number) ? "true" : "false")
+        : typeof v === "bigint" ? v.toString() : String(v);
+      const hit = mapping.get(key);
+      if (lane === "int64") {
+        (outData as BigInt64Array)[i] =
+          hit === undefined ? BigInt(v as number) : BigInt(hit as number);
+      } else {
+        (outData as Int32Array | Float32Array | Float64Array | Uint8Array)[i] =
+          hit === undefined ? Number(v) : Number(hit);
+      }
+    }
+    const out = this._next("rp");
+    this._emit(irSeries(out, outData, lane, s.validity));
+    return { node: out, dtype: lane };
   }
 
   /** Shared execution: attaches the row-space dictionaries text needs. */

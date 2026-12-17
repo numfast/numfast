@@ -124,25 +124,31 @@ export class BrowserExecutor implements Executor {
   }
 
   async join(
-    leftKeys: Series, leftValues: Series,
-    rightKeys: Series, rightValues: Series,
+    leftKeys: Series | Series[], leftValues: Series,
+    rightKeys: Series | Series[], rightValues: Series,
     opts: JoinOptions = {},
   ): Promise<JoinResult> {
+    const lks = Array.isArray(leftKeys) ? leftKeys : [leftKeys];
+    const rks = Array.isArray(rightKeys) ? rightKeys : [rightKeys];
     const wire = await this._send({
       kind: "join",
       args: {
-        leftKeys: seriesToWire(leftKeys), leftValues: seriesToWire(leftValues),
-        rightKeys: seriesToWire(rightKeys), rightValues: seriesToWire(rightValues),
+        leftKeys: lks.map(seriesToWire), leftValues: seriesToWire(leftValues),
+        rightKeys: rks.map(seriesToWire), rightValues: seriesToWire(rightValues),
         how: opts.how ?? "inner", name: opts.name,
       },
     }) as Record<string, unknown>;
+    const rawKeys = wire.keys as SeriesWire | SeriesWire[];
     const result: JoinResult = {
-      keys: wireToSeries(wire.keys as SeriesWire),
+      keys: Array.isArray(rawKeys)
+        ? rawKeys.map(wireToSeries) : wireToSeries(rawKeys),
       left: wireToSeries(wire.left as SeriesWire),
-      right: wireToSeries(wire.right as SeriesWire),
       backend: wire.backend as string,
       ms: wire.ms as number,
     };
+    if (wire.right !== undefined) {
+      result.right = wireToSeries(wire.right as SeriesWire);
+    }
     if (wire.valid !== undefined) result.valid = wireToSeries(wire.valid as SeriesWire);
     return result;
   }

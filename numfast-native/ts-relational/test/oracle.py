@@ -89,38 +89,50 @@ def valid_mask(col):
 
 # --------------------------------------------------------------------- map
 
+def scalar_lane(value, other=None):
+    """Lane of a scalar literal (S14 contract section 3)."""
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        if I32_MIN <= value <= I32_MAX:
+            return "int32"
+        if I64_MIN <= value <= I64_MAX:
+            return "int64"
+        raise ValueError(f"oracle: integer literal {value} fits no value lane")
+    if isinstance(value, float):
+        if other == "float32" and f32(value) == value:
+            return "float32"
+        return "float64"
+    raise ValueError(f"oracle: non-numeric scalar {value!r}")
+
+
+def map_lane(a_dtype, b_dtype, b):
+    """Result lane of one map operand pair (S14 promotion contract)."""
+    if b_dtype in ("scalar-int", "scalar-float"):
+        return promote(a_dtype, scalar_lane(b, a_dtype))
+    return promote(a_dtype, b_dtype)
+
+
 def map_values(a_dtype, a, b_dtype, b, fn):
-    """One map lane list. `b_dtype` may be 'scalar-int'/'scalar-float'."""
+    """One map lane list. `b_dtype` may be 'scalar-int'/'scalar-float'.
+
+    S14 contract: the result lane is the promotion matrix; an integer source
+    is never rounded back after add/sub/mul, and truediv is always float64.
+    """
     scalar = b_dtype in ("scalar-int", "scalar-float")
-    if scalar:
-        kind = "int32" if b_dtype == "scalar-int" else "float64"
-        # NumPy value-based casting: an int scalar keeps the array lane and a
-        # float scalar stays in a float32 lane for add/sub/mul/floor/mod.
-        if b_dtype == "scalar-int":
-            p = a_dtype
-        elif a_dtype == "float32":
-            p = "float32"
-        else:
-            p = promote(a_dtype, kind)
-    else:
-        p = promote(a_dtype, b_dtype)
+    p = map_lane(a_dtype, b_dtype, b)
     out = []
     for i, av in enumerate(a):
         bv = b if scalar else b[i]
         if fn in ("add", "sub", "mul"):
-            x = _arith(p, fn, float(av) if p.startswith("float") else av,
-                       float(bv) if p.startswith("float") else bv)
-            if p.startswith("float"):
-                x = astype(x, p)
-            out.append(astype(x, a_dtype))
-        elif fn in ("div", "pow"):
-            q = (float(av) / float(bv)) if fn == "div" else float(av) ** float(bv)
-            if _is_int(a_dtype):
-                out.append(astype(float(_rint(q)), a_dtype))
-            elif a_dtype == "float32":
-                out.append(q)  # f32 div/pow widen to f64
-            else:
-                out.append(q)
+            x = _arith(p, fn, astype(av, p), astype(bv, p))
+            out.append(astype(x, p))
+        elif fn == "div":
+            # truediv promotes both operands to float64 (contract section 4).
+            out.append(float(astype(av, "float64")) / float(astype(bv, "float64")))
+        elif fn == "pow":
+            q = float(astype(av, p)) ** float(astype(bv, p))
+            out.append(astype(float(_rint(q)), p) if _is_int(p) else q)
         elif fn in ("floor_div", "mod"):
             if _is_int(p):
                 x = _int_div(p, av, bv, fn)
@@ -397,9 +409,26 @@ def reduce_value(dtype, a, va, op, ddof=0):
     if op in ("var", "std"):
         if not vals or len(vals) <= ddof:
             return math.nan
+        if _is_int(dtype) or dtype == "bool":
+            # Exact integer moments: a float mean loses the variance of
+            # tightly clustered int64 values above 2^53 (the engine is exact).
+            from fractions import Fraction
+            k = len(vals)
+            s = sum(int(v) for v in vals)
+            q = sum(int(v) * int(v) for v in vals)
+            var = Fraction(k * q - s * s, k * (k - ddof))
+            return math.sqrt(float(var)) if op == "std" else float(var)
         mean = math.fsum(vals) / len(vals)
         var = math.fsum((v - mean) ** 2 for v in vals) / (len(vals) - ddof)
         return math.sqrt(var) if op == "std" else var
+    if op == "median":
+        if not vals:
+            return math.nan
+        s = sorted(vals)
+        k = len(s)
+        if k % 2:
+            return float(s[k // 2])
+        return (s[k // 2 - 1] + s[k // 2]) / 2.0
     raise ValueError(f"oracle: unknown reduce op {op!r}")
 
 
@@ -419,13 +448,13 @@ def _valid(col):
     return col.validity if col.validity is not None else [1] * col.rows
 
 
-def group(columns, keys, aggs):
+def group(columns, keys, aggs, ddof=0):
     """Python contract of Chain.group, over Column lists.
 
     The group set is the key validity alone, whatever the number of
     measures (owner contract 2026-12-15); each measure keeps its own valid
     rows, so an existing group can have count 0 for a measure. Keys sort
-    ascending (text by dictionary rank).
+    ascending (text by dictionary rank). ddof applies to var/std.
     """
     cols = {c.name: c for c in columns}
     n = columns[0].rows
@@ -507,6 +536,29 @@ def group(columns, keys, aggs):
                 # an int column with any empty group becomes float64
                 dtype = "float64" if empty or mc.dtype == "float64" else mc.dtype
                 out.append(type(mc)(field, dtype, vals))
+            elif op in ("var", "std"):
+                # NaN is never an observation; a group with k <= ddof is NaN.
+                vals = []
+                for rs in rows_per_group:
+                    vs = [mc.values[r] for r in rs if mvalid[r]]
+                    if mc.dtype in ("float32", "float64"):
+                        vs = [v for v in vs if not (v != v)]
+                    if not vs or len(vs) <= ddof:
+                        vals.append(math.nan)
+                        continue
+                    if mc.dtype in ("int32", "int64", "bool"):
+                        from fractions import Fraction
+                        k = len(vs)
+                        s = sum(int(v) for v in vs)
+                        q = sum(int(v) * int(v) for v in vs)
+                        var = Fraction(k * q - s * s, k * (k - ddof))
+                        vals.append(math.sqrt(float(var)) if op == "std"
+                                    else float(var))
+                        continue
+                    mean = math.fsum(vs) / len(vs)
+                    var = math.fsum((v - mean) ** 2 for v in vs) / (len(vs) - ddof)
+                    vals.append(math.sqrt(var) if op == "std" else var)
+                out.append(type(mc)(field, "float64", vals))
             elif op == "nunique":
                 vals = [len({v for r in rs if mvalid[r]
                              for v in [mc.values[r]] if not (v != v)}
@@ -662,3 +714,39 @@ def rolling(dtype, values, validity, agg, window, min_periods):
         else:
             raise ValueError(f"oracle: unknown rolling agg {agg!r}")
     return out, ov
+
+
+# ----------------------------------------------------------------- datetime
+
+_EPOCH = None
+
+
+def datetime_extract(columns, source, component, out):
+    """Python contract of the `datetime_extract` IR node (S14 Block 3).
+
+    Independent of the engine's integer algorithm: the value is an int64
+    microsecond count and the field is read from Python's own datetime
+    arithmetic (`datetime(1970,1,1) + timedelta(microseconds=v)`), which is
+    the calendar oracle, not a copy of the Hinnant formula. NULL rows stay
+    NULL (fill 0); the output is an int64 column with the input validity.
+    """
+    global _EPOCH
+    import datetime as _dt
+    if _EPOCH is None:
+        _EPOCH = _dt.datetime(1970, 1, 1)
+    col = next(c for c in columns if c.name == source)
+    v = valid_mask(col)
+    fields = {"year": lambda t: t.year, "month": lambda t: t.month,
+              "day": lambda t: t.day, "hour": lambda t: t.hour,
+              "minute": lambda t: t.minute, "second": lambda t: t.second}
+    if component not in fields:
+        raise ValueError(f"datetime_extract: unknown component {component!r}")
+    data = []
+    for x, ok in zip(col.values, v):
+        if not ok:
+            data.append(0)
+            continue
+        t = _EPOCH + _dt.timedelta(microseconds=int(x))
+        data.append(fields[component](t))
+    return [type(col)(out, "int64", data,
+                      None if col.validity is None else list(col.validity))]

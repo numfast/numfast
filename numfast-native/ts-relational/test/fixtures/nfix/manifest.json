@@ -41,7 +41,7 @@
    ]
   },
   {
-   "file": "map_div_i32_rint.nfix",
+   "file": "map_div_i32_true.nfix",
    "inputs": [
     "i"
    ],
@@ -87,6 +87,86 @@
     "f"
    ],
    "op": "map_array",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_i32_f64.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_i64_f64.nfix",
+   "inputs": [
+    "l"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_f64_i32.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_f64_bool.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_bool_i64.nfix",
+   "inputs": [
+    "b"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_f32_f64.nfix",
+   "inputs": [
+    "f"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_f64_f32.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "cast",
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "file": "cast_i32_bool.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "cast",
    "outputs": [
     "m"
    ]
@@ -1560,6 +1640,60 @@
    ]
   },
   {
+   "file": "text_len_after_sort.nfix",
+   "inputs": [
+    "t",
+    "r"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_contains_after_filter.nfix",
+   "inputs": [
+    "t",
+    "r"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_eq_after_slice.nfix",
+   "inputs": [
+    "t"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_starts_unsorted_dict_after_sort.nfix",
+   "inputs": [
+    "t",
+    "r"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
+   "file": "text_endswith_after_sort.nfix",
+   "inputs": [
+    "t",
+    "r"
+   ],
+   "op": "text",
+   "outputs": [
+    "o"
+   ]
+  },
+  {
    "file": "unique_i32.nfix",
    "inputs": [
     "k"
@@ -2104,6 +2238,167 @@
    "op": "is_null",
    "outputs": [
     "n"
+   ]
+  },
+  {
+   "file": "datetime_year.nfix",
+   "inputs": [
+    "ts"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "y"
+   ]
+  },
+  {
+   "file": "datetime_month.nfix",
+   "inputs": [
+    "ts"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "mo"
+   ]
+  },
+  {
+   "file": "datetime_day.nfix",
+   "inputs": [
+    "ts"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "d"
+   ]
+  },
+  {
+   "file": "datetime_hour.nfix",
+   "inputs": [
+    "ts"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "h"
+   ]
+  },
+  {
+   "file": "datetime_minute.nfix",
+   "inputs": [
+    "ts"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "mi"
+   ]
+  },
+  {
+   "file": "datetime_second.nfix",
+   "inputs": [
+    "ts"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "se"
+   ]
+  },
+  {
+   "file": "datetime_after_sort.nfix",
+   "inputs": [
+    "ts",
+    "v"
+   ],
+   "op": "datetime",
+   "outputs": [
+    "y"
+   ]
+  },
+  {
+   "file": "group_var_std_i32.nfix",
+   "inputs": [
+    "k",
+    "v"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "v.var",
+    "v.std",
+    "v.count"
+   ]
+  },
+  {
+   "file": "group_var_std_f64_ddof1.nfix",
+   "inputs": [
+    "k",
+    "d"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "d.var",
+    "d.std"
+   ]
+  },
+  {
+   "file": "group_var_i64_exact.nfix",
+   "inputs": [
+    "k",
+    "l"
+   ],
+   "op": "group",
+   "outputs": [
+    "k",
+    "l.var",
+    "l.std"
+   ]
+  },
+  {
+   "file": "reduce_median_i32_odd.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_median_i32_even.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_median_f64_gaps.nfix",
+   "inputs": [
+    "d"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_median_i64_boundary.nfix",
+   "inputs": [
+    "l"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
+   ]
+  },
+  {
+   "file": "reduce_median_all_null.nfix",
+   "inputs": [
+    "i"
+   ],
+   "op": "reduce",
+   "outputs": [
+    "result"
    ]
   }
  ],

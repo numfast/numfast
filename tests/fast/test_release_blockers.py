@@ -416,26 +416,32 @@ def test_3_numeric_columns_are_unchanged(df, col):
 
 
 @pytest.mark.fast
-def test_3_integer_truediv_still_refuses():
-    """The pre-existing integer-division guard is untouched by the text guard."""
+def test_3_integer_truediv_answers_the_true_quotient():
+    """S14: truediv promotes to float64, so the old rounding is gone.
+
+    The frozen driver's div lane rounds the quotient back to the LEFT
+    integer dtype; the old guard refused instead of lying. The facade
+    now casts the operand to float64 first, so the answer is exact.
+    """
     q = _q()
-    with pytest.raises(ValueError) as ei:
-        q.query(_pd(NUM)).derive("r", q.c("v") / 2).compile()
-    assert "ROUNDS THE QUOTIENT BACK" in str(ei.value)
+    old = np.rint(NUM["v"].to_numpy().astype(np.float64) / 4).astype(NUM["v"].dtype)
+    assert old.tolist() != (NUM["v"] / 4).tolist(), old.tolist()  # pre-fix, live
+    got = q.query(_pd(NUM)).derive("r", q.c("v") / 4).compile()
+    assert _of(got, "r") == (NUM["v"] / 4).tolist()
 
 
 @pytest.mark.fast
-def test_3_boolean_columns_are_unchanged():
-    """Boolean arithmetic is pre-existing behaviour and must not move.
+def test_3_boolean_arithmetic_promotes_to_a_value_lane():
+    """S14: bool is 0/1 in arithmetic; it no longer swallows the right lane.
 
-    NOTE the pinned value: `True + 1` answers `True` here and `2` in pandas --
-    a bool column stays bool through ir_map. That divergence PRE-DATES this
-    change and is deliberately not touched; this test pins it so it cannot
-    drift unnoticed.
+    The old pinned value was `True + 1 == True` (a bool column stayed bool
+    through ir_map) while pandas answers 2. The promotion matrix makes
+    bool x int32 -> int32, so the VALUES now match pandas (its dtype is
+    int64; NumFast keeps the narrower exact lane).
     """
     q = _q()
     assert _of(q.query(_pd(BOOL)).derive("r", q.c("b") + 1).compile(),
-               "r") == [True, True, True, True]
+               "r") == (BOOL["b"] + 1).tolist()
     assert _of(q.query(_pd(BOOL)).derive("r", q.c("b") % 2).compile(),
                "r") == (BOOL["b"] % 2).tolist()
     assert _of(q.query(_pd(BOOL)).derive("r", q.c("b") / 2).compile(),
@@ -768,6 +774,6 @@ def test_v0_surface_is_unchanged():
         "_lib.names_rb", ext / "_lib" / "names.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    assert len(m.V0) == 47
+    assert len(m.V0) == 57  # S14 Block 5 adds 7 data-prep verbs
     for name in ("window", "abs", "neg", "const", "rpow"):
         assert name not in m.V0

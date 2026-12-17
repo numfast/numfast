@@ -378,6 +378,60 @@ def from_arrow(table: pa.Table | pa.Array | pa.ChunkedArray,
     return _f(get_kernel(), table, names=names)
 
 
+def from_parquet(path: str, columns: list[str] | None = None) -> Table:
+    """Read a Parquet file into a Table.
+
+    The file declares the schema; types map exactly onto the Series lanes
+    (integers -> int32/int64, float/double -> float32/float64, bool, text as
+    the dictionary lane). Nulls land in each column's validity mask, never as
+    a sentinel value. The returned Table carries ``provenance``: path,
+    whole-file SHA-256, row count and the exact row-group slice per column.
+    Requires pyarrow.
+
+    Parameters
+    ----------
+    path : str
+        Existing .parquet file (read-only; never created or modified).
+    columns : list[str] | None, optional
+        Subset to read, in the order given; a name the file does not declare
+        is refused. None reads every column in file order.
+
+    Returns
+    -------
+    Table
+    """
+    from .adapters.columnar import from_parquet as _f
+    return _f(get_kernel(), path, columns=columns)
+
+
+def from_csv(path: str, columns: list[str] | None = None,
+             schema: dict[str, str] | None = None) -> Table:
+    """Read a CSV file into a Table.
+
+    Without ``schema`` every column is inferred strictly: NA tokens become
+    nulls, integer literals become int32, and any other cell is refused by
+    column and row (no silent float-to-int). With ``schema={name: dtype}``
+    (dtype in int32/int64/bool/float64/text) the named columns are parsed in
+    exactly that lane; the rest keep the strict inference. The header is
+    required. The returned Table carries ``provenance`` like ``from_parquet``.
+
+    Parameters
+    ----------
+    path : str
+        Existing .csv file (read-only).
+    columns : list[str] | None, optional
+        Subset to read, in the order given.
+    schema : dict[str, str] | None, optional
+        Explicit dtype per column name.
+
+    Returns
+    -------
+    Table
+    """
+    from .adapters.columnar import from_csv as _f
+    return _f(get_kernel(), path, columns=columns, schema=schema)
+
+
 def to_arrow(obj: Series | Table) -> pa.Array | pa.Table:
     """Series -> pa.Array, Table -> pa.Table (names/order preserved).
 
@@ -691,22 +745,27 @@ def lookup(build: Series, probe: Series, name: str | None = None) -> dict[str, A
 def join(left_keys: Series, left_values: Series, right_keys: Series,
          right_values: Series, how: str = "inner", threads: int = 16,
          name: str | None = None) -> dict[str, Any]:
-    """Equi-join on one key column -> dict with Series outputs + backend/ms.
+    """Equi-join on one key column or a composite key -> dict of Series.
 
     Parameters
     ----------
-    left_keys, left_values, right_keys, right_values : Series
-        Join inputs.
+    left_keys, right_keys : Series or list[Series]
+        Join keys; lanes int32/int64/bool/text/timestamp per column (both
+        sides of one column the same lane). A list is a composite key.
+    left_values, right_values : Series
+        int32 payloads.
     how : str, optional
-        "inner" or "left".
+        "inner", "left", "right", "outer", "semi" or "anti".
     threads : int, optional
-        Thread count.
+        Thread count (the general lane is single-threaded today).
     name : str | None, optional
         Base name.
 
     Returns
     -------
     dict[str, Any]
+        keys/left/right/valid (+ backend, ms); `semi`/`anti` have no
+        right/valid. `keys` is a list when the key is composite.
     """
     from ._lib.join_api import join as _j
     return _j(get_kernel(), left_keys, left_values, right_keys,
@@ -757,8 +816,8 @@ def gpu_capabilities() -> dict[str, Any]:
     internal. This mirrors ``capabilities()`` / ``App.gpu_capabilities()``
     -- a curated public name over an internal record.
 
-    Honest scope, measured on this checkout: **15 of 34** operations execute
-    on the GPU; the remaining 19 are CPU-only. Requesting ``backend='gpu'``
+    Honest scope, measured on this checkout: **15 of 41** operations execute
+    on the GPU; the remaining 26 are CPU-only. Requesting ``backend='gpu'``
     for a graph that uses a CPU-only operation raises an error naming it --
     there is no silent CPU fallback. ``backend='auto'`` resolves to the CPU
     unless a measured calibration reports a strictly lower GPU host cost.
@@ -784,6 +843,8 @@ __all__ = [
     "to_pandas",
     "from_arrow",
     "to_arrow",
+    "from_parquet",
+    "from_csv",
     "rng_seed",
     "rng_fill_i32",
     "rng_fill_f64",

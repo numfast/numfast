@@ -1,12 +1,19 @@
 // Copyright (c) 2026 NumFast
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Logical dtype contract and the typed-array mapping (design section D). */
+/** Logical dtype contract and the typed-array mapping (design section D).
+ *
+ * `timestamp` (S14 Block 3) is a calendar instant stored as int64
+ * microseconds since the epoch, naive. Its engine lane is int64; the label
+ * exists so the boundary can restore datetime64 and the chain can refuse
+ * arithmetic an instant has no meaning for. The unit is recorded in the
+ * Series metadata (v1: always "us").
+ */
 
 export type LogicalDType =
-  | "int32" | "int64" | "float32" | "float64" | "bool" | "text";
+  | "int32" | "int64" | "float32" | "float64" | "bool" | "text" | "timestamp";
 
 export const LOGICAL_DTYPES: readonly LogicalDType[] = [
-  "int32", "int64", "float32", "float64", "bool", "text",
+  "int32", "int64", "float32", "float64", "bool", "text", "timestamp",
 ] as const;
 
 export const NUMERIC_DTYPES: readonly LogicalDType[] = [
@@ -15,6 +22,11 @@ export const NUMERIC_DTYPES: readonly LogicalDType[] = [
 
 export function isNumeric(d: LogicalDType): boolean {
   return (NUMERIC_DTYPES as readonly string[]).includes(d);
+}
+
+/** The engine lane a logical dtype executes in (timestamp is int64). */
+export function physicalLane(d: LogicalDType): LogicalDType {
+  return d === "timestamp" ? "int64" : d;
 }
 
 /** Constructor of the value buffer for a logical dtype (text: dictionary codes). */
@@ -28,6 +40,7 @@ export function bufferCtor(d: LogicalDType):
     case "float64": return Float64Array;
     case "bool": return Uint8Array;
     case "text": return Int32Array; // dictionary codes
+    case "timestamp": return BigInt64Array; // int64 microseconds
   }
 }
 
