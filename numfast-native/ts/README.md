@@ -423,7 +423,7 @@ cd numfast-native/ts && npm install && npm run build
 one is checked against the bytes, so a build that moves any of them fails:
 
 ```json
-{ "sha256": "af931e1d...", "bytes": 383139, "exportCount": 214, "funcCount": 213,
+{ "sha256": "243cfa55...", "bytes": 386813, "exportCount": 214, "funcCount": 213,
   "importCount": 0, "i64Count": 25, "i64Exports": [...],
   "initialMemoryPages": 17, "stackPointer": 1048576,
   "dataSectionEnd": 1048587, "version": "0.2.1", "builtFrom": "<git sha>" }

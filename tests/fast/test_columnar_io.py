@@ -573,3 +573,121 @@ def test_real_clickbench_file_projection_matches_pandas():
                 oracle[c].isna().to_numpy(), err_msg=c)
     # date/time/duration still have no instant and are refused by name
     assert t.column("EventTime").dtype == "timestamp"
+
+
+# ---------------------------------------- 11. timestamp: a NULL slot is not data
+#
+# A Parquet file cannot carry garbage under a NULL (the format stores only
+# defined values), but the Arrow array the decoder hands to the sink CAN:
+# null slots are uninitialised buffer bytes. So the range check is pinned
+# directly on the sink, with crafted arrays whose null slots hold exactly the
+# garbage that used to raise.
+
+import importlib as _il
+import importlib.util as _ilu
+import sys as _sys
+
+_COLUMNAR = _pl.Path(__file__).resolve().parents[2] / "src" / "Storage" / "ColumnarIO"
+_spec = _ilu.spec_from_file_location(
+    "columnar_io_lib", _COLUMNAR / "_lib" / "__init__.py",
+    submodule_search_locations=[str(_COLUMNAR / "_lib")])
+_pkg = _ilu.module_from_spec(_spec)
+_sys.modules["columnar_io_lib"] = _pkg
+_spec.loader.exec_module(_pkg)
+_pr = _il.import_module("columnar_io_lib.parquet_reader")
+
+_INT64_MAX = 2 ** 63 - 1
+
+
+def _timestamp_array(unit, raw, valid):
+    """Arrow timestamp[unit] with EXACT raw slots and a validity bitmap.
+
+    The raw content of a NULL slot is arbitrary on purpose: Arrow makes no
+    promise about it, so a reader must never treat it as a value.
+    """
+    raw = np.asarray(raw, dtype=np.int64)
+    valid = np.asarray(valid, dtype=bool)
+    bits = np.packbits(valid, bitorder="little")
+    return pa.Array.from_buffers(
+        pa.timestamp(unit), len(raw),
+        [pa.py_buffer(bits.tobytes()), pa.py_buffer(raw.tobytes())],
+        null_count=int(len(raw) - np.count_nonzero(valid)))
+
+
+def _timestamp_sink(unit, rows):
+    return _pr._TimestampSink("t", pa.timestamp(unit), rows, "mem.parquet")
+
+
+@pytest.mark.parametrize("unit,factor", [("s", 1_000_000), ("ms", 1_000)])
+def test_timestamp_sink_null_slots_are_not_range_checked(unit, factor):
+    """Garbage under a NULL must not raise; only valid slots are data."""
+    sink = _timestamp_sink(unit, 4)
+    sink.feed(_timestamp_array(unit, [1, _INT64_MAX, -2 ** 63, 2],
+                               [True, False, False, True]), 0)
+    values, validity, dtype = sink.finish()
+    assert dtype == "timestamp"
+    assert validity.tolist() == [True, False, False, True]
+    assert values.tolist() == [1 * factor, 0, 0, 2 * factor]
+
+
+def test_timestamp_sink_range_boundaries_are_exact():
+    """The largest and smallest representable microsecond values pass."""
+    lim = _INT64_MAX // 1_000_000
+    sink = _timestamp_sink("s", 2)
+    sink.feed(_timestamp_array("s", [-lim, lim], [True, True]), 0)
+    values, validity, _ = sink.finish()
+    assert validity.tolist() == [True, True]
+    assert values.tolist() == [-lim * 1_000_000, lim * 1_000_000]
+
+
+@pytest.mark.parametrize("unit,factor", [("s", 1_000_000), ("ms", 1_000)])
+def test_timestamp_sink_valid_out_of_range_still_refuses(unit, factor):
+    """A VALID value past the boundary keeps the named error."""
+    bad = _INT64_MAX // factor + 1
+    sink = _timestamp_sink(unit, 1)
+    with pytest.raises(ValueError, match="int64 microsecond range"):
+        sink.feed(_timestamp_array(unit, [bad], [True]), 0)
+
+
+def test_timestamp_sink_mixed_nullable_and_non_nullable():
+    """An all-valid chunk (no validity buffer) then a nullable one: the
+    range check must respect each chunk's own validity, not the sink's."""
+    sink = _timestamp_sink("s", 4)
+    sink.feed(_timestamp_array("s", [10, 20], [True, True]), 0)
+    sink.feed(_timestamp_array("s", [_INT64_MAX, 40], [False, True]), 2)
+    values, validity, _ = sink.finish()
+    assert validity.tolist() == [True, True, False, True]
+    assert values.tolist() == [10_000_000, 20_000_000, 0, 40_000_000]
+
+
+def test_timestamp_sink_ns_null_garbage_is_ignored():
+    """The ns whole-microsecond check already masks NULLs; keep it pinned."""
+    sink = _timestamp_sink("ns", 3)
+    sink.feed(_timestamp_array("ns", [1_001_000, 1, 2_000_000],
+                               [True, False, True]), 0)
+    values, validity, _ = sink.finish()
+    assert validity.tolist() == [True, False, True]
+    assert values.tolist() == [1001, 0, 2000]
+
+
+def test_timestamp_sink_ns_valid_sub_microsecond_refuses():
+    sink = _timestamp_sink("ns", 1)
+    with pytest.raises(ValueError, match="not a whole microsecond"):
+        sink.feed(_timestamp_array("ns", [1001], [True]), 0)
+
+
+def test_parquet_timestamp_nulls_and_range_through_the_real_reader(tmp_path):
+    """Integration: the same rules through from_parquet on a real file."""
+    lim = _INT64_MAX // 1_000_000
+    p = _write_parquet(tmp_path / "t.parquet", {
+        "ok": pa.array([1, None, lim], pa.timestamp("s")),
+    })
+    got = nf.to_arrow(nf.from_parquet(p).column("ok"))
+    assert got.is_valid().to_pylist() == [True, False, True]
+    assert got.fill_null(0).cast(pa.int64()).to_pylist() == [
+        1_000_000, 0, lim * 1_000_000]
+    bad = _write_parquet(tmp_path / "bad.parquet", {
+        "t": pa.array([lim + 1], pa.timestamp("s")),
+    })
+    with pytest.raises(ValueError, match="int64 microsecond range"):
+        nf.from_parquet(bad)

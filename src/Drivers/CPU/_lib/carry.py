@@ -218,12 +218,15 @@ def _flat_col(carry):
     """The one measure column of a flat carry, whatever lane it came from.
 
     The flat shapes have no column in the key, so they are only well defined
-    while exactly one column contributed a sum, a min or a max. A multi-
+    while exactly one column contributed a sum, a min, a max or a var lane.
+    A var/std-only carry deliberately has no sum lane (the accumulator pass
+    is skipped), so the variance lane is part of the column set. A multi-
     measure carry has no single answer -- that is the whole point of
     counts_of -- so it is refused here rather than answered with whichever
     array happens to be first.
     """
-    cols = set(carry.sums) | set(carry.mins) | set(carry.maxs)
+    cols = (set(carry.sums) | set(carry.mins) | set(carry.maxs)
+            | set(carry._vars))
     if len(cols) != 1:
         raise ValueError(
             "ColumnCarry.to_dict_flat needs single-column carry, "

@@ -34,13 +34,22 @@ Contract (read_csv):
     another output or any shared buffer.
   * Read-only: opened, never created or mutated.
 
-The CSV reader materialises the file's records. That is a deliberate trade:
-exact row counts and exact per-row provenance are not available from a stream,
-and provenance is the point of this extension.
+Two record parsers, one contract. The exact `csv.reader` walk is the reference
+parser. When no newline sits inside a quoted field (checked on the raw bytes),
+a record is exactly one physical line, so Arrow's C++ CSV reader produces the
+same records; if it cannot parse the file the reference parser takes over and
+its message is the one reported. Column values are then converted a whole
+column at a time with Arrow kernels instead of one Python call per cell, in
+both cases.
+
+The bytes are read once: the SHA-256 is taken from the same buffer the parser
+uses, and the text is only decoded when the reference parser is needed.
 """
 from __future__ import annotations
 
+import codecs
 import csv
+import hashlib
 import io
 import math
 
@@ -48,38 +57,334 @@ import numpy as np
 
 try:
     import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.csv as pacsv
     _PA_ERR = None
 except ImportError as e:  # optional dependency: import stays clean
-    pa = None
+    pa = pc = pacsv = None
     _PA_ERR = e
 
 from .guards import (BOOL_TOKENS, FLOAT_LITERAL, INT_LITERAL, NA_TOKENS,
                      TIMESTAMP_LITERAL, check_columns, check_not_text,
                      check_path, check_schema, fit_int32, fit_int64,
                      require_pyarrow)
-from .provenance import (column_provenance, csv_record_slice, file_sha256,
+from .provenance import (column_provenance, csv_record_slice,
                          table_provenance)
 
+#: A cell is NA when its " \t"-trimmed form is one of these.
+_NA_SET = None if pa is None else pa.array(list(NA_TOKENS))
+_INT_LITERAL = r"^[+-]?[0-9]+$"
+_INT32_MIN, _INT32_MAX = -(2 ** 31), 2 ** 31 - 1
+_INT64_MIN, _INT64_MAX = -(2 ** 63), 2 ** 63 - 1
 
-def _decode(p: str) -> str:
-    """UTF-8 the file. A decode failure names the byte offset; never guesses."""
-    raw = open(p, "rb").read()
+
+# --------------------------------------------------------------- file level
+
+def _read_bytes(p: str) -> bytes:
+    with open(p, "rb") as fh:
+        return fh.read()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    """Hex SHA-256 of an in-memory buffer (same digest as file_sha256)."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def _validate_utf8(raw: bytes, p: str) -> None:
+    """UTF-8 check without materialising the decoded text.
+
+    ASCII is UTF-8 by definition, so a pure-ASCII file (the common case) is
+    validated by one C scan. Otherwise the incremental decoder keeps at most
+    three pending bytes, so the absolute offset of a decode error is
+    `chunk_start - len(pending) + exc.start`.
+    """
+    if raw.isascii():
+        return
+    dec = codecs.getincrementaldecoder("utf-8")()
+    step = 1 << 20
+    for start in range(0, len(raw), step):
+        try:
+            dec.decode(memoryview(raw)[start:start + step])
+        except UnicodeDecodeError as exc:
+            pos = start - len(dec.getstate()[0]) + exc.start
+            _refuse_utf8(p, pos, exc.reason)
     try:
-        return raw.decode("utf-8")
+        dec.decode(b"", final=True)
     except UnicodeDecodeError as exc:
-        raise ValueError(
-            f"ColumnarIO: {p} is not valid UTF-8 at byte {exc.start} "
-            f"({exc.reason}). Cause: the reader decodes explicitly and refuses "
-            f"rather than substituting a replacement character, which would "
-            f"fabricate data. "
-            f"Fix: write the CSV as UTF-8, or read it with a decoder that "
-            f"declares its source encoding."
-        ) from None
+        _refuse_utf8(p, len(raw) - len(exc.object) + exc.start, exc.reason)
 
 
-def _read_records(p: str):
-    """[(fields, last_physical_line)] with blank physical lines already split out."""
-    text = _decode(p)
+def _refuse_utf8(p, pos, reason):
+    raise ValueError(
+        f"ColumnarIO: {p} is not valid UTF-8 at byte {pos} "
+        f"({reason}). Cause: the reader decodes explicitly and refuses "
+        f"rather than substituting a replacement character, which would "
+        f"fabricate data. "
+        f"Fix: write the CSV as UTF-8, or read it with a decoder that "
+        f"declares its source encoding."
+    )
+
+
+#: Bytes per scan chunk. The boolean compare is bounded to one chunk instead
+#: of the whole file, so a 100 MB file never allocates a 100 MB mask.
+_SCAN_CHUNK = 1 << 23
+
+
+def _byte_positions(raw: bytes, byte: int) -> np.ndarray:
+    """Positions of one byte value, scanned in bounded chunks."""
+    parts = []
+    for start in range(0, len(raw), _SCAN_CHUNK):
+        n = min(_SCAN_CHUNK, len(raw) - start)
+        chunk = np.frombuffer(raw, dtype=np.uint8, count=n, offset=start)
+        hit = np.flatnonzero(chunk == byte)
+        if hit.size:
+            parts.append(hit + start)
+    if not parts:
+        return np.empty(0, dtype=np.int64)
+    return parts[0] if len(parts) == 1 else np.concatenate(parts)
+
+
+def _quoted_newline(raw: bytes) -> bool:
+    """True when some newline sits inside a quoted field.
+
+    Quote parity is exact even with doubled quotes: each `""` escape flips the
+    parity twice. Scanned chunk by chunk with a running quote count, so no
+    array of the file's size (or of its quote count) is ever allocated.
+    """
+    count = 0
+    for start in range(0, len(raw), _SCAN_CHUNK):
+        n = min(_SCAN_CHUNK, len(raw) - start)
+        chunk = np.frombuffer(raw, dtype=np.uint8, count=n, offset=start)
+        quotes = np.flatnonzero(chunk == 34)
+        if not quotes.size and count == 0:
+            continue                  # parity is even everywhere in this chunk
+        newlines = np.flatnonzero(chunk == 10)
+        if newlines.size:
+            if quotes.size:
+                inside = ((np.searchsorted(quotes, newlines) + count) & 1) == 1
+                if bool(inside.any()):
+                    return True
+            elif count & 1:       # a quote opened in an earlier chunk
+                return True
+        count += int(quotes.size)
+    return False
+
+
+def _physical_lines(raw: bytes):
+    """(blank_count, record_lines, first, second, last) of the raw text.
+
+    `record_lines` counts non-blank physical lines; first/second/last are the
+    1-based line numbers of the first, second and last of them (0 when none).
+    Only the line count and four scalars are returned: callers do not need the
+    per-line array, so it is never built.
+
+    Only meaningful when no newline sits inside a quoted field. A line is
+    blank when it is empty or just "\\r" -- the csv.reader definition.
+    """
+    if not raw:
+        return 0, 0, 0, 0, 0
+    buf = np.frombuffer(raw, dtype=np.uint8)
+    newlines = _byte_positions(raw, 10)
+    ends = np.append(newlines, len(raw))
+    starts = np.concatenate(([0], newlines + 1))
+    lengths = ends - starts
+    blank = lengths == 0
+    one = lengths == 1
+    if bool(one.any()):
+        blank[one] = buf[ends[one] - 1] == 13
+    if raw.endswith(b"\n"):
+        blank = blank[:-1]            # the empty tail is not a line
+    present = ~blank
+    count = int(present.sum())
+    if not count:
+        return int(blank.sum()), 0, 0, 0, 0
+    first = int(np.argmax(present)) + 1
+    last = blank.size - int(np.argmax(present[::-1]))
+    second = first if count == 1 else first + int(np.argmax(present[first:])) + 1
+    return int(blank.sum()), count, first, second, last
+
+
+def _header_line(raw: bytes):
+    """First non-blank physical line parsed as one CSV record, or None."""
+    pos = 0
+    while pos <= len(raw):
+        end = raw.find(b"\n", pos)
+        seg = raw[pos:] if end < 0 else raw[pos:end]
+        body = seg[:-1] if seg.endswith(b"\r") else seg
+        if body:
+            try:
+                text = body.decode("utf-8")
+                rows = list(csv.reader([text], delimiter=",", quotechar='"',
+                                       doublequote=True))
+            except (UnicodeDecodeError, csv.Error):
+                return None
+            return rows[0] if len(rows) == 1 else None
+        pos = len(raw) + 1 if end < 0 else end + 1
+    return None
+
+
+# --------------------------------------------------------------- fast parse
+
+def _stream_columns(raw: bytes, p, header, names, declared, row_count,
+                    has_plus, has_hex):
+    """Arrow-CSV streaming pass -> {name: (values, validity, dtype, src, nulls)}.
+
+    Only called when no newline is inside quotes, so the physical line scan
+    and the record scan describe the same records. One batch is in flight at
+    a time and each column converts batch by batch, so peak memory is the
+    file bytes plus the finished columns -- never the whole parsed table.
+    Any parse failure returns None: the reference parser then produces the
+    exact refusal message.
+    """
+    types = {name: pa.string() for name in header}
+    trim = b" " in raw or b"\t" in raw
+    sinks = {name: _CsvSink(name, declared.get(name), row_count, p,
+                            has_plus, has_hex, trim) for name in names}
+    offset = 0
+    try:
+        reader = pacsv.open_csv(
+            pa.BufferReader(raw),
+            # 256 KiB blocks: the threaded reader buffers ahead by block, so a
+            # 1 MiB block costs ~50 MB of RSS for no measurable speed-up.
+            read_options=pacsv.ReadOptions(use_threads=True,
+                                          block_size=1 << 18),
+            parse_options=pacsv.ParseOptions(delimiter=",", quote_char='"',
+                                            double_quote=True,
+                                            newlines_in_values=True),
+            convert_options=pacsv.ConvertOptions(
+                column_types=types,
+                include_columns=names,
+                strings_can_be_null=False,
+                quoted_strings_can_be_null=False,
+                null_values=[],
+            ))
+        for batch in reader:
+            n = batch.num_rows
+            for i, name in enumerate(names):
+                sinks[name].feed(batch.column(i), offset)
+            offset += n
+    except Exception:  # noqa: BLE001 - the reference parser reports it exactly
+        return None
+    if offset != row_count:
+        return None
+    return {name: sink.finish() for name, sink in sinks.items()}
+
+
+class _CsvSink:
+    """One output column accumulated batch by batch into its final buffer."""
+
+    def __init__(self, name, req, row_count, p, has_plus, has_hex, trim):
+        self.name = name
+        self.req = req
+        self.row_count = row_count
+        self.p = p
+        self.has_plus = has_plus
+        self.has_hex = has_hex
+        self.trim = trim
+        self.validity = np.zeros(row_count, dtype=bool)
+        self.text_chunks = []
+        self.nulls = 0
+        self.any_value = False
+        dtype = {"int64": np.int64, "float64": np.float64,
+                 "bool": np.bool_, "timestamp": np.int64}.get(req, np.int32)
+        self.values = np.zeros(row_count, dtype=dtype)
+
+    def feed(self, arr, offset):
+        n = len(arr)
+        if self.req is None:
+            values, validity, _dtype, _src, nulls = _read_default_column(
+                arr, self.name, self.p, self.has_plus, self.has_hex,
+                base_row=offset, trim=self.trim)
+            self.any_value = self.any_value or bool(validity.any())
+        else:
+            values, validity, _dtype, _src, nulls = _read_typed_column(
+                arr, self.name, self.req, self.p, self.has_plus, self.has_hex,
+                base_row=offset, trim=self.trim)
+        if self.req == "text":
+            if isinstance(values, pa.ChunkedArray):
+                self.text_chunks.extend(values.chunks)
+            else:
+                self.text_chunks.append(values)
+        else:
+            self.values[offset:offset + n] = values
+        self.validity[offset:offset + n] = validity
+        self.nulls += nulls
+
+    def finish(self):
+        if self.req == "text":
+            return (pa.chunked_array(self.text_chunks) if self.text_chunks
+                    else pa.chunked_array([], type=pa.string()),
+                    self.validity, "text", "string", self.nulls)
+        if self.req is None:
+            return (self.values, self.validity, "int32",
+                    "int32" if self.any_value else "null", self.nulls)
+        return (self.values, self.validity, self.req, self._source_dtype(),
+                self.nulls)
+
+    def _source_dtype(self):
+        return {"int32": "int32(csv)", "int64": "int64(csv)",
+                "float64": "float64(csv)", "bool": "bool(csv)",
+                "timestamp": "timestamp(csv)"}.get(self.req, self.req)
+
+
+def read_csv(path, columns=None, schema=None) -> dict:
+    """Read a CSV file into logical columns + validity masks + provenance."""
+    require_pyarrow(_PA_ERR)
+    p = check_path(path)
+    raw = _read_bytes(p)
+    sha = _sha256_bytes(raw)
+    _validate_utf8(raw, p)
+    if _quoted_newline(raw):
+        return _read_csv_reference(p, raw, sha, columns, schema)
+    blank, record_lines, line_first, line_second, line_last = _physical_lines(
+        raw)
+    header = _header_line(raw)
+    if header is None:
+        return _read_csv_reference(p, raw, sha, columns, schema)
+    checked = _check_header(header, p)
+    if checked != header:
+        # A header name that needs trimming: the reference path owns the
+        # exact trimmed-name semantics.
+        return _read_csv_reference(p, raw, sha, columns, schema)
+    names, available = check_columns(columns, header, path=p, fmt="csv")
+    declared = check_schema(schema, header, path=p, fmt="csv")
+    row_count = record_lines - 1
+    first_line = last_line = line_first
+    if row_count:
+        first_line, last_line = line_second, line_last
+    # Content-conditional grammar guards: '+' and hex are the only forms the
+    # Arrow integer cast interprets differently from the contract's literal
+    # grammar, and a file without the byte cannot contain them.
+    has_plus = b"+" in raw
+    has_hex = b"0x" in raw or b"0X" in raw
+    results = _stream_columns(raw, p, header, names, declared, row_count,
+                              has_plus, has_hex)
+    if results is None:
+        return _read_csv_reference(p, raw, sha, columns, schema)
+    del raw
+    return _assemble(p, sha, header, names, available, declared, row_count,
+                     results, blank, first_line, last_line)
+
+
+class _Records:
+    """Header + data records, with the physical line bookkeeping."""
+
+    def __init__(self, header, data, lines, blank):
+        self.header = header
+        self.data = data          # list[list[str]]
+        self.lines = lines        # line number after each record (csv semantics)
+        self.blank = blank
+
+    @property
+    def row_count(self):
+        return len(self.data)
+
+    def cells(self, pos):
+        return [row[pos] for row in self.data]
+
+
+def _read_records(text: str) -> _Records:
+    """[(fields, last_physical_line)] with blank physical lines split out."""
     reader = csv.reader(io.StringIO(text, newline=""),
                         delimiter=",", quotechar='"', doublequote=True)
     records, lines, blank = [], [], 0
@@ -93,7 +398,340 @@ def _read_records(p: str):
             continue
         records.append(row)
         lines.append(reader.line_num)
-    return records, lines, blank
+    if not records:
+        return _Records([], [], [], blank)
+    return _Records(records[0], records[1:], lines, blank)
+
+
+# ------------------------------------------------------- column conversion
+
+def _as_string_array(cells):
+    if isinstance(cells, (pa.Array, pa.ChunkedArray)):
+        return cells
+    return pa.chunked_array([pa.array(cells, type=pa.string())])
+
+
+def _to_np(arr, dtype=None) -> np.ndarray:
+    """Arrow Array/ChunkedArray -> numpy (a fresh array, never a shared view)."""
+    if isinstance(arr, pa.ChunkedArray):
+        arr = arr.combine_chunks()
+    out = arr.to_numpy(zero_copy_only=False)
+    return np.asarray(out, dtype=dtype) if dtype is not None else out
+
+
+def _gather_np(arr, dtype) -> np.ndarray:
+    """Chunked Arrow array -> one freshly allocated numpy array, one copy.
+
+    Each chunk is read zero-copy and copied straight into the output, so no
+    combined Arrow array is materialised and the result never aliases an
+    Arrow buffer.
+    """
+    if isinstance(arr, pa.Array):
+        arr = pa.chunked_array([arr])
+    out = np.empty(len(arr), dtype=dtype)
+    off = 0
+    for chunk in arr.chunks:
+        view = chunk.to_numpy(zero_copy_only=True)
+        out[off:off + len(view)] = view
+        off += len(view)
+    return out
+
+
+def _first_true(mask) -> int:
+    idx = np.flatnonzero(_to_np(mask, bool))
+    return int(idx[0]) if idx.size else -1
+
+
+def _cell_text(arr, i: int) -> str:
+    v = arr[i].as_py()
+    return "" if v is None else v
+
+
+def _refuse_cell(cell: str, dtype: str, *, name: str, row: int, p: str):
+    raise ValueError(
+        f"ColumnarIO: column '{name}' at row {row} in {p} (csv) is {cell!r}, "
+        f"which does not parse as the declared {dtype}. "
+        f"Cause: the schema is explicit; the reader never coerces a cell into "
+        f"a lane it does not parse as (that is how '2.5' becomes 2). "
+        f"Fix: clean the cell, or declare the column's real dtype in schema."
+    )
+
+
+class _ColumnSource:
+    """One column's raw cells plus the shared trim/NA views."""
+
+    def __init__(self, name, cells, p, base_row=0, trim=True):
+        self.name = name
+        self.p = p
+        self.base_row = int(base_row)   # first row of this slice in the file
+        self.arr = _as_string_array(cells)
+        # A " \t" trim is a no-op when the file holds no space or tab at all.
+        self.trimmed = (pc.ascii_trim(self.arr, characters=" \t") if trim
+                        else self.arr)
+        self.na = pc.is_in(self.trimmed, value_set=_NA_SET)
+        self._na_np = None
+
+    def refuse_cell(self, i, dtype):
+        _refuse_cell(_cell_text(self.arr, i), dtype, name=self.name,
+                     row=self.base_row + i, p=self.p)
+
+    def na_numpy(self) -> np.ndarray:
+        """The NA mask as numpy, converted once per column slice."""
+        if self._na_np is None:
+            self._na_np = _to_np(self.na, bool)
+        return self._na_np
+
+    def validity(self) -> np.ndarray:
+        return ~self.na_numpy()
+
+    def has_na(self) -> bool:
+        return bool(self.na_numpy().any())
+
+    def null_count(self) -> int:
+        return int(np.count_nonzero(self.na_numpy()))
+
+
+def _int_values(src: _ColumnSource, dtype, has_plus: bool, has_hex: bool):
+    """Integer lane (dtype None = strict inference, int32 only).
+
+    Arrow's integer cast accepts exactly the decimal literals plus hex
+    ("0x10") and rejects a leading "+": the grammar differences are handled
+    explicitly (plus stripped, hex refused) instead of running a per-cell
+    regex over the column. A cast failure is diagnosed cell by cell, in row
+    order, so the reported offender is the one the reference loop reports.
+    """
+    trimmed = src.trimmed
+    if has_plus:
+        plus = pc.starts_with(trimmed, "+")
+        if bool(pc.any(plus).as_py()):
+            trimmed = pc.if_else(
+                plus, pc.utf8_slice_codeunits(trimmed, start=1), trimmed)
+    filled = (pc.if_else(src.na, pa.scalar("0", pa.string()), trimmed)
+              if src.has_na() else trimmed)
+    target = pa.int64() if dtype == "int64" else pa.int32()
+    try:
+        v = pc.cast(filled, target)
+    except pa.ArrowInvalid:
+        _int_failure(src, dtype)
+    if has_hex:
+        i = _first_true(pc.or_(pc.starts_with(trimmed, "0x"),
+                               pc.starts_with(trimmed, "0X")))
+        if i >= 0:
+            _literal_refusal(src, i, dtype)
+    logical = "int64" if dtype == "int64" else "int32"
+    return _gather_np(v, np.int64 if dtype == "int64" else np.int32), \
+        src.validity(), logical
+
+
+def _literal_refusal(src: _ColumnSource, i: int, dtype):
+    if dtype is None:
+        check_not_text(_cell_text(src.trimmed, i), column=src.name,
+                       row=src.base_row + i, fmt=str(src.p))
+    src.refuse_cell(i, dtype)
+
+
+def _int_failure(src: _ColumnSource, dtype):
+    """Diagnose a failed integer cast in row order (the reference order)."""
+    na = _to_np(src.na, bool)
+    for i in range(len(na)):
+        if na[i]:
+            continue
+        cell = _cell_text(src.trimmed, i)
+        if not INT_LITERAL.match(cell):
+            _literal_refusal(src, i, dtype)
+        value = int(cell)
+        row = src.base_row + i
+        if dtype == "int64":
+            fit_int64(value, column=src.name, row=row, source_dtype="int64(csv)")
+        else:
+            fit_int32(value, column=src.name, row=row, source_dtype="int32(csv)")
+    # Unreachable: every literal in range casts. A shaped refusal beats a
+    # raw Arrow error if a future Arrow version rejects one.
+    src.refuse_cell(_first_true(pc.invert(src.na)), dtype or "int32")
+
+
+def _float_values(src: _ColumnSource):
+    filled = (pc.if_else(src.na, pa.scalar("0", pa.string()), src.trimmed)
+              if src.has_na() else src.trimmed)
+    try:
+        v = pc.cast(filled, pa.float64())
+    except pa.ArrowInvalid:
+        _float_failure(src)
+    i = _first_true(pc.and_(pc.invert(pc.is_finite(v)), pc.invert(src.na)))
+    if i >= 0:
+        src.refuse_cell(i, "float64")
+    return _gather_np(v, np.float64), src.validity()
+
+
+def _float_failure(src: _ColumnSource):
+    """Diagnose a failed double cast in row order (the reference order)."""
+    na = _to_np(src.na, bool)
+    for i in range(len(na)):
+        if na[i]:
+            continue
+        cell = _cell_text(src.trimmed, i)
+        if not FLOAT_LITERAL.match(cell):
+            src.refuse_cell(i, "float64")
+        if not math.isfinite(float(cell)):
+            src.refuse_cell(i, "float64")
+
+
+def _bool_values(src: _ColumnSource):
+    low = pc.utf8_lower(src.trimmed)
+    ok = pc.is_in(low, value_set=pa.array(list(BOOL_TOKENS)))
+    i = _first_true(pc.and_(pc.invert(ok), pc.invert(src.na)))
+    if i >= 0:
+        src.refuse_cell(i, "bool")
+    return _to_np(pc.equal(low, "true"), bool), src.validity()
+
+
+def _timestamp_values(src: _ColumnSource):
+    filled = pc.if_else(src.na, pa.scalar("1970-01-01", pa.string()),
+                        src.trimmed)
+    try:
+        ts = pc.cast(filled, pa.timestamp("us"))
+    except pa.ArrowInvalid:
+        # Invalid calendar date / unparseable form: the reference loop
+        # reproduces the exact per-cell order and error of the original.
+        return _timestamp_values_loop(src)
+    i = _first_true(pc.and_(pc.invert(pc.match_substring_regex(
+        src.trimmed, TIMESTAMP_LITERAL.pattern)), pc.invert(src.na)))
+    if i >= 0:
+        src.refuse_cell(i, "timestamp")
+    return _gather_np(pc.cast(ts, pa.int64()), np.int64), src.validity()
+
+
+def _timestamp_values_loop(src: _ColumnSource):
+    """Reference per-cell timestamp parse (the original reader's code)."""
+    n = len(src.arr)
+    values = np.zeros(n, dtype=np.int64)
+    validity = np.zeros(n, dtype=bool)
+    for i in range(n):
+        text = _cell_text(src.arr, i)
+        t = text.strip(" \t")
+        if t in NA_TOKENS:
+            continue
+        if not TIMESTAMP_LITERAL.match(t):
+            src.refuse_cell(i, "timestamp")
+        v = np.datetime64(t)          # same raw error as before on bad dates
+        if np.isnat(v):
+            src.refuse_cell(i, "timestamp")
+        values[i] = int(v.astype("datetime64[us]").astype(np.int64))
+        validity[i] = True
+    return values, validity
+
+
+def _read_default_column(cells, name, p, has_plus=False, has_hex=False,
+                         base_row=0, trim=True):
+    """The strict, schema-less inference: integer literals only."""
+    src = _ColumnSource(name, cells, p, base_row=base_row, trim=trim)
+    values, validity, _ = _int_values(src, None, has_plus, has_hex)
+    source_dtype = "int32" if bool(validity.any()) else "null"
+    return values, validity, "int32", source_dtype, src.null_count()
+
+
+def _read_typed_column(cells, name, dtype, p, has_plus=False, has_hex=False,
+                       base_row=0, trim=True):
+    """One column parsed in an explicitly declared lane."""
+    src = _ColumnSource(name, cells, p, base_row=base_row, trim=trim)
+    nulls = src.null_count()
+    if dtype == "text":
+        if src.has_na():
+            values = pc.if_else(src.na, pa.scalar(None, pa.string()), src.arr)
+        else:
+            values = src.arr
+        return values, src.validity(), "text", "string", nulls
+    if dtype in ("int32", "int64"):
+        values, validity, _ = _int_values(src, dtype, has_plus, has_hex)
+        return values, validity, dtype, f"{dtype}(csv)", nulls
+    if dtype == "float64":
+        values, validity = _float_values(src)
+        return values, validity, dtype, "float64(csv)", nulls
+    if dtype == "bool":
+        values, validity = _bool_values(src)
+        return values, validity, dtype, "bool(csv)", nulls
+    if dtype == "timestamp":
+        values, validity = _timestamp_values(src)
+        return values, validity, dtype, "timestamp(csv)", nulls
+    src.refuse_cell(0, dtype)
+
+
+def _read_csv_reference(p, raw, sha, columns, schema):
+    """The exact csv.reader path (reference parser + reference messages)."""
+    text = raw.decode("utf-8")
+    rec = _read_records(text)
+    if not rec.header:
+        raise ValueError(
+            f"ColumnarIO: {p} (csv) is empty -- it has no header row. "
+            f"Cause: the header IS the schema. Without it there is no column "
+            f"to read, no dtype to infer and no provenance to state; inferring "
+            f"column names would be a guess. "
+            f"Fix: write a header row, or read the file outside this reader."
+        )
+    header = _check_header(rec.header, p)
+    _check_field_counts(header, rec.data, p)
+    names, available = check_columns(columns, header, path=p, fmt="csv")
+    declared = check_schema(schema, header, path=p, fmt="csv")
+    row_count = rec.row_count
+    first_line = rec.lines[1] if row_count else rec.lines[0]
+    last_line = rec.lines[-1] if row_count else rec.lines[0]
+    has_plus = b"+" in raw
+    has_hex = b"0x" in raw or b"0X" in raw
+    trim = b" " in raw or b"\t" in raw
+    results = {}
+    for name in names:
+        cells = rec.cells(header.index(name))
+        if declared.get(name) is None:
+            results[name] = _read_default_column(cells, name, p, has_plus,
+                                                 has_hex, trim=trim)
+        else:
+            results[name] = _read_typed_column(cells, name, declared[name], p,
+                                               has_plus, has_hex, trim=trim)
+    return _assemble(p, sha, header, names, available, declared, row_count,
+                     results, rec.blank, first_line, last_line)
+
+
+def _assemble(p, sha, header, names, available, declared, row_count, results,
+              blank, first_line, last_line):
+    out_columns = {}
+    col_prov = {}
+    for name in names:
+        pos = header.index(name)
+        req = declared.get(name)
+        values, validity, dtype, source_dtype, nulls = results[name]
+        prov = column_provenance(
+            name=name, path=p, sha256=sha, row_count=row_count,
+            source_dtype=source_dtype, dtype=dtype, nulls=nulls,
+            slices=[csv_record_slice(0, row_count, first_line, last_line)],
+            extra={"na_tokens": list(NA_TOKENS),
+                   "inferred": source_dtype if req is None else dtype,
+                   "declared": req, "header_position": pos})
+        out_columns[name] = {
+            "name": name,
+            "values": values,
+            "validity": validity,
+            "dtype": dtype,
+            "source_dtype": source_dtype,
+            "nulls": nulls,
+            "row_count": row_count,
+            "provenance": prov,
+        }
+        col_prov[name] = prov
+
+    return {
+        "columns": out_columns,
+        "column_names": list(names),
+        "row_count": row_count,
+        "format": "csv",
+        "schema": {name: out_columns[name]["dtype"] for name in names},
+        "provenance": table_provenance(
+            path=p, fmt="csv", sha256=sha, row_count=row_count,
+            columns=col_prov,
+            extra={"na_tokens": list(NA_TOKENS),
+                   "blank_lines_skipped": blank,
+                   "available_columns": available,
+                   "schema_declared": dict(declared)}),
+    }
 
 
 def _check_header(header, p: str):
@@ -132,180 +770,3 @@ def _check_field_counts(header, data, p: str):
             f"wrong column. "
             f"Fix: quote any value containing a comma, or fix the field count."
         )
-
-
-def _parse_cell(text: str, *, name: str, row: int, p: str):
-    """One cell -> (value, is_valid). An NA token is (0, False); never a value."""
-    t = text.strip(" \t")
-    if t in NA_TOKENS:
-        return 0, False
-    if not INT_LITERAL.match(t):
-        check_not_text(t, column=name, row=row, fmt=str(p))
-    return fit_int32(int(t), column=name, row=row, source_dtype="int32(csv)"), True
-
-
-def _refuse_cell(cell: str, dtype: str, *, name: str, row: int, p: str):
-    raise ValueError(
-        f"ColumnarIO: column '{name}' at row {row} in {p} (csv) is {cell!r}, "
-        f"which does not parse as the declared {dtype}. "
-        f"Cause: the schema is explicit; the reader never coerces a cell into "
-        f"a lane it does not parse as (that is how '2.5' becomes 2). "
-        f"Fix: clean the cell, or declare the column's real dtype in schema."
-    )
-
-
-def _parse_typed_cell(text: str, dtype: str, *, name: str, row: int, p: str):
-    """One cell parsed in an explicitly declared lane -> (value, is_valid)."""
-    t = text.strip(" \t")
-    if t in NA_TOKENS:
-        return (0.0 if dtype == "float64" else
-                "" if dtype == "text" else 0), False
-    if dtype == "text":
-        # Verbatim: trimming is a transformation, not a read. NA above is
-        # matched on the trimmed form so " NA " is still a null.
-        return text, True
-    if dtype in ("int32", "int64"):
-        if not INT_LITERAL.match(t):
-            _refuse_cell(text, dtype, name=name, row=row, p=p)
-        v = int(t)
-        if dtype == "int32":
-            return fit_int32(v, column=name, row=row, source_dtype="int32(csv)"), True
-        return fit_int64(v, column=name, row=row, source_dtype="int64(csv)"), True
-    if dtype == "float64":
-        if not FLOAT_LITERAL.match(t):
-            _refuse_cell(text, dtype, name=name, row=row, p=p)
-        v = float(t)
-        if not math.isfinite(v):
-            _refuse_cell(text, dtype, name=name, row=row, p=p)
-        return v, True
-    if dtype == "bool":
-        if t.lower() not in BOOL_TOKENS:
-            _refuse_cell(text, dtype, name=name, row=row, p=p)
-        return BOOL_TOKENS[t.lower()], True
-    if dtype == "timestamp":
-        if not TIMESTAMP_LITERAL.match(t):
-            _refuse_cell(text, dtype, name=name, row=row, p=p)
-        v = np.datetime64(t)
-        if np.isnat(v):
-            _refuse_cell(text, dtype, name=name, row=row, p=p)
-        return int(v.astype("datetime64[us]").astype(np.int64)), True
-    _refuse_cell(text, dtype, name=name, row=row, p=p)
-
-
-def read_csv(path, columns=None, schema=None) -> dict:
-    """Read a CSV file into logical columns + validity masks + provenance."""
-    require_pyarrow(_PA_ERR)
-    p = check_path(path)
-    sha = file_sha256(p)
-    records, lines, blank = _read_records(p)
-    if not records:
-        raise ValueError(
-            f"ColumnarIO: {p} (csv) is empty -- it has no header row. "
-            f"Cause: the header IS the schema. Without it there is no column "
-            f"to read, no dtype to infer and no provenance to state; inferring "
-            f"column names would be a guess. "
-            f"Fix: write a header row, or read the file outside this reader."
-        )
-    header = _check_header(records[0], p)
-    data = records[1:]
-    _check_field_counts(header, data, p)
-    names, available = check_columns(columns, header, path=p, fmt="csv")
-    declared = check_schema(schema, header, path=p, fmt="csv")
-    n = len(data)
-    row_count = n
-
-    out_columns = {}
-    col_prov = {}
-    for name in names:
-        pos = header.index(name)
-        req = declared.get(name)
-        if req is None:
-            values, validity, dtype, source_dtype, nulls = _read_default_column(
-                data, pos, name, p, row_count)
-        else:
-            values, validity, dtype, source_dtype, nulls = _read_typed_column(
-                data, pos, name, req, p, row_count)
-        first_line = lines[1] if n else lines[0]
-        last_line = lines[-1] if n else lines[0]
-        prov = column_provenance(
-            name=name, path=p, sha256=sha, row_count=row_count,
-            source_dtype=source_dtype, dtype=dtype, nulls=nulls,
-            slices=[csv_record_slice(0, row_count, first_line, last_line)],
-            extra={"na_tokens": list(NA_TOKENS),
-                   "inferred": source_dtype if req is None else dtype,
-                   "declared": req, "header_position": pos})
-        out_columns[name] = {
-            "name": name,
-            "values": values,
-            "validity": validity,
-            "dtype": dtype,
-            "source_dtype": source_dtype,
-            "nulls": nulls,
-            "row_count": row_count,
-            "provenance": prov,
-        }
-        col_prov[name] = prov
-
-    return {
-        "columns": out_columns,
-        "column_names": list(names),
-        "row_count": row_count,
-        "format": "csv",
-        "schema": {name: out_columns[name]["dtype"] for name in names},
-        "provenance": table_provenance(
-            path=p, fmt="csv", sha256=sha, row_count=row_count,
-            columns=col_prov,
-            extra={"na_tokens": list(NA_TOKENS),
-                   "blank_lines_skipped": blank,
-                   "available_columns": available,
-                   "schema_declared": dict(declared)}),
-    }
-
-
-def _read_default_column(data, pos, name, p, row_count):
-    """The strict, schema-less inference: integer literals only."""
-    values = np.zeros(row_count, dtype=np.int32)   # fresh allocation
-    validity = np.zeros(row_count, dtype=bool)     # fresh allocation
-    nulls = 0
-    any_value = False
-    for i in range(row_count):
-        v, ok = _parse_cell(data[i][pos], name=name, row=i, p=p)
-        if ok:
-            values[i] = v
-            validity[i] = True
-            any_value = True
-        else:
-            nulls += 1               # values[i] stays 0; absence is the mask
-    source_dtype = "int32" if any_value else "null"
-    return values, validity, "int32", source_dtype, nulls
-
-
-def _read_typed_column(data, pos, name, dtype, p, row_count):
-    """One column parsed in an explicitly declared lane."""
-    nulls = 0
-    if dtype == "text":
-        cells = []
-        validity = np.zeros(row_count, dtype=bool)
-        for i in range(row_count):
-            v, ok = _parse_typed_cell(data[i][pos], dtype, name=name, row=i, p=p)
-            cells.append(v if ok else None)
-            validity[i] = ok
-            nulls += 0 if ok else 1
-        values = pa.chunked_array([pa.array(cells, type=pa.string())])
-        return values, validity, "text", "string", nulls
-    np_dtype = {"int32": np.int32, "int64": np.int64,
-                "float64": np.float64, "bool": np.bool_,
-                "timestamp": np.int64}[dtype]
-    values = np.zeros(row_count, dtype=np_dtype)
-    validity = np.zeros(row_count, dtype=bool)
-    for i in range(row_count):
-        v, ok = _parse_typed_cell(data[i][pos], dtype, name=name, row=i, p=p)
-        if ok:
-            values[i] = v
-            validity[i] = True
-        else:
-            nulls += 1
-    source_dtype = {"int32": "int32(csv)", "int64": "int64(csv)",
-                    "float64": "float64(csv)", "bool": "bool(csv)",
-                    "timestamp": "timestamp(csv)"}[dtype]
-    return values, validity, dtype, source_dtype, nulls

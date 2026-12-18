@@ -108,7 +108,14 @@ def test_standalone_default_never_names_a_dead_build_tree_slot(rel, attr):
     parts = os.path.normpath(default).split(os.sep)
     if "target" in parts:
         idx = parts.index("target")
-        slot = os.sep.join(parts[:idx + 3])       # target/<triple>/release
+        # Both documented build shapes are legal: `cargo build --release`
+        # writes target/release/<file>, `--target <triple>` writes
+        # target/<triple>/release/<file>. The slot to prove is the release
+        # DIRECTORY in each; a fixed idx+3 names the file itself in the first
+        # shape (isdir is False) and failed on a checkout that only ran the
+        # plain release build.
+        depth = 2 if parts[idx + 1] == "release" else 3
+        slot = os.sep.join(parts[:idx + depth])   # the release directory
         assert os.path.isdir(slot), (
             "%s resolves to a build-tree slot that does not exist: %s" % (rel, slot))
 

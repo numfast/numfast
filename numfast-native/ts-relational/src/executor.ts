@@ -1524,6 +1524,16 @@ export class WasmExecutor implements Executor {
       return this._groupedEmpty(keys, measures, composite);
     }
 
+    // --- dense-by-code lane (single integer key): the same decision the
+    // Python Planner makes (plan_groupby_impl dense_by_code) and the same
+    // aggregation code space, so the two runtimes agree on which shapes
+    // skip the sort. The sorted tuple lane below stays the general path.
+    const denseGid = this._densePlan(keys, measures, n0);
+    if (denseGid !== null) {
+      return this._groupByCode(keys, measures, denseGid.gid, denseGid.m,
+        spec.ddof ?? 0);
+    }
+
     // --- group-set row mask: the KEYS decide who is in a group, never a
     // measure. One and several measures follow the same rule; a measure's
     // validity is applied inside its own aggregate lane below.
@@ -1601,6 +1611,119 @@ export class WasmExecutor implements Executor {
           `${m.name}.${op}`, op, series, gid, ng, spec.ddof ?? 0);
       }
     });
+    return new Table(out);
+  }
+
+  // ------------------------------------------------------- dense group lane
+
+  /**
+   * Dense-by-code decision for a single integer key.
+   *
+   * Mirrors the Python Planner's `plan_groupby_impl`
+   * (`Runtime/Planner/_lib/planner.py`): dense_by_code iff kmin >= 0,
+   * M = kmax+1 <= min(r_max, k_rn*n), total_code <= budget and
+   * total_code <= total_shift. The code of a row is then its key value, no
+   * shift array, no LUT and no inverse.
+   *
+   * Shapes the dense lane does not own keep the sorted tuple path: composite
+   * keys (Python's tuple path), TEXT keys (codes are dictionary ranks, not a
+   * dense domain), float keys (no key lane), and `nunique` (needs value runs
+   * inside each group).
+   */
+  private _densePlan(
+    keys: Series[],
+    measures: { name: string; ops: string[]; series: Series }[],
+    n: number,
+  ): { gid: Buf; m: number } | null {
+    if (keys.length !== 1) return null;
+    const key = this._seriesBuf(keys[0]);
+    if (key.dtype !== "int32" && key.dtype !== "int64") return null;
+    for (const me of measures) {
+      if (me.ops.includes("nunique")) return null;
+    }
+    const lane = _lane(key.dtype);
+    const kp = this._putData(key);
+    const vp = this._putValidity(key);
+    const outOff = this._bridge.alloc(_width(key.dtype), 8);
+    const foundOff = this._bridge.alloc(1, 8);
+    const read = (): number => key.dtype === "int32"
+      ? this._bridge.i32(outOff, 1)[0]
+      : Number(this._bridge.i64(outOff, 1)[0]);
+    if (this._num(`nf_reduce_minmax_${lane}`, kp, vp, n, 1, outOff, foundOff) !== 0
+        || this._bridge.u8v(foundOff, 1)[0] === 0) {
+      return null;
+    }
+    const kmin = read();
+    if (kmin < 0) return null;
+    if (this._num(`nf_reduce_minmax_${lane}`, kp, vp, n, 2, outOff, foundOff) !== 0) {
+      return null;
+    }
+    const kmax = read();
+    const m = kmax + 1;
+    const cap = Math.min(64_000_000, 4 * n);
+    if (m > cap) return null;
+    // Byte model of plan_groupby_impl, unchanged (span R, code M, naggs).
+    const is64 = key.dtype === "int64";
+    const naggs = Math.max(1, measures.length);
+    const span = kmax - kmin + 1;
+    const estCode = 16 * m + (is64 ? 0 : 8 * n);
+    const totalCode = estCode + naggs * 8 * Math.min(m, n);
+    const estShift = 16 * span + 8 * n;
+    const totalShift = estShift + naggs * (8 * Math.min(span, n) + 8 * n);
+    const budget = 256 * 1024 * 1024;
+    if (totalCode > budget || totalCode > totalShift) return null;
+    const gid = key.dtype === "int32" ? key : this._cast(key, "int32");
+    return { gid, m };
+  }
+
+  /**
+   * Grouped Table over dense codes (kmin >= 0, so a row's group id is its
+   * key). Aggregates run in code space exactly like the Python dense_by_code
+   * lane, then one forward compaction (`nf_carry_build_i64`) emits the
+   * present groups in ascending code order - the sorted-key order the
+   * general lane produces. M-sized state, never a sort of the rows.
+   */
+  private _groupByCode(
+    keys: Series[],
+    measures: { name: string; ops: string[]; series: Series }[],
+    gid: Buf, m: number, ddof: number,
+  ): Table {
+    const n = gid.data.length;
+    const g = Math.max(m, 1);
+    // Occupancy of the KEY: the group set, exactly like the key validity in
+    // the sorted lane (a measure never decides who is in a group).
+    const gp = this._putData(gid);
+    const keyCounts = this._bridge.alloc(g * 8, 8);
+    if (this._num("nf_group_count_only", gp, n, keyCounts, m) !== 0) {
+      throw new RuntimeError("group: dense key count failed");
+    }
+    // Forward compaction: ukeys (ascending code) + counts in one pass.
+    const zeroSums = this._bridge.alloc(g * 8, 8);
+    this._bridge.u8v(zeroSums, g * 8).fill(0);
+    const ukOff = this._bridge.alloc(g * 8, 8);
+    const cOff = this._bridge.alloc(g * 8, 8);
+    const sOff = this._bridge.alloc(g * 8, 8);
+    const ng = Number(this._num("nf_carry_build_i64",
+      keyCounts, zeroSums, m, ukOff, cOff, sOff));
+    if (ng < 0) throw new RuntimeError(`group: dense compaction rc=${ng}`);
+    const posI64 = this._bridge.i64(ukOff, ng).slice();
+    const pos = this._cast(
+      { data: posI64, validity: null, dtype: "int64", dictionary: null },
+      "int32");
+
+    const out: Record<string, Series> = {};
+    const k = keys[0];
+    // The CPU's grouped key column is int64 (a timestamp keeps its label).
+    out[k.name] = k.dtype === "timestamp"
+      ? new Series(k.name, "timestamp", posI64)
+      : new Series(k.name, "int64", posI64);
+    for (const measure of measures) {
+      const series = this._seriesBuf(measure.series);
+      for (const op of measure.ops) {
+        out[`${measure.name}.${op}`] = this._groupAggregate(
+          `${measure.name}.${op}`, op, series, gid, m, ddof, pos);
+      }
+    }
     return new Table(out);
   }
 
@@ -1882,12 +2005,52 @@ export class WasmExecutor implements Executor {
     return perm;
   }
 
-  /** One aggregate column of a measure, already in group order. */
+  /**
+   * One aggregate column of a measure, already in group order.
+   *
+   * `pos` is the dense lane's present-group position vector (ascending codes,
+   * int32): the aggregate runs over the full dense code space and its output
+   * is gathered down to the present groups afterwards. null = the sorted
+   * tuple lane, where the group ids are already compact and every position is
+   * present.
+   */
   private _groupAggregate(
     field: string, op: string, series: Buf, gid: Buf, ng: number,
-    ddof = 0,
+    ddof = 0, pos: Buf | null = null,
+  ): Series {
+    const s = this._groupAggregateAt(field, op, series, gid, ng, ddof, pos);
+    return pos === null ? s : this._gatherSeries(s, pos);
+  }
+
+  /** Gather a finished aggregate column down to the present groups. */
+  private _gatherSeries(s: Series, pos: Buf): Series {
+    const g = this._gather(this._seriesBuf(s), pos);
+    return new Series(s.name, s.dtype, g.data, {
+      validity: g.validity, dictionary: s.dictionary,
+    });
+  }
+
+  /** Number of nonzero int64 entries in `counts[0..len)` (kernel pass). */
+  private _nonzeroCountI64(off: number, len: number): number {
+    if (len === 0) return 0;
+    const mask = this._bridge.alloc(len, 8);
+    const ov = this._bridge.alloc(len, 8);
+    const valid = this._bridge.put(new Uint8Array(len).fill(1));
+    const rc = this._num("nf_compare_scalar_i64",
+      off, valid, len, 0n, _CMP_OP["!="], mask, ov);
+    if (rc !== 0) throw new RuntimeError(`group: dense count compare rc=${rc}`);
+    return this._num("nf_select_count", mask, len);
+  }
+
+  private _groupAggregateAt(
+    field: string, op: string, series: Buf, gid: Buf, ng: number,
+    ddof: number, pos: Buf | null,
   ): Series {
     if (op === "nunique") {
+      if (pos !== null) {
+        throw new RuntimeError(
+          "group: nunique is not served by the dense code lane");
+      }
       return new Series(field, "int64", this._nunique(series, gid, ng));
     }
     const n = series.data.length;
@@ -1944,7 +2107,13 @@ export class WasmExecutor implements Executor {
     const rc = this._num(`nf_group_accum_${lane}`,
       gp, sp, vp, n, ng, sumsOff, countsOff, minsOff, maxsOff, foundOff, emptyOff);
     if (rc !== 0) throw new RuntimeError(`group: ${op} accumulate rc=${rc}`);
-    const empty = Number(this._bridge.i64(emptyOff, 1)[0]);
+    // The kernel's `empty` counts zero-count groups over the whole dense code
+    // space, absent groups included. With `pos`, only present groups count:
+    // nonzero counts can only sit on present codes, so the present empties
+    // are pos.length - nonzero.
+    const empty = pos === null
+      ? Number(this._bridge.i64(emptyOff, 1)[0])
+      : pos.data.length - this._nonzeroCountI64(countsOff, ng);
 
     switch (op) {
       case "count":

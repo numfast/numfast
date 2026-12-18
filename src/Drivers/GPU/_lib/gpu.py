@@ -15,11 +15,13 @@ No imports from other Extensions (flat assembly, Builder alias only).
 """
 
 import os as _os
+import threading as _threading
 
 import numpy as _np
 
 _WG = 256
 _CTX = None
+_CTX_LOCK = _threading.Lock()
 
 
 class DeviceContext:
@@ -69,7 +71,13 @@ class DeviceContext:
 def _ctx():
     global _CTX
     if _CTX is None:
-        _CTX = DeviceContext()
+        # Concurrent first use must not race the adapter/device acquisition:
+        # wgpu-hal serializes adapter contexts internally and two threads
+        # creating devices at once deadlock inside it (measured, S15).
+        # Double-checked under one lock; the warm path stays lock-free.
+        with _CTX_LOCK:
+            if _CTX is None:
+                _CTX = DeviceContext()
     return _CTX
 
 
@@ -2296,13 +2304,20 @@ def _device_limits():
 
     Never raises: a capability report must not fail because a device could
     not be created or a limit could not be read.
+
+    S15: the query reuses the process-wide persistent context (`_ctx()`),
+    the same adapter/device the dispatches use (SPEC-DELTA-9), instead of
+    acquiring a NEW adapter and device on every call. It used to cost the
+    full adapter+device acquisition (~0.6 s measured on this host) per
+    `gpu_capability` call, and the Planner asks for it once per
+    ExecutionGraph -- a fixed cost that dwarfed every public Series
+    operation. The values and their provenance strings are unchanged: the
+    device is the same physical device, just no longer re-created.
     """
     vals = dict(_DEFAULT_DEVICE_LIMITS)
     prov = {}
     try:
-        import wgpu
-        a = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
-        d = a.request_device_sync()
+        d = _ctx().dev
     except Exception:
         d = None
     merged = {}

@@ -581,7 +581,10 @@ def ir_text_decode(out, codes, dictionary):
     them at execute time (instead of embedding them at bind time) is what
     lets a text expression run after a row-space change. In the browser
     runtime the node is a passthrough (codes + dictionary stay together,
-    the dict-code path); the CPU driver materializes the strings.
+    the dict-code path); the CPU driver hands the ENC carrier
+    (codes + dictionary + validity) to the D-scale text ops, which do the
+    string work on the D uniques once and broadcast over codes, and
+    materializes per-row strings only for ops without a D-scale path.
     """
     if not isinstance(codes, str) or not codes:
         raise _err(f"text_decode input must be a non-empty series name, got {codes!r}.",

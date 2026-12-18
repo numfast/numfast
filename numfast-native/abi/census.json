@@ -12,7 +12,7 @@
   },
   "wasm_export_count_shipped_artifact": 213,
   "wasm_export_count_fresh_build": 213,
-  "wasm_artifact_sha256_shipped": "af931e1d0dab83219c90e4dc7dc34aa848e6735c7e8a139cbb34584d6a48512e",
+  "wasm_artifact_sha256_shipped": "243cfa55a33477198e82d938220bd96ce3e3cb8322aadb7178b59798a2930080",
   "i64_boundary_symbols_shipped": 25,
   "i64_boundary_symbols_fresh": 25,
   "wrapped_count": 17,

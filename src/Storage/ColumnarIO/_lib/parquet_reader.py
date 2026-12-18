@@ -25,17 +25,24 @@ Contract (read_parquet):
   * Nulls NEVER become a value. A null cell becomes `validity[i] == False`
     with `values[i] == 0` (0.0 / False / code 0 for text). The validity array
     is ALWAYS present and exact, so a null is never mistaken for a genuine 0.
-  * Chunked reading: one row group is in flight at a time; numeric outputs are
-    preallocated once from the footer's row count (bounded peak memory). Text
-    columns keep the arrow chunks (compact, no per-row Python objects).
+  * Chunked reading: one row group is in flight at a time, and each row group
+    is read ONCE for every requested column (not once per column). Numeric
+    outputs are preallocated once from the footer's row count and filled
+    straight from the Arrow buffers -- no fill_null/to_numpy intermediate per
+    row group. Text columns keep the arrow chunks (compact, no per-row Python
+    objects).
   * Provenance: whole-file SHA-256, path, row count, source dtype, logical
     dtype, null count, and the EXACT row-groups (index + row range) each column
-    was read from.
+    was read from. The digest is computed on a worker thread while the row
+    groups are decoded (hashlib releases the GIL, and so does the parquet
+    decoder), so its cost overlaps the read instead of adding to it.
   * Ownership: every returned NumPy array is freshly allocated; no output
     aliases a pyarrow buffer or another output.
   * Read-only: the file is opened, never created, truncated or mutated.
 """
 from __future__ import annotations
+
+import threading
 
 import numpy as np
 
@@ -119,23 +126,350 @@ def _classify(name: str, arrow_type, path: str) -> str:
     )
 
 
-def _validity(arr) -> np.ndarray:
-    """Arrow validity -> fresh bool array (True=present)."""
-    return np.array(arr.is_valid().to_numpy(zero_copy_only=False), dtype=bool)
+def _validity_view(arr):
+    """Arrow validity bitmap -> bool view (True=present), or None if all valid.
+
+    One `unpackbits` over the bitmap; the uint8 0/1 result is reinterpreted as
+    bool (no second cast/copy). The array offset is a bit offset in the bitmap.
+    """
+    buf = arr.buffers()[0]
+    if buf is None:
+        return None
+    bits = np.unpackbits(np.frombuffer(buf, dtype=np.uint8), bitorder="little",
+                        count=arr.offset + len(arr))
+    return bits[arr.offset:].view(bool)
 
 
-def _fill(raw, arrow_type):
-    """The null fill for a lane: 0, 0.0, or False. Never a sentinel."""
-    if arrow_type == pa.bool_():
-        return False
-    return 0
+def _data_view(arr, dtype):
+    """Zero-copy view of a fixed-width Arrow data buffer (offset applied)."""
+    buf = arr.buffers()[1]
+    n = len(arr)
+    if buf is None:  # all-null array: Arrow stores no data buffer
+        return np.zeros(n, dtype=dtype)
+    return np.frombuffer(buf, dtype=dtype, count=n,
+                         offset=arr.offset * np.dtype(dtype).itemsize)
+
+
+class _Sink:
+    """One output column accumulated across the row-group pass."""
+
+    def __init__(self, name, arrow_type, row_count, path):
+        self.name = name
+        self.arrow_type = arrow_type
+        self.row_count = row_count
+        self.path = path
+        self.offset = 0
+        self.nulls = 0
+
+    def _take_validity(self, arr, validity):
+        """Copy the Arrow validity into `validity` at the offset; return it."""
+        n = len(arr)
+        valid = _validity_view(arr)
+        if valid is None:
+            validity[self.offset:self.offset + n] = True
+            return None
+        validity[self.offset:self.offset + n] = valid
+        return valid
+
+    def feed(self, arr, offset):  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    def finish(self):  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    def record(self):
+        values, validity, dtype = self.finish()
+        return {
+            "name": self.name,
+            "values": values,
+            "validity": validity,
+            "dtype": dtype,
+            "source_dtype": str(self.arrow_type),
+            "nulls": self.nulls,
+            "row_count": self.row_count,
+        }
+
+
+class _IntSink(_Sink):
+    """Integer lane: one buffer, widened from int32 to int64 only on demand.
+
+    The buffer starts as int32 (the contract's logical lane) and is upcast to
+    int64 the first time a VALID value does not fit -- values already stored
+    are exact, so the upcast preserves them. No final full-column astype.
+    """
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.values = np.zeros(self.row_count, dtype=np.int32)
+        self.validity = np.zeros(self.row_count, dtype=bool)
+
+    def _fits32(self, raw, valid):
+        if raw.size == 0 or raw.dtype.itemsize <= 2:
+            return True
+        if valid is None:
+            return int(raw.min()) >= INT32_MIN and int(raw.max()) <= INT32_MAX
+        if raw.dtype.kind == "u":
+            bad = raw > np.array(INT32_MAX, dtype=raw.dtype)
+        else:
+            bad = (raw > INT32_MAX) | (raw < INT32_MIN)
+        return not bool((bad & valid).any())
+
+    def feed(self, arr, offset):
+        self.offset = offset
+        if pa.types.is_dictionary(arr.type):
+            # Numeric dictionary: an encoding, not a lane. Decode exactly
+            # (take semantics: null index -> null value).
+            arr = arr.cast(arr.type.value_type)
+        n = len(arr)
+        raw = _data_view(arr, arr.type.to_pandas_dtype())
+        valid = self._take_validity(arr, self.validity)
+        if raw.dtype == np.uint64 and raw.size:
+            # Only VALID slots are data; Arrow stores garbage under nulls.
+            hi = int(raw.max()) if valid is None else (
+                int(raw[np.flatnonzero(valid)].max()) if bool(valid.any()) else 0)
+            if hi > INT64_MAX:
+                raise ValueError(
+                    f"ColumnarIO: column '{self.name}' in {self.path} "
+                    f"(parquet) holds {hi} (arrow {self.arrow_type}), which "
+                    f"does not fit the int64 lane [{INT64_MIN}, {INT64_MAX}]. "
+                    f"Cause: int64 is the widest integer lane; wrapping "
+                    f"would return a WRONG NUMBER with no exception. "
+                    f"Fix: store the column as float64 if the approximation "
+                    f"is acceptable."
+                )
+        if self.values.dtype == np.int32 and not self._fits32(raw, valid):
+            self.values = self.values.astype(np.int64)
+        seg = self.values[offset:offset + n]
+        seg[...] = raw             # exact: checked above for the int32 lane
+        if valid is not None:
+            seg[~valid] = 0        # a null is never a value
+            self.nulls += int(n - np.count_nonzero(valid))
+
+    def finish(self):
+        if self.values.dtype == np.int32:
+            return self.values, self.validity, "int32"
+        return self.values, self.validity, "int64"
+
+
+class _BoolSink(_Sink):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.values = np.zeros(self.row_count, dtype=bool)
+        self.validity = np.zeros(self.row_count, dtype=bool)
+
+    def feed(self, arr, offset):
+        self.offset = offset
+        n = len(arr)
+        valid = self._take_validity(arr, self.validity)
+        buf = arr.buffers()[1]
+        if buf is None:
+            seg_bits = np.zeros(n, dtype=np.uint8)
+        else:
+            bits = np.unpackbits(np.frombuffer(buf, dtype=np.uint8),
+                                 bitorder="little", count=arr.offset + n)
+            seg_bits = bits[arr.offset:]
+        seg = self.values[offset:offset + n]
+        seg[...] = seg_bits.view(bool)
+        if valid is not None:
+            seg[~valid] = False
+            self.nulls += int(n - np.count_nonzero(valid))
+
+    def finish(self):
+        return self.values, self.validity, "bool"
+
+
+class _FloatSink(_Sink):
+    def __init__(self, *a, dtype):
+        super().__init__(*a)
+        self.values = np.zeros(self.row_count, dtype=dtype)
+        self.validity = np.zeros(self.row_count, dtype=bool)
+
+    def feed(self, arr, offset):
+        self.offset = offset
+        n = len(arr)
+        raw = _data_view(arr, self.values.dtype)
+        valid = self._take_validity(arr, self.validity)
+        seg = self.values[offset:offset + n]
+        seg[...] = raw
+        if valid is not None:
+            seg[~valid] = 0
+            self.nulls += int(n - np.count_nonzero(valid))
+
+    def finish(self):
+        logical = "float32" if self.values.dtype == np.float32 else "float64"
+        return self.values, self.validity, logical
+
+
+_TIMESTAMP_FACTOR = {"s": 1_000_000, "ms": 1_000, "us": 1}
+
+
+class _TimestampSink(_Sink):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.unit = self.arrow_type.unit
+        if self.unit not in ("s", "ms", "us", "ns"):
+            raise ValueError(
+                f"ColumnarIO: column '{self.name}' in {self.path} has "
+                f"timestamp unit '{self.unit}', which has no exact "
+                f"microsecond form. "
+                f"Fix: cast the column to timestamp[us] before writing the "
+                f"file.")
+        self.values = np.zeros(self.row_count, dtype=np.int64)
+        self.validity = np.zeros(self.row_count, dtype=bool)
+
+    def feed(self, arr, offset):
+        self.offset = offset
+        n = len(arr)
+        raw = _data_view(arr, np.int64)
+        valid = self._take_validity(arr, self.validity)
+        if self.unit == "ns":
+            bad = (raw % 1000 != 0)
+            if valid is not None:
+                bad = bad & valid
+            if bool(bad.any()):
+                i = int(np.flatnonzero(bad)[0])
+                raise ValueError(
+                    f"ColumnarIO: column '{self.name}' in {self.path} holds "
+                    f"{raw[i]} ns at row {offset + i}, not a whole "
+                    f"microsecond. Cause: the timestamp lane is "
+                    f"microseconds and truncating would lose precision "
+                    f"silently. Fix: round at the source, or drop the "
+                    f"sub-microsecond precision deliberately.")
+            us = raw // 1000
+        else:
+            factor = _TIMESTAMP_FACTOR[self.unit]
+            if factor != 1 and raw.size:
+                # Only VALID slots are data: Arrow leaves arbitrary bytes under
+                # NULLs, so they must not take part in the range check.
+                check = raw if valid is None else raw[valid]
+                if check.size:
+                    lo, hi = int(check.min()), int(check.max())
+                    lim = INT64_MAX // factor
+                    if lo < -(lim) or hi > lim:
+                        raise ValueError(
+                            f"ColumnarIO: column '{self.name}' in {self.path} "
+                            f"has timestamp[{self.unit}] values outside the "
+                            f"int64 microsecond range. "
+                            f"Fix: narrow the data first.")
+            us = raw * factor
+        seg = self.values[offset:offset + n]
+        seg[...] = us
+        if valid is not None:
+            seg[~valid] = 0
+            self.nulls += int(n - np.count_nonzero(valid))
+
+    def finish(self):
+        return self.values, self.validity, "timestamp"
+
+
+class _TextSink(_Sink):
+    """Text lane: keep the compact Arrow chunks, cast only the offset width."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.chunks = []
+        self.validity = np.zeros(self.row_count, dtype=bool)
+
+    def feed(self, arr, offset):
+        self.offset = offset
+        n = len(arr)
+        valid = self._take_validity(arr, self.validity)
+        if valid is not None:
+            self.nulls += int(n - np.count_nonzero(valid))
+        pieces = arr.chunks if isinstance(arr, pa.ChunkedArray) else [arr]
+        for chunk in pieces:
+            # The text lane's carrier is pa.string(); large_string and
+            # string_view hold the same UTF-8 but a different offset width.
+            # Casting is exact (< 2 GiB) and otherwise arrow refuses.
+            # Dictionary arrays are kept as they are: the adapter owns their
+            # decode/remap route.
+            if _string_like(chunk.type) and not pa.types.is_string(chunk.type):
+                chunk = chunk.cast(pa.string())
+            self.chunks.append(chunk)
+
+    def finish(self):
+        values = (pa.chunked_array(self.chunks) if self.chunks
+                  else pa.chunked_array([], type=pa.string()))
+        return values, self.validity, "text"
+
+
+class _NullSink(_Sink):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.nulls = self.row_count
+
+    def feed(self, arr, offset):
+        self.offset = offset
+
+    def finish(self):
+        return (np.zeros(self.row_count, dtype=np.int32),
+                np.zeros(self.row_count, dtype=bool), "int32")
+
+
+def _sink(name, lane, arrow_type, row_count, path):
+    if lane == "int":
+        return _IntSink(name, arrow_type, row_count, path)
+    if lane == "bool":
+        return _BoolSink(name, arrow_type, row_count, path)
+    if lane == "float32":
+        return _FloatSink(name, arrow_type, row_count, path, dtype=np.float32)
+    if lane == "float64":
+        return _FloatSink(name, arrow_type, row_count, path, dtype=np.float64)
+    if lane == "text":
+        return _TextSink(name, arrow_type, row_count, path)
+    if lane == "timestamp":
+        return _TimestampSink(name, arrow_type, row_count, path)
+    return _NullSink(name, arrow_type, row_count, path)
+
+
+def _row_group_slices(pf) -> list:
+    """[row_group_slice] for every row group, from the footer alone."""
+    out, offset = [], 0
+    for rg in range(pf.metadata.num_row_groups):
+        rows = int(pf.metadata.row_group(rg).num_rows)
+        out.append(row_group_slice(rg, offset, rows))
+        offset += rows
+    return out
+
+
+def _sha_async(path):
+    """Whole-file SHA-256 on a worker thread -> (thread, box).
+
+    Pure provenance CPU over a read-only file: hashlib releases the GIL for
+    large buffers, so the digest overlaps the parquet decode.
+    """
+    box = {}
+
+    def run():
+        try:
+            box["sha"] = file_sha256(path)
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the main thread
+            box["err"] = exc
+
+    th = threading.Thread(target=run, name="columnar-sha256", daemon=True)
+    th.start()
+    return th, box
 
 
 def read_parquet(path, columns=None) -> dict:
     """Read a Parquet file into NumFast logical columns + validity + provenance."""
     require_pyarrow(_PA_ERR)
     p = check_path(path)
-    sha = file_sha256(p)
+    sha_thread, sha_box = _sha_async(p)
+    try:
+        result = _read_parquet_impl(p, columns)
+    finally:
+        sha_thread.join()
+    if "err" in sha_box:
+        raise sha_box["err"]
+    sha = sha_box["sha"]
+    for prov in result["provenance"]["columns"].values():
+        prov["sha256"] = sha
+    result["provenance"]["sha256"] = sha
+    return result
+
+
+def _read_parquet_impl(p, columns) -> dict:
     try:
         pf = pq.ParquetFile(p)
     except Exception as exc:  # noqa: BLE001 - shaped, not a raw pyarrow error
@@ -152,48 +486,47 @@ def read_parquet(path, columns=None) -> dict:
     row_count = int(pf.metadata.num_rows)
     lanes = {name: _classify(name, arrow_schema.field(name).type, p)
              for name in names}
+    slices = _row_group_slices(pf)
 
-    out_columns = {}
-    col_prov = {}
+    sinks = {name: _sink(name, lanes[name], arrow_schema.field(name).type,
+                        row_count, p) for name in names}
+
+    offset = 0
+    if names and row_count:
+        # ONE pass per row group for every requested column: the parquet
+        # decoder reads each row group sequentially instead of once per
+        # column, and decodes a row group's columns in parallel. Exactly one
+        # row group is in flight at a time -- the batch is that row group,
+        # never a merge of several (which a large batch_size would produce).
+        for rg in range(pf.metadata.num_row_groups):
+            batch = pf.read_row_group(rg, columns=names)
+            n = batch.num_rows
+            for i, name in enumerate(names):
+                col = batch.column(i)          # ChunkedArray (one RG of one column)
+                arr = col.chunk(0) if col.num_chunks == 1 else col.combine_chunks()
+                sinks[name].feed(arr, offset)
+            offset += n
+            del batch
+    if offset != row_count:
+        raise ValueError(
+            f"ColumnarIO: {p} (parquet) produced {offset} rows but the "
+            f"footer declares {row_count}. Cause: the file is inconsistent "
+            f"with its own footer, so row provenance cannot be stated. "
+            f"Fix: rewrite the Parquet file; do not read it with this reader."
+        )
+
+    out_columns, col_prov = {}, {}
     for name in names:
-        lane = lanes[name]
-        arrow_type = arrow_schema.field(name).type
-        if lane == "int":
-            values, validity, dtype, nulls = _read_int(
-                pf, name, arrow_type, p, row_count)
-        elif lane == "bool":
-            values, validity, dtype, nulls = _read_bool(pf, name, p, row_count)
-        elif lane in ("float32", "float64"):
-            values, validity, dtype, nulls = _read_float(
-                pf, name, arrow_type, p, row_count)
-        elif lane == "text":
-            values, validity, dtype, nulls = _read_text(pf, name, p, row_count)
-        elif lane == "timestamp":
-            values, validity, dtype, nulls = _read_timestamp(
-                pf, name, arrow_type, p, row_count)
-        else:  # "null": an all-null column with no arrow value type
-            values = np.zeros(row_count, dtype=np.int32)
-            validity = np.zeros(row_count, dtype=bool)
-            dtype, nulls = "int32", row_count
-        # A null is 0 in the data and False in the mask -- assert it so a
-        # future change cannot make a null observable as a value.
-        if isinstance(values, np.ndarray):
-            values[~validity] = 0
+        sink = sinks[name]
+        rec = sink.record()
+        # sha256 is filled in by read_parquet once the worker thread joins.
         prov = column_provenance(
-            name=name, path=p, sha256=sha, row_count=row_count,
-            source_dtype=str(arrow_type), dtype=dtype, nulls=nulls,
-            slices=_row_group_slices(pf),
+            name=name, path=p, sha256="", row_count=row_count,
+            source_dtype=str(sink.arrow_type), dtype=rec["dtype"],
+            nulls=sink.nulls, slices=slices,
             extra={"row_groups": int(pf.metadata.num_row_groups)})
-        out_columns[name] = {
-            "name": name,
-            "values": values,
-            "validity": validity,
-            "dtype": dtype,
-            "source_dtype": str(arrow_type),
-            "nulls": nulls,
-            "row_count": row_count,
-            "provenance": prov,
-        }
+        rec["provenance"] = prov
+        out_columns[name] = rec
         col_prov[name] = prov
 
     return {
@@ -203,194 +536,8 @@ def read_parquet(path, columns=None) -> dict:
         "format": "parquet",
         "schema": {name: out_columns[name]["dtype"] for name in names},
         "provenance": table_provenance(
-            path=p, fmt="parquet", sha256=sha, row_count=row_count,
+            path=p, fmt="parquet", sha256="", row_count=row_count,
             columns=col_prov,
             extra={"row_groups": int(pf.metadata.num_row_groups),
                    "available_columns": available}),
     }
-
-
-def _row_group_slices(pf) -> list:
-    """[row_group_slice] for every row group, from the footer alone."""
-    out, offset = [], 0
-    for rg in range(pf.metadata.num_row_groups):
-        rows = int(pf.metadata.row_group(rg).num_rows)
-        out.append(row_group_slice(rg, offset, rows))
-        offset += rows
-    return out
-
-
-def _iter_row_groups(pf, name):
-    """Yield (row_group_index, rows, arrow_array) for one column, in order."""
-    for rg in range(pf.metadata.num_row_groups):
-        table = pf.read_row_group(rg, columns=[name])
-        n_rg = table.num_rows
-        if n_rg:
-            col = table.column(name)
-            if col.num_chunks == 1:
-                arr = col.chunk(0)
-            else:
-                arr = pa.concat_arrays(list(col.chunks))
-            yield rg, n_rg, arr
-        else:
-            yield rg, 0, None
-
-
-def _read_int(pf, name, arrow_type, path, row_count):
-    """Integer column -> int32 when every value fits, else int64. Exact."""
-    values = np.zeros(row_count, dtype=np.int64)   # fresh, owns its memory
-    validity = np.zeros(row_count, dtype=bool)     # fresh, own memory
-    nulls, offset = 0, 0
-    for _rg, n_rg, arr in _iter_row_groups(pf, name):
-        if n_rg:
-            valid = _validity(arr)
-            raw = arr.fill_null(0).to_numpy(zero_copy_only=False)
-            if raw.size:
-                lo, hi = int(raw.min()), int(raw.max())
-                if lo < INT64_MIN or hi > INT64_MAX:
-                    bad = lo if lo < INT64_MIN else hi
-                    raise ValueError(
-                        f"ColumnarIO: column '{name}' in {path} (parquet) holds "
-                        f"{bad} (arrow {arrow_type}), which does not fit the "
-                        f"int64 lane [{INT64_MIN}, {INT64_MAX}]. "
-                        f"Cause: int64 is the widest integer lane; wrapping "
-                        f"would return a WRONG NUMBER with no exception. "
-                        f"Fix: store the column as float64 if the "
-                        f"approximation is acceptable."
-                    )
-            values[offset:offset + n_rg] = raw
-            validity[offset:offset + n_rg] = valid
-            nulls += int((~valid).sum())
-        offset += n_rg
-    _check_offsets(offset, row_count, name, path, "int")
-    if row_count == 0:
-        return values.astype(np.int32), validity, "int32", nulls
-    valid_values = values[validity]
-    if valid_values.size and (int(valid_values.min()) < INT32_MIN
-                              or int(valid_values.max()) > INT32_MAX):
-        return values, validity, "int64", nulls
-    return values.astype(np.int32), validity, "int32", nulls
-
-
-def _read_bool(pf, name, path, row_count):
-    values = np.zeros(row_count, dtype=bool)
-    validity = np.zeros(row_count, dtype=bool)
-    nulls, offset = 0, 0
-    for _rg, n_rg, arr in _iter_row_groups(pf, name):
-        if n_rg:
-            valid = _validity(arr)
-            raw = arr.fill_null(False).to_numpy(zero_copy_only=False)
-            values[offset:offset + n_rg] = raw
-            validity[offset:offset + n_rg] = valid
-            nulls += int((~valid).sum())
-        offset += n_rg
-    _check_offsets(offset, row_count, name, path, "bool")
-    return values, validity, "bool", nulls
-
-
-def _read_float(pf, name, arrow_type, path, row_count):
-    dtype = np.float32 if arrow_type == pa.float32() else np.float64
-    logical = "float32" if dtype is np.float32 else "float64"
-    values = np.zeros(row_count, dtype=dtype)
-    validity = np.zeros(row_count, dtype=bool)
-    nulls, offset = 0, 0
-    for _rg, n_rg, arr in _iter_row_groups(pf, name):
-        if n_rg:
-            valid = _validity(arr)
-            raw = arr.fill_null(0.0).to_numpy(zero_copy_only=False)
-            values[offset:offset + n_rg] = raw
-            validity[offset:offset + n_rg] = valid
-            nulls += int((~valid).sum())
-        offset += n_rg
-    _check_offsets(offset, row_count, name, path, "float")
-    return values, validity, logical, nulls
-
-
-_TIMESTAMP_FACTOR = {"s": 1_000_000, "ms": 1_000, "us": 1}
-
-
-def _read_timestamp(pf, name, arrow_type, path, row_count):
-    """Timestamp column -> int64 microseconds EXACTLY (unit checked).
-
-    A coarser unit multiplies (overflow refused), a nanosecond unit divides by
-    1000 and refuses any value that is not a whole microsecond -- the
-    conversion never truncates. Nulls stay in the validity mask.
-    """
-    unit = arrow_type.unit
-    if unit not in ("s", "ms", "us", "ns"):
-        raise ValueError(
-            f"ColumnarIO: column '{name}' in {path} has timestamp unit "
-            f"'{unit}', which has no exact microsecond form. "
-            f"Fix: cast the column to timestamp[us] before writing the file.")
-    values = np.zeros(row_count, dtype=np.int64)
-    validity = np.zeros(row_count, dtype=bool)
-    nulls, offset = 0, 0
-    for _rg, n_rg, arr in _iter_row_groups(pf, name):
-        if n_rg:
-            valid = _validity(arr)
-            raw = np.asarray(
-                arr.fill_null(0).to_numpy(zero_copy_only=False)).astype(np.int64)
-            if unit == "ns":
-                bad = valid & (raw % 1000 != 0)
-                if bool(bad.any()):
-                    i = int(np.flatnonzero(bad)[0])
-                    raise ValueError(
-                        f"ColumnarIO: column '{name}' in {path} holds "
-                        f"{raw[i]} ns at row {offset + i}, not a whole "
-                        f"microsecond. Cause: the timestamp lane is "
-                        f"microseconds and truncating would lose precision "
-                        f"silently. Fix: round at the source, or drop the "
-                        f"sub-microsecond precision deliberately.")
-                us = raw // 1000
-            else:
-                factor = _TIMESTAMP_FACTOR[unit]
-                if factor != 1 and raw.size:
-                    lo, hi = int(raw.min()), int(raw.max())
-                    lim = INT64_MAX // factor
-                    if lo < -(lim) or hi > lim:
-                        raise ValueError(
-                            f"ColumnarIO: column '{name}' in {path} has "
-                            f"timestamp[{unit}] values outside the int64 "
-                            f"microsecond range. Fix: narrow the data first.")
-                us = raw * factor
-            values[offset:offset + n_rg] = us
-            validity[offset:offset + n_rg] = valid
-            nulls += int((~valid).sum())
-        offset += n_rg
-    _check_offsets(offset, row_count, name, path, "timestamp")
-    return values, validity, "timestamp", nulls
-
-
-def _read_text(pf, name, path, row_count):
-    """Text column: keep the compact arrow chunks, one row group at a time."""
-    chunks = []
-    validity = np.zeros(row_count, dtype=bool)
-    nulls, offset = 0, 0
-    for _rg, n_rg, arr in _iter_row_groups(pf, name):
-        if n_rg:
-            valid = _validity(arr)
-            for chunk in (arr.chunks if hasattr(arr, "chunks") else [arr]):
-                # The text lane's carrier is pa.string(); large_string and
-                # string_view hold the same UTF-8 but a different offset width.
-                # Casting is exact (< 2 GiB) and otherwise arrow refuses.
-                if _string_like(chunk.type) and not pa.types.is_string(chunk.type):
-                    chunk = chunk.cast(pa.string())
-                chunks.append(chunk)
-            validity[offset:offset + n_rg] = valid
-            nulls += int((~valid).sum())
-        offset += n_rg
-    _check_offsets(offset, row_count, name, path, "text")
-    values = pa.chunked_array(chunks) if chunks else pa.chunked_array(
-        [], type=pa.string())
-    return values, validity, "text", nulls
-
-
-def _check_offsets(offset, row_count, name, path, lane):
-    if offset != row_count:
-        raise ValueError(
-            f"ColumnarIO: column '{name}' in {path} (parquet) produced "
-            f"{offset} rows but the file declares {row_count} (lane {lane}). "
-            f"Cause: the file is inconsistent with its own footer, so row "
-            f"provenance cannot be stated. "
-            f"Fix: rewrite the Parquet file; do not read it with this reader."
-        )

@@ -1,5 +1,13 @@
 # numfast-native ABI census
 
+> **S15 update (2026-12-18).** The export surface did not change: 213
+> functions, 25 i64 boundary symbols, 0 imports. The WASM rebuilt from this
+> tree (S15 group_var kernel) is
+> `243cfa55a33477198e82d938220bd96ce3e3cb8322aadb7178b59798a2930080`
+> (386813 bytes, 214 exports = 213 functions + 1 memory, 0 imports); the
+> vendored DLL is `37bdf803...` (213 named exports, checked against this
+> census by `tests/fast/test_native_export_surface.py`).
+>
 > **S14-B7 update (2026-12-17).** The surface is now 213 functions:
 > `nf_ewm_f64` (exponentially weighted mean, S14 Block 7) was added on top of
 > the S14-B6 set `nf_group_var_{i64,f64}` (grouped variance) and

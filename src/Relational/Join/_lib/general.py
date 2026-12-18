@@ -1,6 +1,6 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
-"""General equi-join over the native kernels (S14 Block 4).
+"""General equi-join over the native kernels (S14 Block 4, S15 memory pass).
 
 The one-key inner/left hash join in `native.py` keeps its contract and its
 speed. This module is the complete join beside it: composite keys, text
@@ -10,25 +10,35 @@ keys (already code-remapped by the caller), a non-unique build side
 Everything per row runs in a Rust kernel; this module only moves buffers
 and decides sizes:
 
-1. every key column is an int64 code lane in ONE space shared by both
-   sides (text arrives as union-dictionary ranks from the caller);
+1. every key column becomes ONE combined code lane in a space shared by
+   both sides (text arrives as union-dictionary ranks from the caller,
+   integer lanes keep their values); the left rows are the first `n` lanes
+   of it, so the probe image is a view, not a second copy;
 2. the rows of both sides are stably sorted by the key tuple
-   (`nf_sort_perm_i64`, one pass per column, last column first - stable
+   (`nf_sort_perm_*`, one pass per column, last column first - stable
    passes give lexicographic order);
 3. `nf_group_id_sorted_i64` assigns dense key ids over the combined rows,
-   so both sides share one numbering;
+   in bounded chunks (the unique-key scratch never spans all rows), so
+   both sides share one numbering;
 4. build ranges per key id come from the build rows in that sorted space
    (the stable sort keeps the build's original order inside a key);
 5. `nf_join_expand_i32` turns (probe key id, build range) into the output
    (probe row, build position, valid) triples - the Cartesian expansion;
-6. every output column is a `nf_gather_*` by those two index columns.
+6. every output column is a `nf_gather_*` by those index columns.
 
 No NumPy/Pandas row compute: NumPy moves buffers (`ascontiguousarray`,
-`concatenate` of already-computed outputs), pandas is only the oracle.
+`concatenate` of already-computed outputs, the `perm` scatter that undoes a
+permutation), pandas is only the oracle.
 
-Lanes: key codes int64, ids/masks int32, payloads int32 (the public
-payload contract), validity u8. Row counts must fit int32 positions
-(2^31-1), the same bound every gather lane has.
+Memory (S15 join-memory pass, measured against the S14 contract's 3x
+gate): code lanes stay in their natural width - int32 for
+int32/bool/TEXT-rank lanes, int64 only for int64/timestamp lanes - so the
+sort, the combined image and every gather run at 4 bytes per element for
+the common shapes. Every buffer is dropped after its last consumer,
+`select` outputs are sized exactly, group ids are chunked and the
+expansion triples are batched. Ids/masks are int32, payloads int32 (the
+public payload contract), validity u8. Row counts must fit int32
+positions (2^31-1), the same bound every gather lane has.
 """
 
 import ctypes as _ct
@@ -48,10 +58,14 @@ _I64_NP = np.dtype(np.int64)
 _U8_NP = np.dtype(np.uint8)
 
 # compare op codes (series/relational.rs: EQ NE LT LE GT GE)
-_EQ, _GT = 0, 4
+_EQ, _LT, _GT, _GE = 0, 2, 4, 5
 
 # The join result kinds (also the declared public `how` names).
 HOWS = ("inner", "left", "right", "outer", "semi", "anti")
+
+# Rows per group-id chunk: bounds the i64 SoA block and its unique-key
+# scratch at `nk * _GID_CHUNK * 8` bytes each instead of `nk * N * 8`.
+_GID_CHUNK = 1 << 18
 
 
 def _ones(n):
@@ -68,6 +82,10 @@ def _bind(name, argtypes, restype=_I32):
 
 def _p(a):
     return a.ctypes.data
+
+
+def _is_i32(a):
+    return np.asarray(a).dtype == _I32_NP
 
 
 # --------------------------------------------------------------------------
@@ -104,26 +122,27 @@ def sort_perm_i32(keys):
     return perm[:n]
 
 
-def gather_i32(values, idx):
+def gather_i32(values, idx, out=None):
     return _gather("i32", np.ascontiguousarray(values, dtype=_I32_NP), idx,
-                   _I32_NP)
+                   _I32_NP, out)
 
 
-def gather_i64(values, idx):
+def gather_i64(values, idx, out=None):
     return _gather("i64", np.ascontiguousarray(values, dtype=_I64_NP), idx,
-                   _I64_NP)
+                   _I64_NP, out)
 
 
-def gather_u8(values, idx):
+def gather_u8(values, idx, out=None):
     return _gather("u8", np.ascontiguousarray(values, dtype=_U8_NP), idx,
-                   _U8_NP)
+                   _U8_NP, out)
 
 
-def _gather(lane, values, idx, out_dtype):
+def _gather(lane, values, idx, out_dtype, out=None):
     idx = np.ascontiguousarray(idx, dtype=_I32_NP)
     n = int(idx.size)
     nv = int(values.size)
-    out = np.empty(max(n, 1), dtype=out_dtype)
+    if out is None:
+        out = np.empty(max(n, 1), dtype=out_dtype)
     ov = np.empty(max(n, 1), dtype=_U8_NP)
     vv = _ones(nv)
     rc = int(_bind("nf_gather_" + lane, [_V, _V, _Z, _V, _Z, _V, _V])(
@@ -133,12 +152,13 @@ def _gather(lane, values, idx, out_dtype):
     return out[:n]
 
 
-def _select(lane, values, mask):
+def _select(lane, values, mask, out=None):
     dt = {"i32": _I32_NP, "i64": _I64_NP, "u8": _U8_NP}[lane]
     values = np.ascontiguousarray(values, dtype=dt)
     mask = np.ascontiguousarray(mask, dtype=_U8_NP)
     n = int(values.size)
-    out = np.empty(max(n, 1), dtype=dt)
+    if out is None:
+        out = np.empty(max(n, 1), dtype=dt)
     m = int(_bind("nf_select_scatter_" + lane, [_V, _V, _Z, _V],
                   _ct.c_int64)(_p(values), _p(mask), n, _p(out)))
     if m < 0:
@@ -146,24 +166,24 @@ def _select(lane, values, mask):
     return out[:m]
 
 
-def select_i32(values, mask):
-    return _select("i32", values, mask)
+def select_i32(values, mask, out=None):
+    return _select("i32", values, mask, out)
 
 
-def select_i64(values, mask):
-    return _select("i64", values, mask)
+def select_i64(values, mask, out=None):
+    return _select("i64", values, mask, out)
 
 
-def select_u8(values, mask):
-    return _select("u8", values, mask)
+def select_u8(values, mask, out=None):
+    return _select("u8", values, mask, out)
 
 
-def group_id_sorted(key_block, n, nkeys):
+def group_id_sorted(key_block, n, nkeys, ukeys):
     """Dense key ids over lexicographically sorted SoA int64 key rows."""
     n, nkeys = int(n), int(nkeys)
     key_block = np.ascontiguousarray(key_block, dtype=_I64_NP)
     gid = np.empty(max(n, 1), dtype=_I32_NP)
-    ukeys = np.empty(max(nkeys * n, 1), dtype=_I64_NP)
+    ukeys = np.ascontiguousarray(ukeys, dtype=_I64_NP)
     ng = np.zeros(1, dtype=_I64_NP)
     rc = int(_bind("nf_group_id_sorted_i64", [_V, _Z, _Z, _V, _V, _V])(
         _p(key_block), n, nkeys, _p(gid), _p(ukeys), _p(ng)))
@@ -249,45 +269,15 @@ def where_i32(mask, t, f):
     f = np.ascontiguousarray(f, dtype=_I32_NP)
     n = int(t.size)
     out = np.empty(max(n, 1), dtype=_I32_NP)
-    mv, tv, fv = _ones(n), _ones(n), _ones(n)
+    # One all-valid mask serves all three validity arguments: they are
+    # read-only, so aliasing one buffer is legal and saves 2n bytes.
+    v = _ones(n)
     rc = int(_bind("nf_where_i32",
                    [_V, _V, _V, _V, _V, _V, _Z, _V, _V])(
-        _p(mask), _p(mv), _p(t), _p(tv), _p(f), _p(fv), n, _p(out), None))
+        _p(mask), _p(v), _p(t), _p(v), _p(f), _p(v), n, _p(out), None))
     if rc != 0:
         raise RuntimeError(f"nf_where_i32 rc={rc}")
     return out[:n]
-
-
-def expand(probe_pos, run_counts, u, emit_miss):
-    """Many-to-many expansion -> (out_probe, out_pos, out_valid).
-
-    `probe_pos[i]` is the dense build key id of probe row `i` (-1 = miss);
-    `run_counts[p]` is the number of build rows of key id `p`.
-    """
-    probe_pos = np.ascontiguousarray(probe_pos, dtype=_I32_NP)
-    run_counts = np.ascontiguousarray(run_counts, dtype=_I32_NP)
-    n, u = int(probe_pos.size), int(run_counts.size)
-    starts = np.empty(max(u + 1, 1), dtype=_I32_NP)
-    fn = _bind("nf_join_expand_i32",
-               [_V, _Z, _V, _Z, _I32, _V, _V, _V, _V, _Z], _ct.c_int64)
-
-    def call(cap, op, ov, vv):
-        return int(fn(_p(probe_pos), n, _p(run_counts), u,
-                      1 if emit_miss else 0, _p(starts),
-                      _p(op), _p(ov), _p(vv), cap))
-
-    total = call(0, np.empty(1, _I32_NP), np.empty(1, _I32_NP),
-                 np.empty(1, _U8_NP))
-    if total < 0:
-        raise RuntimeError(f"nf_join_expand_i32 rc={total}")
-    op = np.empty(max(total, 1), dtype=_I32_NP)
-    ov = np.empty(max(total, 1), dtype=_I32_NP)
-    vv = np.empty(max(total, 1), dtype=_U8_NP)
-    got = call(total, op, ov, vv)
-    if got != total:
-        raise RuntimeError(
-            f"nf_join_expand_i32 second pass returned {got} != {total}")
-    return op[:total], ov[:total], vv[:total]
 
 
 # --------------------------------------------------------------------------
@@ -304,12 +294,10 @@ def _and_validity(masks):
     return out
 
 
-def _select_valid(valid, mask):
-    return None if valid is None else select_u8(valid, mask)
-
-
-def _gather_valid(valid, idx):
-    return None if valid is None else gather_u8(valid, idx)
+def _select_valid(valid, mask, m):
+    if valid is None:
+        return None
+    return select_u8(valid, mask, np.empty(max(m, 1), dtype=_U8_NP))
 
 
 def _pad_valid(mask, n):
@@ -320,28 +308,65 @@ def _pad_valid(mask, n):
 
 
 def _tuple_sort(cols):
-    """Stable lexicographic sort of int64 columns -> int32 perm.
+    """Stable lexicographic sort of code columns -> int32 perm.
 
     One stable radix pass per column, LAST column first, each pass sorting
     the already-permuted column and the permutations COMPOSED. Radix sort
     is stable, so c_k first and c_0 last gives the lexicographic order of
-    (c_0, ..., c_k).
+    (c_0, ..., c_k). A column keeps its lane width: an int32 column sorts
+    with the 4-pass int32 kernel instead of the 8-pass int64 one.
     """
     n = int(cols[0].size) if cols else 0
     perm = np.arange(n, dtype=_I32_NP)
     for c in range(len(cols) - 1, -1, -1):
-        sub = sort_perm_i64(gather_i64(cols[c], perm))
+        col = cols[c]
+        if _is_i32(col):
+            sub = sort_perm_i32(gather_i32(col, perm))
+        else:
+            sub = sort_perm_i64(gather_i64(col, perm))
         perm = gather_i32(perm, sub)      # compose: perm[sub]
+        del sub                          # last pass keeps it alive otherwise
     return perm
 
 
-def _sorted_block(cols, perm):
-    """Gather every column by `perm` and stack as the SoA i64 block."""
-    n = int(perm.size)
-    block = np.empty(max(n * len(cols), 1), dtype=_I64_NP)
-    for c, col in enumerate(cols):
-        block[c * n:(c + 1) * n] = gather_i64(col, perm)
-    return block
+def _group_ids(cols, perm):
+    """Dense key ids over the sorted rows, in bounded chunks.
+
+    The kernel needs an int64 SoA block and writes one unique key per group;
+    running it over all rows would hold `nk * N * 8` bytes twice. Chunking
+    bounds both. Chunks are stitched by comparing the boundary tuple: when
+    the first tuple of a chunk equals the last of the previous one, the
+    first group continues the previous numbering (offset `ng - 1`).
+    """
+    nk = len(cols)
+    N = int(perm.size)
+    gid = np.empty(max(N, 1), dtype=_I32_NP)
+    ng = 0
+    prev_last = None
+    for start in range(0, N, _GID_CHUNK):
+        stop = min(start + _GID_CHUNK, N)
+        ch = stop - start
+        p = perm[start:stop]
+        block = np.empty(nk * ch, dtype=_I64_NP)
+        for c, col in enumerate(cols):
+            seg = (gather_i32(col, p) if _is_i32(col)
+                   else gather_i64(col, p))
+            block[c * ch:(c + 1) * ch] = seg
+            del seg
+        ukeys = np.empty(nk * ch, dtype=_I64_NP)
+        g, nch = group_id_sorted(block, ch, nk, ukeys)
+        first = tuple(int(block[c * ch]) for c in range(nk))
+        cont = prev_last is not None and first == prev_last
+        off = ng - 1 if cont else ng
+        if off:
+            # Group-label bookkeeping only: the kernel numbers each chunk
+            # from 0 and has no offset argument. Touches ids, never keys.
+            g += off
+        gid[start:stop] = g
+        ng = off + nch
+        prev_last = tuple(int(block[(ch - 1) + c * ch]) for c in range(nk))
+        del block, ukeys, g
+    return gid[:N], ng
 
 
 def _counts32(counts):
@@ -356,8 +381,8 @@ def _u8(valid):
     return None if valid is None else np.ascontiguousarray(valid, dtype=_U8_NP)
 
 
-def _remap_codes(codes, valid, lut, d, label):
-    """Dictionary codes -> union ranks through `lut` (one gather pass).
+def _remap_into(dst, codes, valid, lut, d, label):
+    """Dictionary codes -> union ranks written into `dst` (one gather).
 
     A valid row must carry a code in [0, d): anything else is a NAMED error,
     never a silent wrap (same rule as the chain's text key handling).
@@ -375,30 +400,44 @@ def _remap_codes(codes, valid, lut, d, label):
             f"outside [0, {d}). Fix: rebuild the column with "
             "dictionary_encode so the codes index its own dictionary.")
     if d == 0:
-        return np.zeros(n, dtype=_I64_NP), np.zeros(max(n, 1), dtype=_U8_NP)[:n]
-    safe = codes if vmask is None else where_i32(_u8(vmask), codes,
-                                                np.zeros(max(n, 1), _I32_NP)[:n])
-    out = gather_i32(np.ascontiguousarray(lut, dtype=_I32_NP), safe)
-    return out.astype(_I64_NP), _u8(vmask)
+        dst[:] = 0
+        return _u8(vmask)
+    safe = codes if vmask is None else where_i32(
+        _u8(vmask), codes, np.zeros(max(n, 1), _I32_NP)[:n])
+    gather_i32(np.ascontiguousarray(lut, dtype=_I32_NP), safe, out=dst)
+    return _u8(vmask)
 
 
-def _normalize_keys(left_keys, right_keys):
-    """One int64 code lane per key column, shared by both sides.
+def _normalize_combined(left_keys, right_keys):
+    """One code lane per key column, shared by both sides: left | right.
 
-    Integer/bool/timestamp columns pass their values through (int64); TEXT
-    columns are remapped to the sorted union of both dictionaries, so equal
-    strings get equal codes whatever dictionary they came from. Returns
-    `(left cols, right cols, output dictionaries)` as `(codes, validity)`.
+    Integer/bool/timestamp columns pass their values through; TEXT columns
+    are remapped to the sorted union of both dictionaries, so equal strings
+    get equal codes whatever dictionary they came from. A combined lane is
+    int32 whenever both sides fit int32 (int32/bool/TEXT-rank always do),
+    int64 only for an int64/timestamp source.
+
+    Returns `(cols, dictionaries, left col validities, right col validities,
+    left row validity, right row validity)`: the left rows are `col[:n]` and
+    the right rows `col[n:]` of each combined column.
     """
-    lcols, rcols, dicts_out = [], [], []
+    dicts_out = []
+    cols = []
+    lvcs, rvcs = [], []
     for c, (lk, rk) in enumerate(zip(left_keys, right_keys)):
         dl = lk.get("dictionary")
         dr = rk.get("dictionary")
+        lv = np.asarray(lk["values"])
+        rv = np.asarray(rk["values"])
+        lvcs.append(_u8(lk.get("validity")))
+        rvcs.append(_u8(rk.get("validity")))
         if dl is None and dr is None:
-            lcols.append((np.asarray(lk["values"], dtype=_I64_NP),
-                          _u8(lk.get("validity"))))
-            rcols.append((np.asarray(rk["values"], dtype=_I64_NP),
-                          _u8(rk.get("validity"))))
+            wide = lv.dtype == _I64_NP or rv.dtype == _I64_NP
+            col = np.empty(lv.size + rv.size,
+                           dtype=_I64_NP if wide else _I32_NP)
+            col[:lv.size] = lv
+            col[lv.size:] = rv
+            cols.append(col)
             dicts_out.append(None)
             continue
         if dl is None or dr is None:
@@ -412,14 +451,137 @@ def _normalize_keys(left_keys, right_keys):
         rank = {v: i for i, v in enumerate(union)}
         lut_l = np.fromiter((rank[v] for v in dl), dtype=np.int32, count=len(dl))
         lut_r = np.fromiter((rank[v] for v in dr), dtype=np.int32, count=len(dr))
-        lc, lv = _remap_codes(lk["values"], lk.get("validity"), lut_l, len(dl),
-                             f"column {c} left")
-        rc, rv = _remap_codes(rk["values"], rk.get("validity"), lut_r, len(dr),
-                             f"column {c} right")
-        lcols.append((lc, lv))
-        rcols.append((rc, rv))
+        col = np.empty(lv.size + rv.size, dtype=_I32_NP)
+        _remap_into(col[:lv.size], lv, lk.get("validity"), lut_l, len(dl),
+                    f"column {c} left")
+        _remap_into(col[lv.size:], rv, rk.get("validity"), lut_r, len(dr),
+                    f"column {c} right")
+        cols.append(col)
         dicts_out.append(union)
-    return lcols, rcols, dicts_out
+    return (cols, dicts_out, lvcs, rvcs,
+            _and_validity(lvcs), _and_validity(rvcs))
+
+
+def _gather_key(col, idx, out=None):
+    """Gather a key column in its own lane (no int64 round trip)."""
+    return (gather_i32(col, idx, out) if _is_i32(col)
+            else gather_i64(col, idx, out))
+
+
+def _select_key(col, mask, m):
+    if _is_i32(col):
+        return select_i32(col, mask, np.empty(max(m, 1), dtype=_I32_NP))
+    return select_i64(col, mask, np.empty(max(m, 1), dtype=_I64_NP))
+
+
+def _select_exact_i32(values, mask):
+    """select_i32 sized exactly: one count pass, then the scatter."""
+    m = select_count(mask)
+    return select_i32(values, mask, np.empty(max(m, 1), dtype=_I32_NP)), m
+
+
+# Probe rows per expansion batch: the (probe, pos, valid) triples are sized
+# per batch instead of for the whole output, so a 10x fan-out does not hold
+# 9 bytes x output rows of index lanes beside the output itself.
+_BATCH = 1 << 16
+
+_DUMMY_I32 = np.empty(1, dtype=_I32_NP)
+_DUMMY_U8 = np.empty(1, dtype=_U8_NP)
+
+
+def _expand_planner(counts, u, emit_miss):
+    """A `call(probe_pos, cap, op, ov, vv)` over one shared prefix plan."""
+    counts = np.ascontiguousarray(counts, dtype=_I32_NP)
+    u = int(counts.size)
+    starts = np.empty(max(u + 1, 1), dtype=_I32_NP)
+    fn = _bind("nf_join_expand_i32",
+               [_V, _Z, _V, _Z, _I32, _V, _V, _V, _V, _Z], _ct.c_int64)
+
+    def call(pp, cap, op, ov, vv):
+        pp = np.ascontiguousarray(pp, dtype=_I32_NP)
+        return int(fn(_p(pp), int(pp.size), _p(counts), u,
+                      1 if emit_miss else 0, _p(starts),
+                      _p(op), _p(ov), _p(vv), cap))
+    return call
+
+
+def _emit(probe_pos, counts, u, emit_miss, key_src, key_vcs,
+          left_src, left_by_op, right_src, right_by_op, mask_pos,
+          want_valid):
+    """Expansion + output gathers for one direction, in bounded batches.
+
+    Key columns gather by `out_probe`. The left payload gathers by
+    `out_probe` (`left_by_op`) or by `out_pos`; the right payload by
+    `out_pos` or by `out_probe` (`right_by_op`, the mirror direction).
+    `mask_pos` zeroes a payload gathered by `out_pos` on a miss (the other
+    side is absent there). Row order is the one unbatched expansion gives.
+
+    Returns `(key_pairs, left, right, valid)`.
+    """
+    n_probe = int(probe_pos.size)
+    call = _expand_planner(counts, u, emit_miss)
+    plan, total = [], 0
+    for start in range(0, n_probe, _BATCH):
+        pp = probe_pos[start:start + _BATCH]
+        tb = call(pp, 0, _DUMMY_I32, _DUMMY_I32, _DUMMY_U8)
+        if tb < 0:
+            raise RuntimeError(f"nf_join_expand_i32 rc={tb}")
+        plan.append((start, pp, tb))
+        total += tb
+    keys = [np.empty(max(total, 1), dtype=col.dtype)[:total]
+            for col in key_src]
+    kvalid = [None if vc is None else
+              np.empty(max(total, 1), dtype=_U8_NP)[:total] for vc in key_vcs]
+    left = (None if left_src is None else
+            np.empty(max(total, 1), dtype=_I32_NP)[:total])
+    right = (None if right_src is None else
+             np.empty(max(total, 1), dtype=_I32_NP)[:total])
+    valid = (np.empty(max(total, 1), dtype=_U8_NP)[:total] if want_valid
+             else None)
+
+    def payload(src, idx, mask, tb):
+        if src.size:
+            r = gather_i32(src, idx)
+        else:
+            r = np.zeros(max(tb, 1), dtype=_I32_NP)[:tb]
+        if mask is not None:
+            z = np.zeros(max(tb, 1), dtype=_I32_NP)[:tb]
+            r = where_i32(mask, r, z)
+        return r
+
+    w = 0
+    for start, pp, tb in plan:
+        if tb == 0:
+            continue
+        op = np.empty(tb, dtype=_I32_NP)
+        ov = np.empty(tb, dtype=_I32_NP)
+        vv = np.empty(tb, dtype=_U8_NP)
+        got = call(pp, tb, op, ov, vv)
+        if got != tb:
+            raise RuntimeError(
+                f"nf_join_expand_i32 second pass returned {got} != {tb}")
+        # The kernel reports the probe row RELATIVE to the slice it was
+        # given; the public row index is the batch offset plus that. ID
+        # bookkeeping only, never key data.
+        if start:
+            op += start
+        for c, col in enumerate(key_src):
+            _gather_key(col, op, out=keys[c][w:w + tb])
+            if kvalid[c] is not None:
+                gather_u8(key_vcs[c], op, out=kvalid[c][w:w + tb])
+        if left is not None:
+            idx = op if left_by_op else ov
+            left[w:w + tb] = payload(left_src, idx, vv if mask_pos and
+                                    not left_by_op else None, tb)
+        if right is not None:
+            idx = op if right_by_op else ov
+            right[w:w + tb] = payload(right_src, idx, vv if mask_pos and
+                                     not right_by_op else None, tb)
+        if valid is not None:
+            valid[w:w + tb] = vv
+        w += tb
+    key_pairs = list(zip(keys, kvalid))
+    return key_pairs, left, right, valid
 
 
 # --------------------------------------------------------------------------
@@ -439,7 +601,7 @@ def join_general(left_keys, left_values, right_keys, right_values, how,
     Returns `{"keys": [(values, valid|None), ...], "dictionaries":
     [list|None, ...], "left": (int32, valid|None)|None, "right": ...,
     "valid": u8|None}`; `semi`/`anti` return only keys/left. Key codes are
-    int64 in the shared space (TEXT: the sorted union of both dictionaries,
+    the shared space values (TEXT: the sorted union of both dictionaries,
     returned per column as `dictionaries`).
     """
     if how not in HOWS:
@@ -464,52 +626,67 @@ def join_general(left_keys, left_values, right_keys, right_values, how,
         raise ValueError(
             "join: more than 2^31-1 rows over both sides; positions are int32.")
 
-    # --- 0. one int64 code lane per key column, shared by both sides
-    lcols, rcols, dicts_out = _normalize_keys(left_keys, right_keys)
+    # --- 0. one combined code lane per key column, left rows first
+    cols, dicts_out, lvcs, rvcs, lvalid, rvalid = _normalize_combined(
+        left_keys, right_keys)
 
-    # --- 1. validity per row (a row is a valid key only when all are valid)
-    lvalid = _and_validity([v for _x, v in lcols])
-    rvalid = _and_validity([v for _x, v in rcols])
-
-    # --- 2. combined rows, side label, stable lexicographic sort
-    N = n + m
-    cols = [np.concatenate([np.asarray(lv, dtype=_I64_NP),
-                            np.asarray(rv, dtype=_I64_NP)])
-            for lv, rv in zip([x for x, _ in lcols],
-                              [x for x, _ in rcols])]
-    side = np.zeros(max(N, 1), dtype=_I32_NP)
-    side[n:N] = 1
-    side = side[:N]
+    # --- 1. stable lexicographic sort of the combined rows
     perm = _tuple_sort(cols)
-    block = _sorted_block(cols, perm)
-    side_sorted = gather_i32(side, perm)
-    # Row validity over the COMBINED rows (left rows then right rows), so a
-    # gather by `perm` (which indexes both sides) stays in range.
-    if lvalid is None and rvalid is None:
-        comb_valid = None
-    else:
+    N = n + m
+
+    # --- 2. shared dense key ids over the combined rows (chunked)
+    gid, ng = _group_ids(cols, perm)
+
+    # --- 3. the side masks and validity in the sorted space. `perm[s] >= n`
+    # marks a build row: the side label is re-derived from the permutation
+    # instead of materialising (and gathering) a label array.
+    need_primary = how != "right"
+    need_mirror = how in ("right", "outer")
+    sorted_valid = None
+    if lvalid is not None or rvalid is not None:
         comb_valid = np.concatenate([_pad_valid(lvalid, n),
-                                    _pad_valid(rvalid, m)])
+                                     _pad_valid(rvalid, m)])
+        sorted_valid = gather_u8(comb_valid, perm)
+        del comb_valid
+    if need_primary:
+        keep_b = compare_scalar_i32(perm, n, _GE)
+        if sorted_valid is not None:
+            keep_b = mask_and(keep_b, sorted_valid)
+        build_rows, nb = _select_exact_i32(perm, keep_b)
+        sel_gid, _nb = _select_exact_i32(gid, keep_b)
+        del keep_b
+        counts = _counts32(group_count(sel_gid, ng))
+        del sel_gid
+    if need_mirror:
+        keep_l = compare_scalar_i32(perm, n, _LT)
+        if sorted_valid is not None:
+            keep_l = mask_and(keep_l, sorted_valid)
+        left_rows, nl = _select_exact_i32(perm, keep_l)
+        sel_gid_l, _ = _select_exact_i32(gid, keep_l)
+        del keep_l
+        counts_l = _counts32(group_count(sel_gid_l, ng))
+        del sel_gid_l
+    del sorted_valid
 
-    # --- 3. shared dense key ids over the combined rows
-    gid, ng = group_id_sorted(block, N, nk)
-
-    # --- 4. build rows in the same sorted space and their ranges per id
-    keep_b = compare_scalar_i32(side_sorted, 1, _EQ)
-    if comb_valid is not None:
-        keep_b = mask_and(keep_b, gather_u8(comb_valid, perm))
-    build_rows = select_i32(perm, keep_b)        # combined positions
-    counts = _counts32(group_count(select_i32(gid, keep_b), ng))
-
-    # --- 5. probe key id in the original probe order (inverse permutation)
-    inv = sort_perm_i32(perm)
-    gid_orig = gather_i32(gid, inv)
-    probe_gid = gid_orig[:n]
-    if lvalid is not None:
-        probe_pos = where_i32(
-            lvalid, probe_gid, np.full(max(n, 1), -1, dtype=_I32_NP)[:n])
-    else:
-        probe_pos = probe_gid
+    # --- 4. probe key id back in the original probe order: one scatter
+    # (`gid_orig[perm] = gid`) is the inverse permutation without a second
+    # sort and without its scratch.
+    gid_orig = np.empty(max(N, 1), dtype=_I32_NP)
+    gid_orig[perm] = gid
+    del perm, gid
+    if need_primary:
+        probe_gid = gid_orig[:n]
+        if lvalid is not None:
+            probe_pos = where_i32(
+                lvalid, probe_gid, np.full(max(n, 1), -1, dtype=_I32_NP)[:n])
+        else:
+            probe_pos = probe_gid
+    if need_mirror:
+        mirror_pos = gid_orig[n:]
+        if rvalid is not None:
+            mirror_pos = where_i32(
+                rvalid, mirror_pos, np.full(max(m, 1), -1, dtype=_I32_NP)[:m])
+    del gid_orig
 
     # --- semi / anti: probe rows by match existence, no expansion
     if how in ("semi", "anti"):
@@ -517,65 +694,58 @@ def join_general(left_keys, left_values, right_keys, right_values, how,
         hit = mask_and(nvalid, compare_scalar_i64(gather_i64(counts, probe_gid),
                                                   0, _GT))
         keep_p = hit if how == "semi" else compare_scalar_u8(hit, 0, _EQ)
-        out = {"keys": [(select_i64(v, keep_p), _select_valid(vv, keep_p))
-                        for v, vv in lcols],
+        kp = select_count(keep_p)
+        out = {"keys": [(_select_key(col[:n], keep_p, kp),
+                         _select_valid(vv, keep_p, kp))
+                        for col, vv in zip(cols, lvcs)],
                "dictionaries": dicts_out,
-               "left": (None if left_values is None
-                        else (select_i32(left_values[0], keep_p), None)),
+               "left": (None if left_values is None else
+                        (select_i32(left_values[0], keep_p,
+                                    np.empty(max(kp, 1), dtype=_I32_NP)), None)),
                "right": None, "valid": None}
         return out
 
-    # --- 6. expansion (misses kept only when one side may be absent)
+    # --- 5. expansion + output gathers, batched per direction
     emit_miss = how in ("left", "right", "outer")
-    out_probe, out_pos, out_valid = expand(probe_pos, counts, ng, emit_miss)
+    if need_primary:
+        build_payload = (None if right_values is None else
+                         gather_i32(right_values[0], build_rows - n))
+        del build_rows
+        keys_out, left_out, right_out, out_valid = _emit(
+            probe_pos, counts, ng, emit_miss,
+            [col[:n] for col in cols], lvcs,
+            None if left_values is None else left_values[0], True,
+            build_payload,
+            False, how != "inner", how != "inner")
+        del probe_pos, counts, build_payload
+        if how == "inner":
+            return {"keys": keys_out, "dictionaries": dicts_out,
+                    "left": (None if left_out is None else (left_out, None)),
+                    "right": (None if right_out is None else (right_out, None)),
+                    "valid": None}
+        if how == "left":
+            return {"keys": keys_out, "dictionaries": dicts_out,
+                    "left": (None if left_out is None else (left_out, None)),
+                    "right": (None if right_out is None else (right_out, None)),
+                    "valid": out_valid}
 
-    # --- 7. primary direction: probe rows preserved (inner / left)
-    keys_out = [(gather_i64(v, out_probe), _gather_valid(vv, out_probe))
-                for v, vv in lcols]
-    left_out = (None if left_values is None else
-                (gather_i32(left_values[0], out_probe), None))
-    right_out = None
-    if right_values is not None:
-        build_payload = gather_i32(right_values[0], build_rows - n)
-        got = (gather_i32(build_payload, out_pos) if build_payload.size
-               else np.zeros(max(out_pos.size, 1), dtype=_I32_NP)[:out_pos.size])
-        zeros = np.zeros(max(got.size, 1), dtype=_I32_NP)[:got.size]
-        right_out = (where_i32(out_valid, got, zeros), None)
-
-    if how == "inner":
-        return {"keys": keys_out, "dictionaries": dicts_out,
-                "left": left_out, "right": right_out, "valid": None}
-    if how == "left":
-        return {"keys": keys_out, "dictionaries": dicts_out,
-                "left": left_out, "right": right_out, "valid": out_valid}
-
-    # --- 8. mirror direction for right / outer: build rows as probe ------
-    mirror_pos = gid_orig[n:]
-    if rvalid is not None:
-        mirror_pos = where_i32(
-            rvalid, mirror_pos, np.full(max(m, 1), -1, dtype=_I32_NP)[:m])
-    keep_l = compare_scalar_i32(side_sorted, 0, _EQ)
-    if comb_valid is not None:
-        keep_l = mask_and(keep_l, gather_u8(comb_valid, perm))
-    left_rows = select_i32(perm, keep_l)          # original left positions
-    counts_l = _counts32(group_count(select_i32(gid, keep_l), ng))
-    m_probe, m_pos, m_valid = expand(mirror_pos, counts_l, ng, True)
-
-    keys_m = [(gather_i64(v, m_probe), _gather_valid(vv, m_probe))
-              for v, vv in rcols]
-    right_m = (None if right_values is None else
-               (gather_i32(right_values[0], m_probe), None))
-    left_m = None
-    if left_values is not None:
-        left_payload = gather_i32(left_values[0], left_rows)
-        got_l = (gather_i32(left_payload, m_pos) if left_payload.size
-                 else np.zeros(max(m_pos.size, 1), dtype=_I32_NP)[:m_pos.size])
-        zeros_l = np.zeros(max(got_l.size, 1), dtype=_I32_NP)[:got_l.size]
-        left_m = (where_i32(m_valid, got_l, zeros_l), None)
+    # --- 6. mirror direction for right / outer: build rows as probe
+    left_payload = (None if left_values is None else
+                    gather_i32(left_values[0], left_rows))
+    del left_rows
+    keys_m, left_m, right_m, m_valid = _emit(
+        mirror_pos, counts_l, ng, True,
+        [col[n:] for col in cols], rvcs,
+        left_payload, False,
+        None if right_values is None else right_values[0], True,
+        True, True)
+    del mirror_pos, counts_l, left_payload
 
     if how == "right":
         return {"keys": keys_m, "dictionaries": dicts_out,
-                "left": left_m, "right": right_m, "valid": m_valid}
+                "left": (None if left_m is None else (left_m, None)),
+                "right": (None if right_m is None else (right_m, None)),
+                "valid": m_valid}
 
     # --- outer: the left result, then the build-only rows in build order
     miss = compare_scalar_u8(m_valid, 0, _EQ)
@@ -583,8 +753,8 @@ def join_general(left_keys, left_values, right_keys, right_values, how,
     out = {"keys": [], "dictionaries": dicts_out, "left": None, "right": None}
     for c, (kv, kvalid) in enumerate(keys_out):
         mv, mvalid = keys_m[c]
-        mv = select_i64(mv, miss)
-        mvalid = _select_valid(mvalid, miss)
+        mv = _select_key(mv, miss, n_miss)
+        mvalid = _select_valid(mvalid, miss, n_miss)
         vals = np.concatenate([kv, mv])
         if kvalid is None and mvalid is None:
             vv = None
@@ -593,12 +763,14 @@ def join_general(left_keys, left_values, right_keys, right_values, how,
                                 _pad_valid(mvalid, mv.size)])
         out["keys"].append((vals, vv))
     if left_values is not None:
-        lv, _lv_valid = left_out
-        lv2 = select_i32(left_m[0], miss)
+        lv = left_out
+        lv2 = select_i32(left_m, miss,
+                        np.empty(max(n_miss, 1), dtype=_I32_NP))
         out["left"] = (np.concatenate([lv, lv2]), None)
     if right_values is not None:
-        rv, _rv_valid = right_out
-        rv2 = select_i32(right_m[0], miss)
+        rv = right_out
+        rv2 = select_i32(right_m, miss,
+                        np.empty(max(n_miss, 1), dtype=_I32_NP))
         out["right"] = (np.concatenate([rv, rv2]), None)
     out["valid"] = np.concatenate(
         [np.asarray(out_valid, dtype=_U8_NP),

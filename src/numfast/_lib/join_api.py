@@ -593,7 +593,11 @@ def _key_record(series, lane):
     if lane == "timestamp":
         return {"values": np.asarray(series.to_numpy_view()),
                 "validity": series.validity, "dictionary": None}
-    vals, valid = _valid_values(series, dtype=np.int64)
+    # Keep the natural lane: int32/bool stay int32 so the general join's
+    # combined code lane, its sort and its gathers run at 4 bytes/element;
+    # only an int64 source needs the int64 lane.
+    vals, valid = _valid_values(
+        series, dtype=np.int64 if lane == "int64" else np.int32)
     return {"values": vals, "validity": valid, "dictionary": None}
 
 

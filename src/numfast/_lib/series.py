@@ -635,14 +635,25 @@ class Series:
         """
         a = self._kernel.alias
         graph = a["optimize"](a["compile"](jobs))
-        res = a["evaluate"](graph, "cpu", len(self))
-        info = res["execution_info"]
+        # A nullable result needs the validity sidecar, which lives in the
+        # same buffer dict as the values: execute the graph ONCE and read
+        # both, instead of evaluating for the values and re-running the whole
+        # graph for the sidecar (measured: a 10M nullable sort ran twice).
+        nullable = self._validity is not None or any(
+            j.get("params", {}).get("validity") is not None for j in jobs)
+        if nullable:
+            bufs = a["cpu_execute"](graph["nodes"])
+            buf = bufs[out]
+            info = {"actual": "cpu"}  # backend="cpu" is explicit here
+        else:
+            res = a["evaluate"](graph, "cpu", len(self))
+            info = res["execution_info"]
+            buf = res["result"]
         if info["actual"] != "cpu":
             raise RuntimeError(
                 f"Series op routed to '{info['actual']}', cpu required. "
                 "Fix: use explicit kernel paths for non-cpu backends."
             )
-        buf = res["result"]
         values = _materialize(buf)
         sidecar = None
         label = logical
@@ -664,9 +675,7 @@ class Series:
                 if label is None:
                     label = "float64" if values.dtype.kind == "f" else "int32"
         valid = None
-        if self._validity is not None or any(
-                j.get("params", {}).get("validity") is not None for j in jobs):
-            bufs = a["cpu_execute"](graph["nodes"])  # nullable path: sidecar only
+        if nullable:
             side = bufs.get(out + "#validity")
             if side is not None:
                 valid = np.ascontiguousarray(np.asarray(side, dtype=bool))
