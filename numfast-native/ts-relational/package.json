@@ -34,6 +34,6 @@
     "node": ">=22.18"
   },
   "dependencies": {
-    "@numfast/kernels": "0.2.1"
+    "@numfast/kernels": "0.3.0"
   }
 }

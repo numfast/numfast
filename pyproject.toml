@@ -12,7 +12,7 @@ name = "numfast"
 # Single source of truth for the whole project version. numfast-native/Cargo.toml
 # and numfast-native/ts/package.json mirror this value; the JS build refuses to
 # run if package.json disagrees (ts/build.mjs:engineVersion).
-version = "0.2.1"
+version = "0.3.0"
 description = "NumFast: columnar compute engine for Python (Series/Table + NumPy/Pandas/Arrow adapters)"
 # The PyPI long description. README_PYPI.md is the user-facing page written for
 # that slot; README.packaging.md is the developer-facing note on what the wheel
@@ -23,7 +23,7 @@ readme = "README_PYPI.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.24"]
+dependencies = ["numpy>=1.26.4"]
 authors = [{ name = "NumFast" }]
 keywords = ["numerical", "gpu", "columnar", "compute", "python", "numpy", "pandas"]
 classifiers = [

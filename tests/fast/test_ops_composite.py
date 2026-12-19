@@ -93,6 +93,7 @@ def test_pack_keys_arity_rejected(kernel):
 
 
 @pytest.mark.fast
+@pytest.mark.heavy  # wall-clock ratio: not a property of a shared runner
 def test_microbench_q2_vs_q1(kernel):
     """Q2 (pack 2 keys + groupby) <= 1.2x Q1 (single-key groupby). Seed 42.
 

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The vendored DLL exports exactly the ABI census, nothing else.
+"""Every native artefact exports exactly the ABI census, nothing else.
 
 Why this exists: the windows-gnu link once dropped rustc's `.def` file, and
 GNU ld then exported every global symbol of the shared object - 2016 named
@@ -24,7 +24,10 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_DLL = _ROOT / "src" / "numfast" / "_native" / "numfast_native.dll"
+_NATIVE = _ROOT / "src" / "numfast" / "_native"
+_DLL = _NATIVE / "numfast_native.dll"
+_SO = _NATIVE / "libnumfast_native.so"
+_WASM = _ROOT / "numfast-native" / "ts" / "dist" / "numfast_native.wasm"
 _CENSUS = _ROOT / "numfast-native" / "abi" / "census.json"
 
 
@@ -64,25 +67,97 @@ def _pe_exports(path):
     return names
 
 
+def _elf_exports(path):
+    """Defined dynamic-symbol names of an ELF64 shared object."""
+    data = path.read_bytes()
+    assert data[:4] == b"ELF" and data[4] == 2, "%s is not ELF64" % path
+    shoff = struct.unpack_from("<Q", data, 0x28)[0]
+    shentsize = struct.unpack_from("<H", data, 0x3A)[0]
+    shnum = struct.unpack_from("<H", data, 0x3C)[0]
+    secs = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize)
+            for i in range(shnum)]
+    names = []
+    for sec in secs:
+        if sec[1] != 11:  # SHT_DYNSYM
+            continue
+        _, _, _, _, offset, size, link, _, _, entsize = sec
+        str_off = secs[link][4]
+        for o in range(offset, offset + size, entsize or 24):
+            st_name, _, _, st_shndx = struct.unpack_from("<IBBH", data, o)
+            if st_shndx == 0 or not st_name:
+                continue
+            end = data.index(b"\0", str_off + st_name)
+            names.append(data[str_off + st_name:end].decode())
+    return names
+
+
+def _wasm_exports(path):
+    """Export names of a WebAssembly module."""
+    data = path.read_bytes()
+    assert data[:4] == b"\0asm", "%s is not a WASM module" % path
+
+    def uleb(i):
+        result = shift = 0
+        while True:
+            b = data[i]
+            i += 1
+            result |= (b & 0x7F) << shift
+            if not b & 0x80:
+                return result, i
+            shift += 7
+
+    i = 8
+    while i < len(data):
+        sid = data[i]
+        i += 1
+        size, i = uleb(i)
+        if sid == 7:
+            count, j = uleb(i)
+            out = []
+            for _ in range(count):
+                ln, j = uleb(j)
+                out.append(data[j:j + ln].decode())
+                j += ln + 1
+                _, j = uleb(j)
+            return out
+        i += size
+    return []
+
+
 @pytest.mark.fast
-def test_dll_export_surface_matches_census():
-    if not _DLL.exists():
-        pytest.skip("no vendored DLL on this checkout/platform")
+@pytest.mark.parametrize("kind", ["dll", "so", "wasm"])
+def test_export_surface_matches_census(kind):
+    """DLL, SO and WASM are three builds of one ABI: each must equal the census.
+
+    The DLL is always in a checkout; the SO exists once the crate is built on
+    Linux; the WASM once the wasm target is built. Each present artefact is
+    checked, and the test fails (not skips) if a present one disagrees.
+    """
+    path = {"dll": _DLL, "so": _SO, "wasm": _WASM}[kind]
+    if not path.exists():
+        pytest.skip("no %s artefact on this checkout/platform" % kind.upper())
     if not _CENSUS.exists():
         pytest.skip("no source census outside the development checkout")
     census = json.loads(_CENSUS.read_text(encoding="utf-8"))
     symbols = set(census["symbols"])
     assert len(symbols) == census["_meta"]["symbol_count_source"]
 
-    exports = _pe_exports(_DLL)
+    if kind == "dll":
+        exports = _pe_exports(path)
+    elif kind == "so":
+        exports = _elf_exports(path)
+    else:
+        exports = [n for n in _wasm_exports(path) if n.startswith("nf_")]
     assert len(exports) == len(set(exports)), "duplicate export names"
     actual = set(exports)
 
     assert not [e for e in exports if not e.startswith("nf_")], (
-        "non-ABI exports in the DLL: %s"
-        % sorted(e for e in exports if not e.startswith("nf_"))[:20])
+        "non-ABI exports in the %s: %s"
+        % (kind.upper(), sorted(e for e in exports if not e.startswith("nf_"))[:20]))
     assert sorted(symbols - actual) == [], (
-        "census symbols missing from the DLL: %s" % sorted(symbols - actual))
+        "census symbols missing from the %s: %s"
+        % (kind.upper(), sorted(symbols - actual)))
     assert sorted(actual - symbols) == [], (
-        "DLL exports outside the census: %s" % sorted(actual - symbols))
+        "%s exports outside the census: %s"
+        % (kind.upper(), sorted(actual - symbols)))
     assert len(exports) == 213

@@ -83,15 +83,15 @@ ship at the root of this package, byte-identical to the repository's copies.
 **Corresponding Source.** This tarball conveys `dist/numfast_native.wasm`, so
 AGPL-3.0 section 6 applies to it exactly as it applies to the wheel — and it is
 discharged by the **same mechanism**, not by a second one. `corresp-src.mjs`
-runs at `prepack` and copies the crate's **57 `.rs` files**, its `Cargo.toml`,
+runs at `prepack` and copies the crate's **62 `.rs` files**, its `Cargo.toml`,
 `Cargo.lock`, `REUSE.md`, `.cargo/config.toml` and `tools/nf-link.{bat,py}`,
 plus this repository's `CORRESPONDING-SOURCE.md`, into
-`corresp_src/numfast-native/` — **64 files** — and writes `SHA256SUMS` over
+`corresp_src/numfast-native/` — **68 files** — and writes `SHA256SUMS` over
 exactly the bytes that shipped. In an unpacked tarball:
 
 ```bash
 cd corresp_src/numfast-native
-sha256sum -c SHA256SUMS        # 63 files, all OK
+sha256sum -c SHA256SUMS        # 68 files, all OK
 cargo build --release --target wasm32-unknown-unknown
 ```
 
@@ -357,7 +357,7 @@ one would break for exactly the people it exists to serve.
 repository, resolves `@numfast/kernels` by name through the `exports` map, and
 asserts 9 things against the installed package: the quick-start result above, the
 published counts read from the packed bytes, that the packed `.wasm` is the one
-`dist/BUILD.json` names, 57 `.rs` with 63/63 `SHA256SUMS` verifying, the
+`dist/BUILD.json` names, 62 `.rs` with 68/68 `SHA256SUMS` verifying, the
 browser-shaped subpaths resolving, `assertGuard()` passing, and **the shipped
 README's own documented result against the shipped kernel**. It is not shipped
 in the tarball and is not part of `npm test`.
@@ -423,11 +423,17 @@ cd numfast-native/ts && npm install && npm run build
 one is checked against the bytes, so a build that moves any of them fails:
 
 ```json
-{ "sha256": "243cfa55...", "bytes": 386813, "exportCount": 214, "funcCount": 213,
+{ "sha256": "aaa3785c...", "bytes": 386899, "exportCount": 214, "funcCount": 213,
   "importCount": 0, "i64Count": 25, "i64Exports": [...],
   "initialMemoryPages": 17, "stackPointer": 1048576,
-  "dataSectionEnd": 1048587, "version": "0.2.1", "builtFrom": "<git sha>" }
+  "dataSectionEnd": 1048587, "version": "0.3.0", "builtFrom": "<git sha>" }
 ```
+
+The `sha256` and `bytes` above are the Windows release build's. The bytes are
+host- and toolchain-dependent, so a Linux build of the same source is a
+different module with the same export surface; `abi/census.json` records the
+accepted release hashes and `tools/release_check.py --strict-hashes` checks a
+build against them.
 
 `builtFrom` is `GITHUB_SHA` when the build runs in CI and the result of
 `git rev-parse HEAD` when it runs in a checkout. It reads `unknown` when the
@@ -448,7 +454,7 @@ and that is correct — it is a build product, and a committed copy is precisely
 how a stale one survived. `dist/` is likewise not committed; it is produced by
 the command above.
 
-**Version.** `0.2.1`, read from the engine's `pyproject.toml` at build time and
+**Version.** `0.3.0`, read from the engine's `pyproject.toml` at build time and
 cross-checked against `package.json`. A kernel package that reported a different
 version from the engine could not be traced to a commit, so the build refuses to
 produce one.
@@ -464,7 +470,7 @@ produce one.
 | W3 no unrecoverable abort | met **for the wrapped surface** — lengths are validated before the call, so the trap channel is unreachable through a typed wrapper; `callRaw` normalises it to `NumFastTrap` |
 | W4 per-symbol error table | met for the 17 wrapped kernels (`abi.ts`), checked against the `.wasm`. The other 196 are not tabulated, and are not wrapped |
 | W5 parity with Python | met for the 9 elementwise kernels (203 cases, fixture-backed, CI-gated). The 8 graph kernels are **not** parity-fixtured |
-| W6 installable artefact | met — `package.json`, `exports`, declarations, `dist/`, CI, a clean-room install of the packed tarball that runs a real call, and the Corresponding Source in `corresp_src/` (62 files, `SHA256SUMS`-verified). Browser: met by the **bare entry**, through the `browser` condition in the `exports` map, measured from a `--platform=browser` bundle of the packed tarball — 7 modules, no `node:` specifier, 53 exports identical to the Node entry, `ssspCsr` returning `[0, 10, 30]`. The subpaths still work — see [Browser](#browser-the-bare-entry-bundles) |
+| W6 installable artefact | met — `package.json`, `exports`, declarations, `dist/`, CI, a clean-room install of the packed tarball that runs a real call, and the Corresponding Source in `corresp_src/` (68 files, `SHA256SUMS`-verified). Browser: met by the **bare entry**, through the `browser` condition in the `exports` map, measured from a `--platform=browser` bundle of the packed tarball — 7 modules, no `node:` specifier, 53 exports identical to the Node entry, `ssspCsr` returning `[0, 10, 30]`. The subpaths still work — see [Browser](#browser-the-bare-entry-bundles) |
 | W7 not a compute core | held — no doc calls it an executor, a graph runtime or a compute core |
 
 ## Layout
@@ -479,7 +485,7 @@ ts/
   abi.ts        per-symbol argument order and return-code meanings
   kernels.ts    the 17 typed wrappers
   index.ts      public surface, loadKernels, SCOPE
-  corresp_src/  GENERATED at prepack: numfast-native/ (56 .rs + 6 build inputs
+  corresp_src/  GENERATED at prepack: numfast-native/ (62 .rs + 6 build inputs
                 + SHA256SUMS) and CORRESPONDING-SOURCE.md. Gitignored; ships
                 in the tarball.
   test/

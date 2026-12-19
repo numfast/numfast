@@ -213,7 +213,20 @@ ok("documented counts, from the packed bytes",
 assert.equal(m.sha, m.buildSha, "the packed .wasm is not the one BUILD.json names");
 ok("the packed .wasm is the built .wasm", m.sha.slice(0, 16));
 
-assert.equal(m.rs, 56, `56 .rs files must travel, got ${m.rs}`);
+// The .rs count is derived from the crate, not hard-coded: it grew from 47 to
+// 62 while this line still said 56, and a stale literal fails for a reason
+// that has nothing to do with the tarball.
+const crateRs = [];
+const recRs = (d) => {
+  for (const e of readdirSync(d, { withFileTypes: true })) {
+    const p = join(d, e.name);
+    if (e.isDirectory()) recRs(p);
+    else if (e.name.endsWith(".rs")) crateRs.push(p);
+  }
+};
+recRs(join(TS, "..", "src"));
+assert.equal(m.rs, crateRs.length,
+  `${crateRs.length} .rs files must travel, got ${m.rs}`);
 assert.deepEqual(m.badSums, [], `SHA256SUMS entries that do not verify: ${m.badSums}`);
 assert.ok(m.hasMd, "CORRESPONDING-SOURCE.md is not in the tarball");
 ok("AGPL section 6", `${m.rs} .rs, ${m.sums}/${m.sums} SHA256SUMS verify`);

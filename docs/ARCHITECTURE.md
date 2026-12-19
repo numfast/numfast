@@ -322,9 +322,9 @@ through `callRaw` and will trap. The source comments above some of them claim
 "native-only", which is wrong; `numfast-native/abi/census.json` hazard H4 records
 the measurement.
 
-The `.wasm` is **not committed** — it is a build product, and `.github/workflows/
-wasm-kernels.yml` builds it from source on every push and regenerates the Python
-parity fixtures on the same commit.
+The `.wasm` is **not committed** — it is a build product, and
+`.github/workflows/ci.yml` builds it from source on every push (`node-kernels`)
+and re-checks the Python parity fixtures on the same commit.
 
 ## Where the semantic contract lives
 

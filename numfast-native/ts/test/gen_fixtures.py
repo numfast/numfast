@@ -29,6 +29,14 @@ does not belong in git. Instead every input is reproduced from an explicit
 
 Seed 42 throughout. Run:
     python numfast-native/ts/test/gen_fixtures.py
+
+--check regenerates everything in memory and compares the BEHAVIOUR-BEARING
+keys (cases, tolerance) with the committed file instead of writing it. It is
+the CI guard: a Python-side behaviour change fails with the differing case
+names. Host metadata (python, numpy, the native library path) is deliberately
+not compared -- the same kernels are exercised from the Windows DLL and the
+Linux SO, and those fields are a record of which host last wrote the file, not
+of behaviour.
 """
 
 import base64
@@ -44,7 +52,21 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
-DLL = os.path.join(APP, "src", "numfast", "_native", "numfast_native.dll")
+# The native library is named per platform, never a list: a checkout on Linux
+# also holds the tracked Windows DLL, and loading it would be a ctypes error
+# at best. Same rule as numfast/_lib/native_env.py, including the lib prefix
+# cargo gives a Unix cdylib.
+_NATIVE_DIR = os.path.join(APP, "src", "numfast", "_native")
+if sys.platform.startswith("win"):
+    _BIN = ["numfast_native.dll"]
+elif sys.platform == "darwin":
+    _BIN = ["libnumfast_native.dylib", "numfast_native.dylib"]
+elif sys.platform.startswith("linux"):
+    _BIN = ["libnumfast_native.so", "numfast_native.so"]
+else:
+    _BIN = []
+DLL = next((os.path.join(_NATIVE_DIR, n) for n in _BIN
+            if os.path.exists(os.path.join(_NATIVE_DIR, n))), "")
 PROFILE = os.path.join(APP, "specs-rebuilt", "conformance-profile.toml")
 OUT = os.path.join(HERE, "fixtures", "parity.json")
 SEED = 42
@@ -214,7 +236,24 @@ def hexs(a):
     return base64.b16encode(np.ascontiguousarray(a).tobytes()).decode("ascii").lower()
 
 
+def canonical_nan(out):
+    """One quiet NaN for every NaN lane.
+
+    A NaN's sign bit and payload are not part of the contract: the JS test
+    matches any NaN to any NaN (`ulpDistance`). NumPy's own remainder() with a
+    zero divisor returns a NaN whose sign bit differs between NumPy versions,
+    so recording the raw bits would make this fixture depend on the host's
+    NumPy instead of on the kernel's behaviour.
+    """
+    a = np.ascontiguousarray(out)
+    if a.dtype.kind == "f" and np.isnan(a).any():
+        a = a.copy()
+        a[np.isnan(a)] = np.nan
+    return a
+
+
 def expect_field(out):
+    out = canonical_nan(out)
     raw = np.ascontiguousarray(out).tobytes()
     if len(raw) <= LITERAL_MAX * 8:
         return {"expect_hex": hexs(out), "expect_bytes": len(raw)}
@@ -227,7 +266,13 @@ def expect_field(out):
     }
 
 
-def main():
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description="Generate or check the JS/WASM parity fixtures.")
+    ap.add_argument("--check", action="store_true",
+                    help="do not write: compare the regenerated behaviour with the "
+                         "committed fixtures and fail on a difference")
+    args = ap.parse_args(argv)
     cases = {}
 
     def add(name, **kw):
@@ -383,6 +428,36 @@ def main():
         "tolerance_source": "specs-rebuilt/conformance-profile.toml [tolerance]",
         "cases": cases,
     }
+    if args.check:
+        # Compare only what records BEHAVIOUR, not which host produced it.
+        if not os.path.exists(OUT):
+            raise SystemExit("PARITY CHECK FAILED: no committed fixture at %s" % OUT)
+        with open(OUT, encoding="utf-8") as fh:
+            committed = json.load(fh)
+        problems = []
+        for key in ("cases", "tolerance"):
+            if committed.get(key) == payload[key]:
+                continue
+            if key == "cases":
+                old = committed.get(key) or {}
+                new = payload[key]
+                names = sorted(set(old) | set(new))
+                diff = [n for n in names if old.get(n) != new.get(n)]
+                problems.append(
+                    "cases: %d entry(ies) differ: %s"
+                    % (len(diff), ", ".join(diff[:10]) + (" ..." if len(diff) > 10 else "")))
+            else:
+                problems.append("%s: committed %r, regenerated %r"
+                                % (key, committed.get(key), payload[key]))
+        if problems:
+            raise SystemExit(
+                "PARITY CHECK FAILED: the committed fixtures do not match the Python "
+                "host on this commit:\n  " + "\n  ".join(problems) +
+                "\nIf the new values are correct, commit the regenerated file with "
+                "the change that caused it: python numfast-native/ts/test/gen_fixtures.py")
+        print("parity fixtures OK: %d cases match the Python host" % len(payload["cases"]))
+        return
+
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=1, sort_keys=True)

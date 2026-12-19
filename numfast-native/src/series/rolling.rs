@@ -1450,7 +1450,12 @@ mod tests {
             let (vals, pres) = oracle_sum(&src, &valid, w, mp);
             for i in 0..n {
                 assert_eq!(ov[i] == 1, pres[i], "case {case} row {i}");
-                assert_eq!(out[i] as i128, vals[i], "case {case} row {i}");
+                // out is only the sum on present rows; an absent row may hold
+                // anything (the kernel writes 0), so compare the value only
+                // when the oracle says the window is present.
+                if pres[i] {
+                    assert_eq!(out[i] as i128, vals[i], "case {case} row {i}");
+                }
             }
             // mean: exact oracle in the safe range (|total|, k < 2^53)
             let (mout, mov) = run_mean(&src, &valid, w, mp);
@@ -1657,8 +1662,12 @@ mod tests {
         assert_eq!(b.checked_sub(one).unwrap(), a);
         assert!(one.checked_sub(U256::from_u128(2)).is_none());
         assert!(U256([u64::MAX; 4]).checked_add(one).is_none());
-        // 2^128 * 2^64 = 2^192 -> limb 3
-        assert_eq!(b.checked_mul_u64(1u64 << 32).unwrap().0, [0, 0, 0, 1]);
+        // 2^128 * 2^32 = 2^160 -> limb 2 holds 2^32
+        assert_eq!(b.checked_mul_u64(1u64 << 32).unwrap().0,
+                   [0, 0, 1u64 << 32, 0]);
+        // and * 2^32 again reaches 2^192 -> limb 3
+        assert_eq!(b.checked_mul_u64(1u64 << 32).unwrap()
+                    .checked_mul_u64(1u64 << 32).unwrap().0, [0, 0, 0, 1]);
         assert!(U256([0, 0, 0, 1u64 << 63]).checked_mul_u64(2).is_none());
         assert_eq!(U256::square_u128(3).to_f64(), 9.0);
         assert_eq!(U256::square_u128(1u128 << 64).0, [0, 0, 1, 0]);

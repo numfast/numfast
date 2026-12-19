@@ -296,7 +296,10 @@ mod tests {
         let mut bad = ip.clone();
         bad[2] = 1;
         assert_eq!(sssp_csr(&bad, &ix, &w, 0, &mut d, None), BAD_RANGE);
+        // keep indptr monotone and drop only the final offset: the geometry
+        // is inconsistent (indptr[V] != E) -> MALFORMED, not BAD_RANGE.
         let mut short = ip.clone();
+        short[3] = 4;
         short[4] = 4;
         assert_eq!(sssp_csr(&short, &ix, &w, 0, &mut d, None), MALFORMED);
         let mut small = vec![0u32; 2];

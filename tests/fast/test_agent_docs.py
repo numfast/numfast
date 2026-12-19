@@ -67,9 +67,15 @@ def test_packaged_copies_match_canonical():
     # build_py writes into build_lib: build that layout for real in a
     # temp dir (setup.py _vendor_agent_docs) and compare with the canon.
     with tempfile.TemporaryDirectory() as tmp:
+        # On a non-Windows host the tracked Windows DLL cannot be packed under
+        # this host's tag (setup.py refuses by design); this test only checks
+        # the documentation copies, so build the pure flavour there.
+        env = dict(os.environ)
+        if not sys.platform.startswith("win"):
+            env["NUMFAST_WHEEL_NATIVE"] = "0"
         proc = subprocess.run(
             [sys.executable, "setup.py", "build_py", "--build-lib", tmp],
-            cwd=ROOT, capture_output=True, text=True, timeout=900)
+            cwd=ROOT, capture_output=True, text=True, timeout=900, env=env)
         assert proc.returncode == 0, proc.stderr[-2000:]
         pkg = Path(tmp) / "numfast" / "_lib" / "agent"
         for name, canon in MAPPING.items():

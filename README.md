@@ -9,7 +9,7 @@ back. Integer columns are computed exactly in `int32`, NULLs are carried explici
 than as `NaN`, and a query is one lazy chain that a single planner call turns
 into one execution graph.
 
-**Version 0.2.1.** AGPL-3.0-only. Python 3.11+. The native compute kernels are a
+**Version 0.3.0** (unreleased; 0.2.1 is the published release). AGPL-3.0-only. Python 3.11+. The native compute kernels are a
 Rust library shipping for Windows x86-64 and manylinux x86-64.
 
 | | |
@@ -56,7 +56,7 @@ pip install "numfast[gpu]"     # + wgpu, required to execute on the GPU path
 npm install @numfast/kernels   # the same kernels as WebAssembly, Node host only
 ```
 
-`numpy>=1.24` is the only hard dependency.
+`numpy>=1.26.4` is the only hard dependency.
 
 Two native wheels are published at the same version, alongside the sdist:
 
@@ -432,68 +432,48 @@ examples/quickstart.py
 ## Tests and CI
 
 ```bash
-export PYTHONPATH="<repo>/src;<path-to-app-builder>"
+export PYTHONPATH="<repo>/src"      # PowerShell: $env:PYTHONPATH="<repo>/src"
 python -m pytest tests/ -q
 ```
 
-There is one tier: `tests/fast/`, run by default. It has no `heavy` marker and
-no memory-scale cases.
+No app-builder checkout is needed. When the separate Builder package is not
+importable, `tests/conftest.py` registers a stand-in that builds this package's
+own kernel from its `full.toml`; the few tests that need Builder internals
+beyond that skip with a named reason instead of failing. Two tiers: the default
+fast tests, and wall-clock ratio tests marked `heavy` (`-m heavy`).
 
-Measured on the tree this README describes — a `git archive HEAD` extraction
-into an empty directory, with no `build/`, `dist/`, `*.egg-info` or
-`__pycache__` present, and no Rust build product either (Windows, Python
-3.14.6): **772 passed, 4 skipped, 0 failed in 156.20 s**, with the optional
-extras `wgpu` and `psutil` installed. Without `wgpu` the same run is **707
-passed, 5 skipped, 64 failed** — the GPU lanes are load-bearing, not optional.
-Every skip, and why it skips:
+Measured on this tree (Windows 11, CPython 3.14.6, numpy 2.5.1, pandas 3.0.3,
+pyarrow 25.0.1, wgpu 0.31.1, psutil): **2165 passed, 6 skipped, 0 failed in
+446 s**. On **Linux** (WSL2 Ubuntu 24.04, CPython 3.12.3, the native `.so` built
+from this tree, wgpu 0.33): **2144 passed, 27 skipped, 0 failed in 1023 s**, the
+whole suite in ONE process (the checkout sits on `/mnt/c`; the same suite on
+ext4 takes about 4 minutes).
 
-| Skipped | Reason |
-|---|---|
-| `test_ops_null_pattern.py` | one wall-clock ratio assertion, marked `heavy`; run it with `pytest -m heavy`. A ratio on this box is not a property of the engine. |
-| `test_ops_regexp_deferred.py` | needs `duckdb`, which is not a dependency and is not installed |
-| `test_packaging_adapters.py` | one case needs a second wheel venv built first |
-| `test_rng_gate.py` | its R reference implementation is not in the tree |
-| `test_gpu_disclosure.py` | one case skips when `wgpu` is not importable |
+That single-process Linux run used to die with **SIGSEGV** in the native TEXT
+lane, 3 runs out of 3. It does not at this commit. The cause was the optional-ABI
+memos being keyed on the environment (disable flag + DLL path) instead of the
+loaded CDLL: after a `NUMFAST_NATIVE_DISABLE` toggle a fresh CDLL was handed out
+with stale `argtypes`, and on x86-64 Linux every 64-bit pointer crossed the FFI
+as a C `int` -- truncated and sign-extended -- until `text::text_length_scan`
+crashed; Windows survived the same state by pointer-layout luck. S16 re-keyed
+every memo on the CDLL object. Three full single-process Linux runs were made
+in S17 and none crashed, but only the last is clean: the first, on the pre-fix
+snapshot, ended with 70 failed and 47 errors (2027 passed) -- the platform
+assumptions, not a crash. No Linux native artefact is published yet; see
+[docs/INSTALL.md](docs/INSTALL.md).
 
-So two of these are a real coverage hole: the RNG-gate reference and the
-packaging-venv case need material that does not ship. They run in a developer's
-checkout and skip in CI. That is named here rather than hidden behind a green
-line.
+Against an **installed** wheel in a fresh venv, with the test tree copied
+outside the repository: **1503 passed, 82 skipped, 0 failed** (the run needs
+`wgpu` 0.31.1, the binary the calibration profile was measured with; another
+`wgpu` build fails one calibration-provenance test by name, "recalibrate").
+`tests/conftest.py` names every source-only module it leaves out, with the
+reason, at the end of the run.
 
-Against an **installed** wheel in a fresh venv, with the test tree taken from
-the sdist and the package from site-packages, the same suite gives **503 passed,
-5 skipped, 0 failed in 122.76 s**, with 20 test modules left uncollected
-because they read engine source text that an installed package does not lay out
-as a source tree. Each one is named, with its reason, at the end of the run.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) is the full CI: Python
+{3.11, 3.12, 3.14} on Windows and Linux, the Rust unit tests, the Node kernel
+and runtime suites, the real Chrome Worker replay, ABI/census checks and wheel
+build+install checks. Nothing in it needs the unpublished Builder.
 
-On **Linux** (WSL2, Ubuntu 24.04, CPython 3.12) with the native library built
-from its own Corresponding Source and `wgpu` installed, the same checkout gives
-**770 passed, 0 failed, 21 skipped**, every test file in its own process.
-
-In **one** process — `pytest tests/` — it is a different number, and the
-difference is a real defect rather than a test artefact: the run **dies with
-SIGSEGV** in the native TEXT lane, reproducibly, 3 runs out of 3. With that one
-file deselected the single-process run is green: 729 passed, 0 failed, 21
-skipped. The cause is in a frozen component and is not yet fixed; it is written
-up in the report that accompanies this release. No Linux native artefact is
-published; see [docs/INSTALL.md](docs/INSTALL.md).
-
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) has three Windows jobs:
-
-1. **build the wheel, install it into a clean venv, import it** — gating.
-2. **the tests that need nothing but this repository** — gating. The rest build
-   their kernel through `from builder import MAIN`, and `builder` lives in a
-   separate repository whose published `main` is behind what this tree needs, so
-   that job is present, non-gating, and says so in its own step name.
-3. **the whole suite** — non-gating, for the reason above.
-
-There is **no publish workflow in this repository and no `v*` tag trigger**.
-There is no Linux CI job either, and no Linux wheel is published: only a
-Windows binary is committed. A Linux wheel **builds and installs** — measured
-here as `numfast-0.2.1-py3-none-linux_x86_64.whl`, verified by `packaging` and
-by installing it into a clean venv and running the installed-package suite
-(488 passed, 20 skipped) — but the single-process suite run above is not yet
-green, so it is not published.
 
 ---
 

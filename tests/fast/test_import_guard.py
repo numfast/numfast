@@ -22,7 +22,7 @@ def _make_ext(parent, name, toml_body, py_body, lib_files=None):
 
 
 @pytest.mark.fast
-def test_cross_extension_import_rejected(tmp_path):
+def test_cross_extension_import_rejected(tmp_path, real_builder):
     from builder import MAIN
 
     load_extension = MAIN["load_extension"]
@@ -38,7 +38,7 @@ def test_cross_extension_import_rejected(tmp_path):
 
 
 @pytest.mark.fast
-def test_relative_escape_rejected(tmp_path):
+def test_relative_escape_rejected(tmp_path, real_builder):
     from builder import MAIN
 
     load_extension = MAIN["load_extension"]

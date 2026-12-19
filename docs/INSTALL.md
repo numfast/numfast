@@ -1,6 +1,7 @@
 # Installing NumFast — all five channels in one place
 
-**NumFast 0.2.1.** AGPL-3.0-only. This page is the single answer to "how do I
+**NumFast 0.3.0** (current source tree; the artefacts below are the published
+**0.2.1** release). AGPL-3.0-only. This page is the single answer to "how do I
 get this, and what will I actually get". Every statement on it was measured
 against the built artefacts, not against a checkout.
 
@@ -31,9 +32,9 @@ pip install "numfast[mem]"     # + psutil, for process/memory reporting
 
 ### Requirements
 
-- Python **3.11 or newer**. (Only 3.14 has been exercised; see
+- Python **3.11 or newer**. (3.11, 3.12 and 3.14 have been exercised; see
   [What is verified](#what-is-verified) below.)
-- `numpy>=1.24` — the only hard dependency.
+- `numpy>=1.26.4` — the only hard dependency.
 - Everything else is an extra. Without `pandas` the engine still works from
   NumPy; without `pyarrow` the CPU path keeps a NumPy fallback.
 
@@ -198,8 +199,9 @@ public API.
 
 ### **No artefact is published yet. Not supported as an install.**
 
-- There is no release job and no Linux CI job, so nothing is published for you
-  to install.
+- There is no release job, so nothing is published for you to install. CI does
+  build and test the Linux tree (`ci.yml`, ubuntu jobs), but a CI build is not a
+  published artefact.
 - **A portable wheel is now buildable and is built with a real
   `auditwheel repair`**, not by renaming the linux-tagged one.
   `tools/build_manylinux_wheel.sh` is the whole recipe:
@@ -306,27 +308,31 @@ actually run.
 | Corresponding Source rebuilds | `cargo build --release` in the wheel's own `_corresp_src/`, on Linux, no `zig` |
 | npm tarball works | `npm pack`, installed into a clean project, `loadKernels()` + `ssspCsr()` run against the packed tarball |
 | npm browser claim | `esbuild --bundle --platform=browser` against the installed tarball — **fails**, and is documented as unsupported above |
-| Windows suite | installed-wheel run: 503 passed, 5 skipped, 0 failed |
-| Linux suite, checkout, per file | WSL2 Ubuntu 24.04 / CPython 3.12.3, library built from its own Corresponding Source, `wgpu` 0.32.0: **770 passed, 0 failed, 21 skipped**, each file in its own process |
-| Linux suite, checkout, one process | **SIGSEGV**, 3 runs of 3, in the native TEXT lane. With that file deselected: 729 passed, 0 failed, 21 skipped |
+| Windows suite | installed-wheel run (0.3.0, wgpu 0.31.1): 1503 passed, 82 skipped, 0 failed. Measured before the final documentation edits; the checkout suite was re-run on the final tree (2165 passed, 6 skipped, 0 failed) |
+| Linux suite, checkout, one process | WSL2 Ubuntu 24.04 / CPython 3.12.3, `.so` built from this tree, `wgpu` 0.33: **2144 passed, 27 skipped, 0 failed** (S17, final tree). Each file in its own process is no longer needed |
+| Linux TEXT SIGSEGV | **not reproducible at 0.3.0**. Three full single-process runs were made in S17 and none crashed; the FIRST one (pre-fix snapshot) was red -- 70 failed, 47 errors, 2027 passed -- and only the final-tree run is clean (2144 passed, 27 skipped, 0 failed). S16 re-keyed the optional-ABI memos on the CDLL object; the old truncation (`0xffffffffbd5f16c0`, `text::text_length_scan`, 3/3) is recorded in `tests/fast/test_release_blockers.py` |
 | Linux native wheel tag | `py3-none-linux_x86_64`, parsed by `packaging.utils.parse_wheel_filename` and read from the wheel's own `WHEEL`: `Root-Is-Purelib: true`, no `cp3xx` anywhere. The `.so` loads from the extracted wheel through `ctypes` |
 | Linux native wheel installs | clean venv, `pip install` of the built wheel, `numfast.get_kernel()`, and real primitives: RNG (native == numpy fallback), `filter`/`map`/`reduce`, `cumsum`, `unique_inverse` against `np.unique(return_inverse=True)`, bit-identical numpy round-trip |
 | Linux installed-wheel suite | the built wheel installed into a clean venv with `tests/` and `specs-rebuilt/` copied outside the repository: **488 passed, 20 skipped, 0 failed**; 21 source-tree-only modules named, not dropped |
-| AGPL §6 on the Linux wheel | 47 `.rs` present (the crate now has 57), `SHA256SUMS` 53/53 OK against the shipped bytes, and `cargo build --release` in the installed `_corresp_src/` produces an 86-export `.so` on Linux (measured before the S3 rebuild; the wasm surface is now 213) |
+| AGPL §6 on the Linux wheel | 47 `.rs` present (the crate now has 62), `SHA256SUMS` 53/53 OK against the shipped bytes, and `cargo build --release` in the installed `_corresp_src/` produces an 86-export `.so` on Linux (measured before the S3 rebuild; the wasm surface is now 213) |
 | Linux wheel is reproducible from the sdist | a wheel built from the unpacked sdist has 214 entries and all 214 are byte-identical to the one built from the checkout |
 
 **Not verified, and therefore not claimed anywhere:**
 
-- **Python 3.11, 3.12 and 3.13.** `pyproject.toml` says `>=3.11` and the wheels
-  carry `py3`, so pip will install them on those versions — but the suite has
-  only ever been run on 3.14.
+- **The full suite on Python 3.11 and 3.12 (Windows) / 3.11 and 3.14 (Linux).**
+  `pyproject.toml` says `>=3.11`. The S17 matrix ran a real-compute smoke
+  (filter, group, join, reduce, rolling, unique, pandas/Arrow round trips,
+  all oracle-checked) on 3.11, 3.12 and 3.14 on Windows and on 3.12 on Linux,
+  and the full suite on 3.14 (Windows) and 3.12 (Linux). Every other
+  interpreter/platform pair is installed but not fully run.
 - **macOS.** No macOS artefact is built or tested. pip falls back to the sdist,
   which builds the native library from source on the user's machine; nothing
   beyond that is known here.
-- **Any browser.**
-- **A published Linux native wheel.** It builds, installs and passes the
-  installed-package suite, but the single-process suite run above is not green,
-  so it is not published.
+- **Browsers beyond the Worker replay.** The NFIX conformance set is replayed
+  in a real Chrome Worker on Windows and Linux (S17); other browsers are not
+  tested.
+- **A published Linux native wheel.** It builds and the single-process suite is
+  green at 0.3.0, but S17 published nothing; publishing stays a manual step.
 
 ---
 

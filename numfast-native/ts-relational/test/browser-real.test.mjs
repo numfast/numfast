@@ -19,13 +19,31 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NATIVE = join(HERE, "..", ".."); // numfast-native
 const DEV_ENV = join(NATIVE, "..", ".."); // the dev-env root (holds develop/)
-const TOOLS = join(DEV_ENV, "develop", "mne-notch-demo", "node_modules");
 
-const ESBUILD = join(TOOLS, "@esbuild", "win32-x64", "esbuild.exe");
+// The JS deps (playwright-core, esbuild) live either in this package's own
+// node_modules (what CI installs) or in the dev-env's demo project (what a
+// developer machine happens to have). First directory that has
+// playwright-core wins; nothing is assumed about the platform.
+const TOOLS = [
+  process.env.NUMFAST_JS_DEPS,
+  join(HERE, "..", "node_modules"),
+  join(DEV_ENV, "develop", "mne-notch-demo", "node_modules"),
+].filter(Boolean).find((p) => existsSync(join(p, "playwright-core")));
+
+const ESBUILD = TOOLS && [
+  join(TOOLS, "@esbuild", `${process.platform}-${process.arch}`,
+    process.platform === "win32" ? "esbuild.exe" : "esbuild"),
+  join(TOOLS, "esbuild", "bin", "esbuild"),
+].find((p) => existsSync(p));
+
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].filter(Boolean);
 
 const MIME = {
@@ -37,7 +55,7 @@ const MIME = {
 test("S7: the Worker-backed runtime runs the full NFIX set in Chrome",
   { timeout: 300000 }, async (t) => {
     const chrome = CHROME_CANDIDATES.find((p) => existsSync(p));
-    if (chrome === undefined || !existsSync(ESBUILD) || !existsSync(TOOLS)) {
+    if (chrome === undefined || !ESBUILD || !TOOLS) {
       t.skip("no Chrome/esbuild/playwright on this machine: " +
         "the real-browser check cannot run here (Node tests are not a substitute)");
       return;

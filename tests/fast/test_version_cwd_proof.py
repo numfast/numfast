@@ -163,10 +163,17 @@ def test_real_wheel_import_ignores_cwd_egginfo(tmp_path):
     """
     whl_dir = tmp_path / "whl"
     whl_dir.mkdir()
+    # A checkout holds the tracked Windows DLL; on a non-Windows host
+    # setup.py refuses to pack it under this host's tag (by design), so ask
+    # for the pure wheel. This test is about the version metadata, not the
+    # native binary.
+    env = dict(os.environ)
+    if not sys.platform.startswith("win"):
+        env["NUMFAST_WHEEL_NATIVE"] = "0"
     b = subprocess.run(
         [sys.executable, "-m", "pip", "wheel", "--no-deps", "-w",
          str(whl_dir), str(REPO)],
-        capture_output=True, text=True, timeout=900,
+        capture_output=True, text=True, timeout=900, env=env,
     )
     assert b.returncode == 0, b.stderr[-2000:]
     wheels = sorted(whl_dir.glob("numfast-*.whl"))

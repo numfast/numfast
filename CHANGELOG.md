@@ -24,6 +24,27 @@ publish anything by itself.
 
 ---
 
+## 0.3.0 — unreleased
+
+The version after the published 0.2.1. 0.2.1 stays on PyPI as the older public
+facade; this tree carries the API additions that were never in it (`nf.join`,
+composite `group([...])`, `nf.tensor`/`nf.kernel`/`nf.graph`, the int64 join
+lanes) and the grown kernel surface (213 `nf_*` exports, ABI generation 1).
+Minor, not patch: pre-1.0 SemVer gives new functionality the minor slot, and a
+patch number would keep the "same version, different code" trap that made the
+PyPI page and a checkout indistinguishable.
+
+Every mirror of the version (`numfast-native/Cargo.toml`,
+`numfast-native/ts/package.json`, `@numfast/kernels` inside `@numfast/core`)
+moves with `pyproject.toml`; `numfast-native/ts/build.mjs` refuses to build if
+they disagree. Not published: publishing is a manual step.
+
+### Changed
+
+- The NumPy floor is `numpy>=1.26.4`, the lowest version tested, instead of
+  the declared-but-never-tested `>=1.24` (which has no wheels for the
+  Python 3.12+ interpreters this project supports).
+
 ## 0.2.1 — 2026-10-05
 
 The first release of the current generation: a columnar engine with a Rust

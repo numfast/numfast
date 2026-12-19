@@ -1,21 +1,32 @@
 # Copyright (c) 2026 NumFast
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Shared helpers for the Window native tests: fresh DLL + PE exports.
+"""Shared helpers for the Window native tests: fresh native library + exports.
 
-The Window production path is the Rust kernels inside the freshly built
-`numfast_native.dll`. The repository also carries an older committed DLL under
-`src/numfast/_native/`, and discovery prefers the package-relative copy, so a
-test that trusted the default would exercise a stale binary. These helpers pin
-`NUMFAST_NATIVE_DLL` to the NEWEST build-tree binary instead.
+The Window production path is the Rust kernels inside the freshly built native
+library (`numfast_native.dll` on Windows, `libnumfast_native.so` on Linux). The
+repository also carries an older committed DLL under `src/numfast/_native/`,
+and discovery prefers the package-relative copy, so a test that trusted the
+default would exercise a stale binary. These helpers pin `NUMFAST_NATIVE_DLL`
+to the NEWEST build-tree binary instead.
+
+The binary NAME is derived from the platform, never a list of candidates: a
+Linux checkout also holds the tracked Windows DLL, and loading it is an
+`invalid ELF header` at best (measured in the S17 Linux run, 47 errors).
 """
 import importlib.util
 import os
 import struct
+import sys
 from pathlib import Path
 
 import pytest
 
-_DLL_NAME = "numfast_native.dll"
+if sys.platform.startswith("win"):
+    _DLL_NAME = "numfast_native.dll"
+elif sys.platform == "darwin":
+    _DLL_NAME = "libnumfast_native.dylib"
+else:
+    _DLL_NAME = "libnumfast_native.so"
 
 
 def repo_root():
@@ -24,7 +35,7 @@ def repo_root():
 
 
 def fresh_dll():
-    """The newest numfast_native.dll that actually exports the rolling ABI.
+    """The newest native library that actually exports the rolling ABI.
 
     Newest by mtime among the cargo build tree AND the package copy: a stale
     binary that predates the Window FFI would make these tests vacuous, so a
@@ -39,14 +50,15 @@ def fresh_dll():
     cands.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     for cand in cands:
         try:
-            if "nf_rolling_sum_i32" in pe_exports(cand):
+            if "nf_rolling_sum_i32" in exports(cand):
                 return cand
         except (OSError, ValueError):
             continue
     pytest.skip(
-        "no numfast_native.dll with the Window rolling ABI found: build it "
-        "with `cargo build --release --target x86_64-pc-windows-gnu` (run "
-        "cargo from numfast-native/ so its linker shim applies)")
+        "no %s with the Window rolling ABI found: build it with "
+        "`cargo build --release` from numfast-native/ "
+        "(Windows adds --target x86_64-pc-windows-gnu so its linker shim applies)"
+        % _DLL_NAME)
 
 
 @pytest.fixture(scope="module")
@@ -60,6 +72,36 @@ def fresh_native_dll():
         os.environ.pop("NUMFAST_NATIVE_DLL", None)
     else:
         os.environ["NUMFAST_NATIVE_DLL"] = old
+
+
+def exports(path):
+    """Sorted export names of a native library, PE or ELF."""
+    return pe_exports(path) if str(path).endswith(".dll") else elf_exports(path)
+
+
+def elf_exports(path):
+    """Sorted defined dynamic-symbol names of an ELF64 shared object."""
+    d = Path(path).read_bytes()
+    if d[:4] != b"ELF" or d[4] != 2:
+        raise ValueError(f"{path}: not an ELF64 file")
+    shoff = struct.unpack_from("<Q", d, 0x28)[0]
+    shentsize = struct.unpack_from("<H", d, 0x3A)[0]
+    shnum = struct.unpack_from("<H", d, 0x3C)[0]
+    secs = [struct.unpack_from("<IIQQQQIIQQ", d, shoff + i * shentsize)
+            for i in range(shnum)]
+    names = []
+    for sec in secs:
+        if sec[1] != 11:  # SHT_DYNSYM
+            continue
+        _, _, _, _, offset, size, link, _, _, entsize = sec
+        str_off = secs[link][4]
+        for o in range(offset, offset + size, entsize or 24):
+            st_name, _, _, st_shndx = struct.unpack_from("<IBBH", d, o)
+            if st_shndx == 0 or not st_name:
+                continue
+            end = d.index(b"\0", str_off + st_name)
+            names.append(d[str_off + st_name:end].decode())
+    return sorted(names)
 
 
 def pe_exports(path):

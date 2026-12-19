@@ -3,42 +3,38 @@
 #
 # WHAT THIS CI IS, STATED PLAINLY
 #
-# Job 1 `package-and-import`  -- GATING. Verified green on windows-latest
-#   (Python 3.14). Builds the wheel, installs it into a clean venv, and
-#   imports it. Proves the published artefact is importable at all.
+# Every job runs from SOURCE. No job needs the app-builder repository: the
+# test suite's conftest registers a `builder` stand-in whenever the real
+# package is not importable, and tests that need Builder internals beyond
+# MAIN["build"] skip with a named reason instead of failing.
 #
-# Job 2 `core-suite-no-builder` -- GATING. Verified green on windows-latest
-#   (Python 3.14). Runs the 223 tests that need nothing but this repository on
-#   PYTHONPATH. See the file list and WHY it is a subset, below.
+# Jobs (all gating):
+#   abi-artifacts   census vs the three artefacts it governs: Windows DLL,
+#                   Linux SO and the WASM (built here, never committed).
+#   rust-tests      the crate's own 95 unit tests, release profile.
+#   python          full suite, {ubuntu, windows} x {3.11, 3.12, 3.14}.
+#                   On ubuntu the SO is built from this tree first. On a
+#                   host without a WebGPU adapter the GPU-dependent test
+#                   modules SKIP (conftest probes once); they never fail
+#                   for lack of a GPU.
+#   node-kernels    @numfast/kernels, Node 22 and 24.
+#   node-core       @numfast/core against the kernels tarball packed here.
+#   browser-worker  the real Chrome Worker NFIX replay (playwright-core).
+#   wheel           build a wheel, prove it contains THIS tree's binary and
+#                   modules (tools/release_check.py), install it in a clean
+#                   venv and compute through it, on Windows and Linux.
+#   perf-gates      the heavy wall-clock gate plus the benchmark scripts;
+#                   their output is archived as an artifact.
 #
-# Job 3 `full-suite` -- NOT GATING (`continue-on-error: true`). Runs the whole
-#   suite. It cannot gate today for a reason that has nothing to do with this
-#   repository: most tests build their kernel through `from builder import
-#   MAIN`, and `builder` ships in a SEPARATE repository
-#   (github.com/numfast/app-builder). The commit this tree needs is `7ca4a37`,
-#   which is 11 commits PAST the published `main` (`65f6cfb`) and is therefore
-#   not fetchable by CI. Measured 2026-10-04: cloning published `main` and
-#   running the suite gives 450 errors, `ModuleNotFoundError: No module named
-#   '_lib'`. When app-builder is published at or past `7ca4a37`, delete the
-#   `continue-on-error: true` line and this job starts gating.
+# WHERE THIS WAS MEASURED
+# The commands below were run before being written here on Windows 11
+# (Python 3.11/3.12/3.14, Node 26) and WSL2 Ubuntu 24.04 (Python 3.12,
+# Node 22, Chrome 159): full suite green on both platforms, 243 kernel and
+# 217 core Node tests, the real Chrome Worker test, and the wheel checks.
+# A GitHub-hosted runner is not the machine that measured it; the jobs are
+# written to skip (not fail) where a runner lacks a GPU or a browser.
 #
-# WHY NO LINUX JOB
-# Only a Windows binary is committed: `src/numfast/_native/numfast_native.dll`.
-# There is no `.so` in the tree. Measured 2026-10-05 on WSL2 / Ubuntu 24.04 /
-# CPython 3.12 with the native library disabled (`NUMFAST_NATIVE_DISABLE=1`) and
-# only numpy/pandas/pyarrow/pytest installed: 74 failed, 664 passed, 38 skipped
-# -- the GPU lanes (no `wgpu`) and the native lanes are both load-bearing, not
-# optional. With the native library built from its own Corresponding Source and
-# `wgpu` installed the same suite gives 10 failed, 729 passed, 37 skipped, the
-# residual being 8 native-lane tests plus 2 timing-sensitive ones. A Linux job
-# would be red on its first run either way, and a CI file that fails is worse
-# than no CI. Add Linux when a Linux build of the native library is committed,
-# its failures are fixed, and its suite run has been observed green.
-#
-# WHY PYTHON 3.14 ONLY
-# `pyproject.toml` declares `requires-python = ">=3.11"`, but 3.14 is the only
-# version this suite has actually been observed on. Claiming 3.11-3.13 in CI
-# without having run them would be a claim nobody checked.
+# NOTHING HERE PUBLISHES. There is no tag trigger and no publish step.
 
 name: ci
 
@@ -48,78 +44,263 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  # The suite must never depend on a developer machine's dev-env path.
+  PYTHONPATH: src
+
 jobs:
-  package-and-import:
-    name: package + import (windows, python 3.14)
-    runs-on: windows-latest
+  abi-artifacts:
+    name: ABI census vs DLL/SO/WASM (ubuntu)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
-      - name: Install build + runtime deps
-        run: python -m pip install --upgrade pip wheel build
-      - name: Build the wheel and sdist
-        run: python -m build
-      - name: Install the built wheel into a clean venv and import it
+          python-version: "3.12"
+      - name: Rust toolchain + wasm target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add wasm32-unknown-unknown
+      - name: Build the Linux SO and the WASM
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml --release
+          cargo build --manifest-path numfast-native/Cargo.toml \
+            --target wasm32-unknown-unknown --release
+          mkdir -p numfast-native/ts/dist
+          # --manifest-path numfast-native/Cargo.toml makes the target directory
+          # numfast-native/target, not ./target (verified with cargo metadata).
+          cp numfast-native/target/wasm32-unknown-unknown/release/numfast_native.wasm \
+             numfast-native/ts/dist/
+          cp numfast-native/target/release/libnumfast_native.so \
+             src/numfast/_native/
+      - name: Every artefact exports exactly the census surface
+        run: python tools/release_check.py --artifacts
+
+  rust-tests:
+    name: Rust unit tests (ubuntu, release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release and debug builds, then the unit tests
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml --release
+          cargo build --manifest-path numfast-native/Cargo.toml
+          cargo test --manifest-path numfast-native/Cargo.toml --release
+
+  python:
+    name: python ${{ matrix.python }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build the Linux SO (ubuntu only)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml --release
+          cp numfast-native/target/release/libnumfast_native.so \
+             src/numfast/_native/
+      - name: Test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # wgpu is PINNED to the only verified binary: the shipped calibration
+          # profile is tied to wgpu_native-release.dll 0.31.1, and the
+          # provenance test fails by name ("recalibrate") on any other build.
+          # 0.33.0 is uncalibrated and deliberately not in this gating matrix.
+          python -m pip install numpy pandas pyarrow pytest psutil "wgpu==0.31.1"
+      - name: Full suite (source checkout, no app-builder needed)
+        run: python -m pytest tests -q -p no:cacheprovider
+
+  node-kernels:
+    name: "@numfast/kernels (ubuntu, node ${{ matrix.node }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Rust toolchain + wasm target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add wasm32-unknown-unknown
+      - name: Build the wasm32 artefact (a build product, never committed)
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml \
+            --target wasm32-unknown-unknown --release
+          mkdir -p numfast-native/ts/dist
+          cp numfast-native/target/wasm32-unknown-unknown/release/numfast_native.wasm \
+             numfast-native/ts/dist/
+      - name: Build the JS wrapper and run its tests
+        working-directory: numfast-native/ts
+        run: |
+          npm ci --no-audit --no-fund
+          node build.mjs
+          npm test
+      # --- the Python half of "parity with Python" ------------------------
+      # Without this step the job only proves the .wasm matches a fixture that
+      # an earlier commit wrote. With it, the fixture is re-derived on THIS
+      # commit from the Python host (the Linux SO built here) and must come out
+      # unchanged. `--check` compares the behaviour-bearing keys (cases,
+      # tolerance) rather than the whole file, because the file also records
+      # the host that last wrote it (python, numpy, DLL/SO path).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the Linux SO the Python fixture host loads
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml --release
+          cp numfast-native/target/release/libnumfast_native.so \
+             src/numfast/_native/
+      - name: Install the Python deps the fixture generator needs
+        run: python -m pip install --upgrade pip numpy
+      - name: The committed parity fixtures must match the Python host on this commit
+        run: python numfast-native/ts/test/gen_fixtures.py --check
+
+  node-core:
+    name: "@numfast/core (ubuntu, node 22)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Rust toolchain + wasm target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add wasm32-unknown-unknown
+      - name: Build the kernels package from this tree
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml \
+            --target wasm32-unknown-unknown --release
+          mkdir -p numfast-native/ts/dist
+          cp numfast-native/target/wasm32-unknown-unknown/release/numfast_native.wasm \
+             numfast-native/ts/dist/
+          cd numfast-native/ts
+          npm ci --no-audit --no-fund
+          node build.mjs
+          npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install it into the runtime and run its tests
+        working-directory: numfast-native/ts-relational
+        run: |
+          npm install --no-save --install-links --no-audit --no-fund \
+            "$RUNNER_TEMP"/numfast-kernels-*.tgz
+          npm run build
+          npm test
+
+  browser-worker:
+    name: real Chrome Worker NFIX replay (ubuntu, node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Rust toolchain + wasm target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add wasm32-unknown-unknown
+      - name: Build the kernels package from this tree
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml \
+            --target wasm32-unknown-unknown --release
+          mkdir -p numfast-native/ts/dist
+          cp numfast-native/target/wasm32-unknown-unknown/release/numfast_native.wasm \
+             numfast-native/ts/dist/
+          cd numfast-native/ts
+          npm ci --no-audit --no-fund
+          node build.mjs
+          npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install the runtime, esbuild and playwright-core, then replay in Chrome
+        working-directory: numfast-native/ts-relational
+        run: |
+          npm install --no-save --install-links --no-audit --no-fund \
+            "$RUNNER_TEMP"/numfast-kernels-*.tgz esbuild playwright-core
+          npm run build
+          node --test test/browser-real.test.mjs
+
+  wheel:
+    name: wheel contains this tree, installs and computes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the Linux SO (ubuntu only)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --manifest-path numfast-native/Cargo.toml --release
+          cp numfast-native/target/release/libnumfast_native.so \
+             src/numfast/_native/
+          # A checkout also carries the tracked Windows DLL; setup.py refuses
+          # to pack it under a Linux tag (by design), so stage only the SO.
+          rm -f src/numfast/_native/*.dll
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip wheel . --no-deps -w wheelhouse
+      - name: The wheel is not stale and carries the census ABI
+        run: |
+          python tools/release_check.py --artifacts
+          python tools/release_check.py --dist wheelhouse
+      - name: Install into a clean venv and compute through it
+        shell: bash
         run: |
           python -m venv .venv-wheel
-          .\.venv-wheel\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv-wheel\Scripts\python.exe -m pip install dist\numfast-*.whl
-          .\.venv-wheel\Scripts\python.exe -c "import numfast, numpy; print('numfast', numfast.__version__, '| numpy', numpy.__version__)"
-      - name: Clean up
-        if: always()
-        run: Remove-Item -Recurse -Force .venv-wheel -ErrorAction SilentlyContinue
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            PY=.venv-wheel/Scripts/python.exe
+          else
+            PY=.venv-wheel/bin/python
+          fi
+          "$PY" -m pip install --upgrade pip
+          "$PY" -m pip install wheelhouse/numfast-*.whl
+          "$PY" -c "import numfast as nf, numpy as np; \
+            s = nf.from_numpy(np.array([3, 1, 2], dtype=np.int32)); \
+            assert np.array_equal(np.sort(np.asarray(s.to_numpy())), [1, 2, 3]); \
+            print(nf.__version__, nf.native_info())"
 
-  core-suite-no-builder:
-    name: core suite, no Builder required (windows, python 3.14)
-    runs-on: windows-latest
+  perf-gates:
+    name: performance gates (ubuntu)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
-      - name: Install test deps
-        run: python -m pip install --upgrade pip numpy pandas pyarrow pytest
-      - name: Run the Builder-free subset
-        # The native DLL is committed, so nothing has to be compiled here.
-        # Every file listed was measured green on a clean clone with ONLY
-        # `src` on PYTHONPATH (223 passed, 2 skipped, 2026-10-05). The other
-        # 47 test files request the `kernel` fixture, which does
-        # `from builder import MAIN` -- job 3 below.
+          python-version: "3.12"
+      - name: Build the Linux SO
         run: |
-          pytest -q -p no:cacheprovider `
-            tests/fast/test_calibration_profile_memo.py `
-            tests/fast/test_consumer_is_null.py `
-            tests/fast/test_consumer_silent_regressions.py `
-            tests/fast/test_consumer_sort_null_parity.py `
-            tests/fast/test_consumer_surface.py `
-            tests/fast/test_ops_gpu_lookup.py `
-            tests/fast/test_ops_gpu_resident_accum.py `
-            tests/fast/test_ops_gpu_scan.py `
-            tests/fast/test_ops_lookup.py `
-            tests/fast/test_ops_lookup_api.py `
-            tests/fast/test_ops_panic_safety.py `
-            tests/fast/test_ops_segmented.py `
-            tests/fast/test_packaging_adapters.py `
-            tests/fast/test_rng_gate.py
-
-  full-suite:
-    name: full suite (needs unpublished app-builder -- NOT gating)
-    runs-on: windows-latest
-    # See the header. Remove this line once app-builder is published at or
-    # past 7ca4a37; until then this job reports, it does not gate.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+          cargo build --manifest-path numfast-native/Cargo.toml --release
+          cp numfast-native/target/release/libnumfast_native.so \
+             src/numfast/_native/
+      - name: Test dependencies
+        run: python -m pip install numpy pandas pyarrow pytest psutil
+      - name: Heavy gate
+        # Wall-clock ratio assertions are marked heavy; on a shared runner their
+        # outcome depends on the host, so a red here is a measurement, not a
+        # verdict. The correctness gates are in the `python` jobs.
+        continue-on-error: true
+        run: python -m pytest tests -q -p no:cacheprovider -m heavy
+      - name: Benchmark scripts (numbers archived, not asserted)
+        run: |
+          mkdir -p bench
+          python tests/fast/bench_isin_node.py          > bench/bench_isin_node.txt 2>&1
+          python tests/fast/bench_regex_replace_p0.py    > bench/bench_regex_replace_p0.txt 2>&1
+          tail -n 5 bench/*.txt
+      - uses: actions/upload-artifact@v4
         with:
-          python-version: "3.14"
-      - name: Install test deps
-        run: python -m pip install --upgrade pip numpy pandas pyarrow pytest
-      - name: Fetch app-builder (currently too old to satisfy this tree)
-        run: git clone --depth 1 https://github.com/numfast/app-builder.git ../app-builder
-      - name: Run the whole fast suite
-        env:
-          PYTHONPATH: ${{ github.workspace }}\src;${{ github.workspace }}\..\app-builder
-        run: pytest tests/ -q -p no:cacheprovider
+          name: bench-results
+          path: bench/

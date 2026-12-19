@@ -364,7 +364,7 @@ def _random_cases(rng, agg, dt, count=8, n=40):
 # ------------------------------------------------------------------ tests
 
 def test_export_table_has_every_rolling_symbol(lib):
-    names = set(nr.pe_exports(DLL))
+    names = set(nr.exports(DLL))
     missing = sorted(set(ROLLING_SIG) - names)
     assert not missing, f"missing rolling exports: {missing}"
     assert len([n for n in names if n.startswith("nf_rolling_")]) == len(ROLLING_SIG)

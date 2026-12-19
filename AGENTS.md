@@ -34,9 +34,9 @@ is the exact surface and `KNOWN_LIMITATIONS.md` is what is not supported.
 
 ## Running against a checkout
 
-The PyPI package 0.2.1 is an older facade with the same version
-string; `nf.join` and composite `group([...])` exist only in the
-checkout:
+The PyPI package 0.2.1 is an older facade with a different version
+string (0.2.1 published vs 0.3.0 checkout); `nf.join` and composite
+`group([...])` exist only in the checkout:
 
     export PYTHONPATH="<repo>/src"      # PowerShell: $env:PYTHONPATH="<repo>/src"
     python examples/quickstart.py

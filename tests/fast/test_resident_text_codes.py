@@ -256,6 +256,7 @@ def test_parallel_copy_alias_equivalence_and_freshness(monkeypatch):
 
 
 @pytest.mark.fast
+@pytest.mark.heavy  # wall-clock ratio: not a property of a shared runner
 def test_parallel_copy_above_threshold_actually_parallel(monkeypatch):
     """Above-threshold sizes (>= 8 MB) must take the parallel branch:
     with NUMFAST_THREADS=8 a 10M-element int64 copy is measurably

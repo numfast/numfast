@@ -60,7 +60,7 @@ and `numfast-native/` are not:
 
 ```bash
 python -m venv .venv-wheel
-.\.venv-wheel\Scripts\python.exe -m pip install numfast-0.2.1-py3-none-win_amd64.whl[pandas,test]
+.\.venv-wheel\Scripts\python.exe -m pip install numfast-*.whl[pandas,test]
 # unpack the sdist (or copy tests/ + specs-rebuilt/) OUTSIDE the repository tree
 .\.venv-wheel\Scripts\python.exe -m pytest <that-dir>/tests -q
 ```

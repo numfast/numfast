@@ -12,24 +12,29 @@ neither holds: ``builder`` is absent, and APP_DIR names no engine. That is
 why the artefact this repository ships had never been tested -- the suite
 could not be pointed at it.
 
-When ``numfast`` resolves outside this checkout's ``src/``, conftest:
+When ``numfast`` resolves outside this checkout's ``src/``, OR when the
+``builder`` package cannot be imported at all (a clean CI checkout without the
+separate app-builder repository), conftest:
 
-* registers a ``builder`` stand-in whose ``MAIN["build"]`` returns the
-  installed package's own kernel. An installed package resolves its fork root
-  from ``numfast/full.toml`` beside ``numfast/_ext/``, so the application
-  directory is not an input it can accept -- hence the installed kernel is
-  preferred over the path. The stand-in rebuilds per call rather than sharing
-  the singleton: two modules install a pyarrow blocker and then assert the
-  Arrow-less build refuses, and a shared kernel would quietly satisfy them
-  with the Arrow-enabled one;
+* registers a ``builder`` stand-in whose ``MAIN["build"]`` returns this
+  package's own kernel. An installed package resolves its fork root from
+  ``numfast/full.toml`` beside ``numfast/_ext/``, so the application directory
+  is not an input it can accept -- hence the kernel is preferred over the
+  path. The stand-in rebuilds per call rather than sharing the singleton: two
+  modules install a pyarrow blocker and then assert that the Arrow-less build
+  refuses, and a shared kernel would quietly satisfy them with the
+  Arrow-enabled one;
 * leaves the modules listed in ``SOURCE_ONLY`` uncollected, and says why at the
   end of the run. Those read engine source text or import engine internals as
   top-level packages, neither of which exists in an installed wheel -- which
   does ship that source, at ``numfast/_ext/``. Repointing them is a per-module
   change; until then they are named rather than left to fail obscurely.
 
-In a checkout none of this engages: ``builder`` stays the real Builder, every
-module is collected, and the run is the run that was measured before.
+With the real ``builder`` package importable and a source checkout, none of
+this engages: ``builder`` stays the real Builder, every module is collected,
+and the run is the run that was measured before. Tests that need Builder
+internals beyond ``MAIN["build"]`` request the ``real_builder`` fixture and
+skip (loudly) under the stand-in instead of failing with a KeyError.
 """
 
 import sys
@@ -46,11 +51,54 @@ _CHECKOUT_SRC = (Path(__file__).resolve().parents[1] / "src").resolve()
 #: against an installed package. Keyed by test module file name; empty of
 #: effect in a checkout.
 SOURCE_ONLY = {
+    "test_agent_docs.py": (
+        "reads docs/ from the checkout root"),
+    "test_body_dict_lanes.py": (
+        "imports engine internals as top-level packages (`Storage`)"),
+    "test_doc_counters.py": (
+        "reads docs/ from the checkout root"),
+    "test_doc_gpu_residency.py": (
+        "reads docs/ from the checkout root"),
+    "test_isin_node.py": (
+        "imports engine internals as top-level packages (`Drivers`)"),
+    "test_join_version.py": (
+        "reads the Join Extension manifest from src/"),
+    "test_ops_groupby_budget_reason.py": (
+        "reads src/Drivers/CPU/_lib/groupindex.py as a reference"),
+    "test_ops_lookup_hash_probe.py": (
+        "reads src/Drivers/CPU/_lib/native_cpu.py source text"),
+    "test_spec_refs.py": (
+        "reads docs/ and the error-contract text from the checkout"),
+    "test_standalone_native_discovery.py": (
+        "asserts the checkout's native discovery paths (src/, target/)"),
+    "test_thread_safety.py": (
+        "imports engine internals as top-level packages (`Drivers`)"),
+    "test_unique_native_gate.py": (
+        "spies on the native CPU module loaded from src/"),
     "test_calibration_guards.py": (
         "reads the Planner's routing source text (calibrate.py / planner.py)"),
     "test_calibration_profile_memo.py": (
         "imports the engine as a top-level package (`from _lib.calibrate`) "
         "and reads calibration.toml through the checkout root"),
+    "test_columnar_io.py": (
+        "reads the ColumnarIO Extension source text from src/Storage/"),
+    "test_group_parity.py": (
+        "loads numfast-native/ts-relational/test/nfix.py from the checkout"),
+    "test_ir_canonical.py": (
+        "imports engine internals as top-level packages (`Semantic`)"),
+    "test_native_abi_handshake.py": (
+        "imports the CPU driver's `_lib` as a top-level package"),
+    "test_nfix_conformance.py": (
+        "loads numfast-native/ts-relational/test/nfix.py from the checkout"),
+    "test_rolling_native.py": (
+        "loads src/Drivers/CPU/_lib/native_cpu.py by path for its reference "
+        "implementation"),
+    "test_sharded_selection.py": (
+        "loads src/Relational/Join/_lib/native.py by path as a reference "
+        "implementation"),
+    "test_version_cwd_proof.py": (
+        "reads the checkout's pyproject.toml / setup.py to prove version "
+        "resolution"),
     "test_consumer_is_null.py": (
         "reads Extension source text from src/Semantic/TableExpr/_lib/"),
     "test_consumer_silent_regressions.py": (
@@ -151,7 +199,19 @@ def _install_builder_stand_in():
     sys.modules["builder"] = mod
 
 
-if INSTALLED:
+def _builder_importable():
+    """True when the real app-builder package is on sys.path."""
+    try:
+        import builder  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+#: True when `builder` is conftest's stand-in, not the real app-builder.
+BUILDER_IS_STAND_IN = INSTALLED or not _builder_importable()
+
+if BUILDER_IS_STAND_IN:
     _install_builder_stand_in()
 
 
@@ -177,6 +237,22 @@ def installed_kernel():
     return numfast.get_kernel()
 
 
+@pytest.fixture(scope="session")
+def real_builder():
+    """The real app-builder package, or a loud skip under the stand-in.
+
+    Tests that need Builder internals beyond ``MAIN["build"]`` (the import
+    guard, for example) cannot be satisfied by the stand-in; skipping with a
+    reason is honest, a KeyError is not.
+    """
+    import builder
+    if getattr(builder, "__numfast_conftest_stand_in__", False):
+        pytest.skip(
+            "needs the real app-builder package; conftest is using its "
+            "stand-in because builder is not importable here")
+    return builder
+
+
 def pytest_ignore_collect(collection_path, config):
     """Leave the SOURCE_ONLY modules out of an installed-package run.
 
@@ -194,12 +270,64 @@ def pytest_ignore_collect(collection_path, config):
 
 
 def pytest_collection_modifyitems(config, items):
-    if config.option.markexpr.strip():
-        return
-    skip_heavy = pytest.mark.skip(reason="heavy: run explicitly with pytest -m heavy")
-    for item in items:
-        if "heavy" in item.keywords:
-            item.add_marker(skip_heavy)
+    if not config.option.markexpr.strip():
+        skip_heavy = pytest.mark.skip(reason="heavy: run explicitly with pytest -m heavy")
+        for item in items:
+            if "heavy" in item.keywords:
+                item.add_marker(skip_heavy)
+    if not _gpu_adapter_available():
+        skip_gpu = pytest.mark.skip(
+            reason="no WebGPU adapter (or wgpu) on this host: GPU-dependent module "
+                   "skipped; the CPU fallback tests still run")
+        for item in items:
+            if _module_needs_gpu(item):
+                item.add_marker(skip_gpu)
+
+
+#: A module needs a real GPU adapter when its source executes the GPU driver
+#: or imports wgpu directly. Read once per module, not per test.
+_GPU_SOURCE_MARKERS = ("gpu_execute", "import wgpu", "from wgpu", "fused_api")
+_gpu_module_cache = {}
+#: None = not probed yet; True/False = adapter usable.
+_gpu_probe = None
+
+
+def _module_needs_gpu(item):
+    path = Path(str(item.fspath))
+    if path.suffix != ".py":
+        return False
+    cached = _gpu_module_cache.get(path)
+    if cached is None:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        cached = any(m in text for m in _GPU_SOURCE_MARKERS)
+        _gpu_module_cache[path] = cached
+    return cached
+
+
+def _gpu_adapter_available():
+    """Cheap probe, once per run: can a GPU-backed test actually dispatch?
+
+    `NUMFAST_TEST_NO_GPU=1` forces the no-adapter path so the skip logic itself
+    can be exercised on a GPU host.
+    """
+    global _gpu_probe
+    if _gpu_probe is not None:
+        return _gpu_probe
+    import os
+    if os.environ.get("NUMFAST_TEST_NO_GPU") == "1":
+        _gpu_probe = False
+        return False
+    try:
+        import wgpu  # noqa: F401
+        import numfast
+        caps = numfast.gpu_capabilities()
+        _gpu_probe = bool(caps.get("ops"))
+    except Exception:
+        _gpu_probe = False
+    return _gpu_probe
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):

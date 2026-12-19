@@ -3,7 +3,7 @@
 Everything here was run against this tree. Where a claim is a count, the count is
 asserted in the test suite rather than maintained by hand.
 
-Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
+Version 0.3.0 (unreleased; 0.2.1 is the published release) · Python 3.11+ · AGPL-3.0-only.
 
 ---
 

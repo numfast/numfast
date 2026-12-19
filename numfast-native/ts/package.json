@@ -1,6 +1,6 @@
 {
   "name": "@numfast/kernels",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "NumFast compute kernels compiled to WebAssembly: 213 functions, one memory, no imports. Portable kernel library, not a compute core.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -53,6 +53,7 @@
     "test:packed": "node scripts/packed-smoke.mjs",
     "abi": "node build.mjs --check-only",
     "prepack": "node build.mjs && node corresp-src.mjs",
+    "prepublishOnly": "node build.mjs && python ../../tools/release_check.py --artifacts --strict-hashes",
     "corresp": "node corresp-src.mjs --check"
   },
   "devDependencies": {

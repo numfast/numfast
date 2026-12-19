@@ -5,17 +5,17 @@ output, and know which Python versions are actually exercised.
 
 ## 0. Which NumFast you are getting
 
-There are two different things with the same version number today:
+There are two different things with different version numbers today:
 
 | Source | Version string | What it contains |
 |---|---|---|
-| PyPI `pip install numfast` | **0.2.1** | an **older public facade with the same version string**: no `nf.tensor`/`nf.kernel`/`nf.graph`, no `nf.join`, no composite `group([...])` |
-| this checkout (`PYTHONPATH=src`) | **0.2.1** (from `pyproject.toml`) | current HEAD: everything documented in `README.md`, `docs/API.md` and `docs/EXAMPLES.md` |
+| PyPI `pip install numfast` | **0.2.1** | an **older public facade**: no `nf.tensor`/`nf.kernel`/`nf.graph`, no `nf.join`, no composite `group([...])` |
+| this checkout (`PYTHONPATH=src`) | **0.3.0** (from `pyproject.toml`) | current HEAD: everything documented in `README.md`, `docs/API.md` and `docs/EXAMPLES.md` |
 
-The PyPI package is **stale relative to HEAD** — same version number,
-older build. To try current functionality, use the source checkout
-below. A fresh release is a separate decision; nothing is announced
-here.
+The PyPI package is **stale relative to HEAD** — 0.2.1 is an older
+build than this 0.3.0 checkout. To try current functionality, use the
+source checkout below. A fresh release is a separate decision; nothing
+is announced here.
 
 ## 1. Requirements
 
@@ -25,7 +25,7 @@ here.
   is verified"); 3.11/3.12/3.13 on Windows are not covered. During the
   writing of this page both examples below were additionally run on
   3.11 and 3.14. Treat anything else as claimed-but-untested.
-- `numpy>=1.24` (only hard dependency) and `pandas` are needed by the
+- `numpy>=1.26.4` (only hard dependency) and `pandas` are needed by the
   examples below. `pyarrow` is optional: the CPU path keeps a NumPy
   fallback.
 

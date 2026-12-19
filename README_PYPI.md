@@ -15,7 +15,7 @@ pip install "numfast[arrow]"    # + pyarrow adapters
 pip install "numfast[gpu]"      # + wgpu, required to execute on the GPU path
 ```
 
-Python 3.11+. `numpy>=1.24` is the only hard dependency.
+Python 3.11+. `numpy>=1.26.4` is the only hard dependency.
 
 - **How to install, all five channels** — Python, JavaScript, Browser, Linux
   native, Windows native: <https://github.com/numfast/numfast/blob/main/docs/INSTALL.md>

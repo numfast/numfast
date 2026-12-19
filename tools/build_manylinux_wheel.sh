@@ -68,6 +68,12 @@ cp "$SO" "$SRC/$STAGED_SO"
 echo "=== 3. refuse to continue if a foreign binary is still staged ==="
 ls -1 "$SRC/src/numfast/_native/"
 
+echo "=== 3b. the staged .so exports exactly the census surface ==="
+# The DLL is gone, the WASM is absent: this checks the .so against the same
+# census the Windows DLL and the WASM are checked against, including the
+# nf_abi_version handshake.
+python3 tools/release_check.py --artifacts
+
 echo "=== 4. the wheel, platform-tagged from the build host ==="
 rm -rf "$SRC/build" "$SRC/dist" "$SRC/src/numfast.egg-info"
 ( cd "$SRC" && NUMFAST_WHEEL_NATIVE=1 python3 -m build --wheel --no-isolation )
@@ -75,6 +81,10 @@ ls -1 "$SRC/dist/"
 
 echo "=== 5. the audit that earns the tag ==="
 mkdir -p "$OUT"
+# Before auditwheel touches the wheel: its binary must be the staged .so and
+# every module must be this tree's (a stale build/ directory is a classic way
+# to pack yesterday's sources under today's version).
+python3 tools/release_check.py --dist "$SRC/dist"
 auditwheel repair "$SRC"/dist/numfast-*.whl -w "$OUT"
 
 echo "=== 6. the verdict, quoted (not inferred from the filename) ==="
@@ -100,6 +110,11 @@ auditwheel show "$1" >"$AW_SHOW"
 head -8 "$AW_SHOW"
 echo "--- required GLIBC symbols (highest first) ---"
 grep -oE 'GLIBC_2\.[0-9]+(\.[0-9]+)?' "$AW_SHOW" | sort -u -V | tail -3
+
+echo "=== 6b. the repaired wheel still carries the census ABI ==="
+# auditwheel patched the .so (RPATH, bundled libs), so its bytes legitimately
+# differ; the export surface must not.
+python3 tools/release_check.py --wheel "$1" --allow-repaired-native
 
 echo
 echo "Portable wheel: $OUT/numfast-*-manylinux_2_28_x86_64.whl"
