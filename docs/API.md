@@ -17,6 +17,45 @@ Version 0.2.1 · Python 3.11+ · AGPL-3.0-only.
 
 ---
 
+## Threads
+
+Concurrent **independent** computations are supported: several threads may
+run their own queries at the same time in one process, and every result is
+the same as running them one after another. Guaranteed:
+
+- no data races: native scratch buffers are leased per call, never shared;
+- one-time native initialization is serialized (no thread can see a
+  half-configured backend);
+- mutable caches are either per-caller or guarded;
+- a failed call in one thread leaves the engine usable in every thread.
+
+Not promised: sharing **one** `Series`/`Table`/`Chain` object between threads
+and using it concurrently (objects are ordinary Python values with no
+internal locking), and GPU device creation from several threads at once:
+wgpu devices are process-wide persistent contexts (see the `fused` section
+below), not per-thread resources. Pinned by
+`tests/fast/test_thread_safety.py`.
+
+The guarantees above are for GIL-enabled CPython, the only supported
+build: free-threaded CPython (the `t` variants) is **not** in the
+confirmed support matrix.
+
+## Memory
+
+Native scratch pools are **grow-only**: after a large operation the
+peak-sized buffers stay cached for the life of the process (measured: a
+10M-row sort leaves 160 MB in the sort pool, a 1M-key hash build 16 MB). A
+burst of threads cannot pin one peak per thread - at most two idle entries
+per dtype are retained, and a leased buffer is never shared between calls.
+The rank-index cache is bounded at two dictionaries and evicts on death.
+
+The GPU device is also lazy and process-wide: a capability report reads the
+adapter only, and the first operation that actually dispatches creates the
+device (measured on the reference host: ~60 MB for the adapter, ~160 MB more
+for the device). A process that only runs CPU operations never creates it.
+
+---
+
 ## Layer 1 — the consumer facade (57 names)
 
 The count is asserted: `tests/fast/test_consumer_surface.py::test_v0_is_57_names_and_has_rolling_not_window`.
@@ -339,8 +378,9 @@ out["dispatches"]   # -> 1
 WGSL shader and evaluated by **one** dispatch, instead of K separate ones.
 Returns `{name: Series, ..., "dispatches": int}` — one `Series` per declared
 output, in declaration order, plus the dispatch count of the run (`1`, or `0`
-for an empty input). Every output carries `backend="gpu"`: `fused` owns a wgpu
-device and always executes on it, so there is no CPU path to fall back to.
+for an empty input). Every output carries `backend="gpu"`: `fused` uses the
+shared process-wide wgpu device owned by the GPU driver (it does not create
+its own) and always executes on it, so there is no CPU path to fall back to.
 
 **Contract.**
 

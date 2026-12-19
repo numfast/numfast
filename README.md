@@ -301,7 +301,9 @@ under a second and prints its own timings.
 
 ### The GPU
 
-The GPU path runs through `wgpu-py` 0.31.1 (WebGPU over Vulkan/DX12; no CUDA).
+The GPU path runs through `wgpu-py` 0.31.1 (WebGPU over Vulkan/DX12; no CUDA) -
+the only version verified against the shipped calibration profile; 0.33.0 is
+not declared supported without a separate calibration.
 All GPU cost measurements in this repository were taken on **one** RTX 2060
 driving Vulkan.
 

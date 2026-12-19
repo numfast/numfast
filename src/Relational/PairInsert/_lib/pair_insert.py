@@ -10,7 +10,9 @@ mutated). Generic lanes only: callers may view lanes as u64 or i64
 surface, same WASM gate as Sssp: no wasm export).
 """
 import ctypes
+import functools
 import os
+import threading
 
 import numpy as np
 
@@ -54,6 +56,22 @@ _probe_env = None
 _pi_ok = None
 
 
+#: One lock for the lazy native-initialization state below: `_probe` rebinds
+#: the CDLL and the `_*_ok` memos are check-then-act state that another thread
+#: must never observe half-written.
+_init_lock = threading.RLock()
+
+
+def _init_once(fn):
+    """Serialize a probe body under `_init_lock` (see above)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _init_lock:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+@_init_once
 def _probe():
     global _lib, _why, _probe_env, _pi_ok
     key = (os.environ.get("NUMFAST_NATIVE_DISABLE"),
@@ -83,6 +101,7 @@ def why():
     return _why
 
 
+@_init_once
 def _req():
     global _pi_ok
     _probe()

@@ -23,6 +23,7 @@ Core.format_error contract (injected via kernel.alias, no private imports).
 import numpy as np
 
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -112,6 +113,7 @@ from _lib.rng import sample_no_replace as _rng_sample_fb
 # NUMFAST_THREADS=1 default: current ST semantics verbatim. Ladder 1/2/4/8/12/16.
 _MT_MAX = 64
 _POOLS = {}
+_POOLS_LOCK = threading.Lock()
 
 # P2 (decoupled sum-only) dispatch: total dense state (counts + one sums
 # lane per value column, 8B each) above fast-cache scale. Below it the
@@ -303,8 +305,11 @@ def _mt_threads():
 def _pool(t):
     p = _POOLS.get(t)
     if p is None:
-        p = ThreadPoolExecutor(max_workers=t)
-        _POOLS[t] = p
+        with _POOLS_LOCK:
+            p = _POOLS.get(t)
+            if p is None:
+                p = ThreadPoolExecutor(max_workers=t)
+                _POOLS[t] = p
     return p
 
 
@@ -1334,11 +1339,8 @@ def _sort_perm(cols, descending, valid_mask, err):
     # and no widening copy per pass (S15 sort memory).
     # idx is the accumulated permutation, or None while it is still the
     # identity: the first non-identity pass IS the permutation, so the
-    # arange(nv) base and one n-sized gather are never allocated. The native
-    # step is a TRANSIENT cached buffer (native_cpu._sort_bufs), so a final
-    # idx that still aliases it is copied once before it is returned.
+    # arange(nv) base and one n-sized gather are never allocated.
     idx = None
-    owned = False
     for c, desc in zip(reversed(cols), reversed(descending)):
         # While idx is the identity the key needs no permuted copy at all;
         # with a validity split the valid rows are compacted once per key.
@@ -1353,10 +1355,9 @@ def _sort_perm(cols, descending, valid_mask, err):
                 fix="pass int32/int64/float32/float64/bool keys",
             )
         if _s_be != "ident":
-            # The native step is a TRANSIENT cached buffer
-            # (native_cpu._sort_bufs): the first pass copies it, later
-            # passes gather from an owned idx.
-            idx = _s_step.copy() if idx is None else idx[_s_step]
+            # The native step is an OWNED array (native_cpu.sort_perm_step):
+            # the first pass takes it as idx, later passes gather from idx.
+            idx = _s_step if idx is None else idx[_s_step]
         # "ident": same-dir monotonic -> idx unchanged (exact stable perm,
         # M2 guard design), skip the idx copy.
     if vpos is None:

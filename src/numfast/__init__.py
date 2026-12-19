@@ -27,6 +27,8 @@ block. Their content ships inside the package.
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 
 from typing import Any, TYPE_CHECKING
@@ -164,6 +166,14 @@ def _pkg_dir():
 
 _PKG = _pkg_dir()
 _KERNEL = None
+#: Serializes kernel builds: extension entry modules keep their instances in
+#: shared `_box` dicts, so two concurrent cold builds would interleave writes
+#: and could leave a chain bound to a half-registered kernel.
+_KERNEL_LOCK = threading.Lock()
+#: Serializes the first lazy adapter import. Two threads entering different
+#: adapters at once (from_pandas vs from_numpy) make the import system
+#: wait on each other's module locks - CPython raises _DeadlockError.
+_IMPORT_LOCK = threading.Lock()
 
 
 def _package_root():
@@ -193,7 +203,11 @@ def _ensure_native_env():
 def get_kernel(fresh: bool = False) -> Any:
     """Process kernel singleton (fresh=True rebuilds, e.g. for tests)."""
     global _KERNEL
-    if fresh or _KERNEL is None:
+    if not fresh and _KERNEL is not None:
+        return _KERNEL
+    with _KERNEL_LOCK:
+        if not fresh and _KERNEL is not None:
+            return _KERNEL
         _ensure_native_env()
         from ._builder import build as _build
         root = _package_root()
@@ -202,7 +216,6 @@ def get_kernel(fresh: bool = False) -> Any:
             _KERNEL = kernel
             return kernel
         return kernel
-    return _KERNEL
 
 
 def native_info() -> dict[str, Any]:
@@ -254,7 +267,8 @@ def from_numpy(arr: Any, name: str = "v", names: list[str] | None = None,
     -------
     Series | Table
     """
-    from .adapters.numpy import from_numpy as _f
+    with _IMPORT_LOCK:
+        from .adapters.numpy import from_numpy as _f
     return _f(get_kernel(), arr, name=name, names=names, validity=validity)
 
 
@@ -321,7 +335,8 @@ def to_numpy(obj: Series | Table) -> np.ndarray:
     -------
     np.ndarray
     """
-    from .adapters.numpy import to_numpy as _t
+    with _IMPORT_LOCK:
+        from .adapters.numpy import to_numpy as _t
     return _t(obj)
 
 
@@ -339,7 +354,8 @@ def from_pandas(df: pd.DataFrame | pd.Series, names: list[str] | None = None) ->
     -------
     Series | Table
     """
-    from .adapters.pandas import from_pandas as _f
+    with _IMPORT_LOCK:
+        from .adapters.pandas import from_pandas as _f
     return _f(get_kernel(), df, names=names)
 
 
@@ -355,7 +371,8 @@ def to_pandas(obj: Series | Table) -> pd.Series | pd.DataFrame:
     -------
     pd.Series | pd.DataFrame
     """
-    from .adapters.pandas import to_pandas as _t
+    with _IMPORT_LOCK:
+        from .adapters.pandas import to_pandas as _t
     return _t(obj)
 
 
@@ -374,7 +391,8 @@ def from_arrow(table: pa.Table | pa.Array | pa.ChunkedArray,
     -------
     Series | Table
     """
-    from .adapters.arrow import from_arrow as _f
+    with _IMPORT_LOCK:
+        from .adapters.arrow import from_arrow as _f
     return _f(get_kernel(), table, names=names)
 
 
@@ -400,7 +418,8 @@ def from_parquet(path: str, columns: list[str] | None = None) -> Table:
     -------
     Table
     """
-    from .adapters.columnar import from_parquet as _f
+    with _IMPORT_LOCK:
+        from .adapters.columnar import from_parquet as _f
     return _f(get_kernel(), path, columns=columns)
 
 
@@ -428,7 +447,8 @@ def from_csv(path: str, columns: list[str] | None = None,
     -------
     Table
     """
-    from .adapters.columnar import from_csv as _f
+    with _IMPORT_LOCK:
+        from .adapters.columnar import from_csv as _f
     return _f(get_kernel(), path, columns=columns, schema=schema)
 
 
@@ -444,7 +464,8 @@ def to_arrow(obj: Series | Table) -> pa.Array | pa.Table:
     -------
     pa.Array | pa.Table
     """
-    from .adapters.arrow import to_arrow as _t
+    with _IMPORT_LOCK:
+        from .adapters.arrow import to_arrow as _t
     return _t(obj)
 
 

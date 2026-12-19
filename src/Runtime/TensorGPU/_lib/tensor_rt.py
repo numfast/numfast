@@ -204,6 +204,45 @@ def _resolve_dtype(data, dtype_opt, format_error):
     return np.dtype("<f4")  # python sequences default to f32, as in JS
 
 
+def _max_buffer_bytes(dev):
+    """max-buffer-size the device enforces, or None when unreadable."""
+    try:
+        raw = dev.limits.get("max-buffer-size")
+    except (AttributeError, TypeError):
+        return None
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _alloc_buffer(dev, size, usage, format_error, what):
+    """One device buffer; over-budget/OOM becomes a shaped engine error.
+
+    The raw failure is a wgpu GPUValidationError from inside the driver: it
+    names neither the requested size nor the device limit.
+    """
+    lim = _max_buffer_bytes(dev)
+    if lim is not None and int(size) > lim:
+        _err(format_error,
+             f"{what}: {int(size)} bytes exceeds the device max-buffer-size "
+             f"({lim} bytes)",
+             "shrink or chunk the request, or use a smaller dtype")
+    try:
+        return dev.create_buffer(size=max(4, int(size)), usage=usage)
+    except Exception as e:
+        msg = str(e).lower()
+        if ("OutOfMemory" not in type(e).__name__
+                and "not enough memory" not in msg
+                and "out of memory" not in msg):
+            raise
+        _err(format_error,
+             f"{what}: cannot allocate {int(size)} bytes on the GPU "
+             f"(max-buffer-size={lim if lim is not None else 'unknown'}): {e}",
+             "shrink or chunk the request, or free tensors you no longer use")
+
+
 def tensor_create(data=None, dtype=None, shape=None, length=None,
                   usage=None, format_error=None, device_op=None):
     """nf.tensor(data, dtype=, shape=, length=, usage=) -> Tensor."""
@@ -253,7 +292,8 @@ def tensor_create(data=None, dtype=None, shape=None, length=None,
     n_bytes = n_elems * np_dtype.itemsize
     if want_uniform:
         n_bytes = max(16, -(-n_bytes // 16) * 16)  # 16-byte alignment, as JS
-    buf = dev.create_buffer(size=max(4, n_bytes), usage=usage_bits)
+    buf = _alloc_buffer(dev, max(4, n_bytes), usage_bits, format_error,
+                        "tensor")
     t = Tensor(buf, shp, dtype_name, np_dtype, n_elems)
     if flat is not None and flat.size:
         t.upload(flat)

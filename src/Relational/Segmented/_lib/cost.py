@@ -27,7 +27,9 @@ fallback (integer arithmetic, the same INF / K-quart guard).
 
 
 import ctypes
+import functools
 import os
+import threading
 
 import numpy as np
 
@@ -72,6 +74,22 @@ _why = "unprobed"
 _cost_ok = None
 
 
+#: One lock for the lazy native-initialization state below: `_probe` rebinds
+#: the CDLL and the `_*_ok` memos are check-then-act state that another thread
+#: must never observe half-written.
+_init_lock = threading.RLock()
+
+
+def _init_once(fn):
+    """Serialize a probe body under `_init_lock` (see above)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _init_lock:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+@_init_once
 def _probe():
     global _lib, _why, _cost_ok
     if os.environ.get("NUMFAST_NATIVE_DISABLE") == "1":

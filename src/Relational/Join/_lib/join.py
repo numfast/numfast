@@ -16,6 +16,7 @@ Mechanic (existing CPU-driver op semantics, no IR/Planner change):
 Dtypes: int32 keys/payloads, int64 chk accumulators, float64 display only.
 """
 
+import threading
 import time as _time
 from concurrent.futures import ThreadPoolExecutor as _Pool
 
@@ -23,13 +24,17 @@ import numpy as _np
 
 _MT_MAX = 64
 _POOLS = {}
+_POOLS_LOCK = threading.Lock()
 
 
 def _pool(t):
     p = _POOLS.get(t)
     if p is None:
-        p = _Pool(max_workers=t)
-        _POOLS[t] = p
+        with _POOLS_LOCK:
+            p = _POOLS.get(t)
+            if p is None:
+                p = _Pool(max_workers=t)
+                _POOLS[t] = p
     return p
 
 

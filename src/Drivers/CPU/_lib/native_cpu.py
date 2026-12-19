@@ -26,7 +26,9 @@ are their only production compute path.
 
 
 import ctypes
+import functools
 import os
+import threading
 
 import numpy as np
 
@@ -122,6 +124,23 @@ def _abi_key():
     return (_lib_gen, _lib is not None)
 
 
+#: One lock for every lazy native-initialization memo: `_probe` rebinds the
+#: CDLL and each `_req_*` memo is multi-field (key, verdict) state that must
+#: never be observed half-written by another thread. Held only while probing
+#: (microseconds, once per process); native calls run after it is released.
+_init_lock = threading.RLock()
+
+
+def _init_once(fn):
+    """Serialize a probe body under `_init_lock` (see above)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _init_lock:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+@_init_once
 def _probe():
     global _lib, _why, _probe_env, _lib_gen
     global _select_ok, _shift_ok, _map_ok, _cumsum_ok
@@ -225,6 +244,7 @@ def abi_refusal():
     return None
 
 
+@_init_once
 def _req_native():
     _probe()
     if _lib is None:
@@ -232,6 +252,7 @@ def _req_native():
     return _lib
 
 
+@_init_once
 def _req_select():
     """Select/mask entry points (new ABI): lib or None (fallback owns it).
 
@@ -285,6 +306,7 @@ def select_available():
     return _req_select() is not None
 
 
+@_init_once
 def _req_kleene():
     """Kleene validity entry point (nf_kleene_valid): lib or None."""
     global _kleene_ok
@@ -442,6 +464,7 @@ _V_LIB_OK = None
 _V_LIB_KEY = None
 
 
+@_init_once
 def _req_variant():
     """Variant int kernels (additive ABI): lib or None (fallback owns it).
 
@@ -621,6 +644,7 @@ _MIX_LIB_OK = None
 _MIX_LIB_KEY = None
 
 
+@_init_once
 def _req_mixed():
     """Sum-only kernels (additive ABI): lib or None (fallback owns it).
 
@@ -666,6 +690,7 @@ _OWNER_LIB_OK = None
 _OWNER_LIB_KEY = None
 
 
+@_init_once
 def _req_owner():
     """Owner-shard kernel (additive ABI): lib or None (fallback owns it).
 
@@ -739,6 +764,7 @@ _FUSE_LIB_OK = None
 _FUSE_LIB_KEY = None
 
 
+@_init_once
 def _req_fused():
     """Fused pack+aggregate kernels (additive ABI): lib or None.
 
@@ -951,6 +977,7 @@ _G_LIB_OK = None
 _G_LIB_KEY = None
 
 
+@_init_once
 def _req_group_rel():
     """Group kernels (nf_group_* ids + dense accum): lib or None (must refuse)."""
     global _G_LIB_OK, _G_LIB_KEY
@@ -1157,6 +1184,7 @@ def _as_lane(values, lane):
 
 
 _ONES_U8 = None  # grow-only shared all-ones lane (read-only, never mutated)
+_ONES_LOCK = threading.Lock()
 
 
 def _ones_u8(n):
@@ -1165,14 +1193,23 @@ def _ones_u8(n):
     Every kernel that receives a validity pointer only READS it, so the
     all-valid sidecar needs no per-call allocation. The buffer is marked
     read-only to make an accidental write loud instead of corrupting it.
+
+    The buffer only ever grows and is bound to a local before slicing: a
+    concurrent caller can replace the module global, and slicing the
+    REPLACED (possibly shorter) buffer would hand a native kernel a
+    validity pointer shorter than n - an out-of-bounds read.
     """
     global _ONES_U8
     n = int(n)
-    if _ONES_U8 is None or n > _ONES_U8.size:
-        buf = np.ones(max(n, 1 << 16), dtype=np.uint8)
-        buf.setflags(write=False)
-        _ONES_U8 = buf
-    return _ONES_U8[:n]
+    buf = _ONES_U8
+    if buf is None or n > buf.size:
+        with _ONES_LOCK:
+            buf = _ONES_U8
+            if buf is None or n > buf.size:
+                buf = np.ones(max(n, 1 << 16), dtype=np.uint8)
+                buf.setflags(write=False)
+                _ONES_U8 = buf
+    return buf[:n]
 
 
 def _valid_u8(sidecar, n):
@@ -1320,6 +1357,7 @@ def _scalar_value(x):
     return x.item() if isinstance(x, np.ndarray) else x
 
 
+@_init_once
 def _req_compare():
     """Compare entry points (nf_compare_*): lib or None (caller must refuse)."""
     global _compare_ok
@@ -1351,6 +1389,7 @@ def compare_available():
     return _req_compare() is not None
 
 
+@_init_once
 def _req_where():
     """Where entry points (nf_where_*): lib or None (caller must refuse)."""
     global _where_ok
@@ -1376,6 +1415,7 @@ def where_available():
     return _req_where() is not None
 
 
+@_init_once
 def _req_gather():
     """Gather entry points (nf_gather_*): lib or None (caller must refuse)."""
     global _gather_ok
@@ -1614,6 +1654,7 @@ def gather_take(values, indices, values_valid=None):
 _SHIFT_LANES = ("i32", "i64", "f32", "f64")
 
 
+@_init_once
 def _req_shift():
     """Shift entry points (nf_shift_*): lib or None (caller must refuse).
 
@@ -1694,6 +1735,7 @@ def shift_validity(validity, periods):
 _CUMSUM_LANES = ("i32", "f32", "f64")
 
 
+@_init_once
 def _req_cumsum():
     """Cumsum entry points (nf_cumsum_*, nf_zero_invalid_*): lib or None.
 
@@ -1789,6 +1831,7 @@ _REDUCE_LANES = ("i32", "i64", "f32", "f64")
 _MM_OP = {"min": 1, "max": 2}
 
 
+@_init_once
 def _req_reduce():
     """Reduce entry points (nf_reduce_*): lib or None (caller must refuse)."""
     global _reduce_ok
@@ -1973,6 +2016,7 @@ _ROLLING_OUT = {
 }
 
 
+@_init_once
 def _req_rolling():
     """Rolling entry points (nf_rolling_* x20): lib or None.
 
@@ -2101,6 +2145,7 @@ def ewm_agg(src, valid, alpha, adjust, min_periods):
     return out, out_valid.astype(bool)
 
 
+@_init_once
 def _req_map():
     """Map entry points (nf_map_* x9): lib or None (fallback owns it).
 
@@ -2529,12 +2574,75 @@ def carry_build(counts_m, sums_m):
 _U_LIB_OK = None
 _U_LIB_KEY = None
 
-# Buffer cache: dtype -> {cap, bufs}; plain resize-by-capacity (no
-# super-allocator). Caller-owned outputs are COPIES out of the cache
-# (gi retains ukeys/inverse long-term; views would corrupt on reuse).
-_UCACHE = {}
+
+class _ScratchPool:
+    """Exclusive-lease pool of grow-only scratch entries, keyed by dtype.
+
+    A lease is owned by exactly one call until it is released, so a native
+    kernel can never observe a buffer resized or rewritten by another
+    thread - the failure mode that let two concurrent sorts mutate the same
+    ping-pong lanes. Entries are returned in `finally` (a failed call never
+    leaks a lease) and at most `max_free` idle entries per key are retained,
+    so a burst of threads cannot pin one peak allocation per thread for the
+    life of the process. Entries hold no user data: reuse is always safe.
+    """
+
+    def __init__(self, make, max_free=2):
+        self._make = make
+        self._max_free = max_free
+        self._lock = threading.Lock()
+        self._free = {}
+
+    def lease(self, n, key):
+        entry = None
+        with self._lock:
+            bucket = self._free.get(key)
+            if bucket:
+                entry = bucket.pop()
+        if entry is None or entry["cap"] < n:
+            entry = self._make(n, key)
+        return _Lease(self, entry, key)
+
+    def _release(self, key, entry):
+        with self._lock:
+            bucket = self._free.setdefault(key, [])
+            if len(bucket) < self._max_free:
+                bucket.append(entry)
 
 
+class _Lease:
+    """One exclusive use of a scratch entry; always released on exit."""
+
+    __slots__ = ("_pool", "_entry", "_key")
+
+    def __init__(self, pool, entry, key):
+        self._pool = pool
+        self._entry = entry
+        self._key = key
+
+    def __enter__(self):
+        return self._entry
+
+    def __exit__(self, exc_type, exc, tb):
+        self._pool._release(self._key, self._entry)
+        return False
+
+
+def _make_unique_entry(n, dt):
+    tu = np.uint32 if dt == np.dtype(np.int32) else np.uint64
+    return {"cap": n,
+            "uniq": np.empty(n, dtype=dt),
+            "inv": np.empty(n, dtype=np.int32),
+            "perm": np.empty(n, dtype=np.int32),
+            "tmp0": np.empty(n, dtype=tu),
+            "tmp1": np.empty(n, dtype=tu),
+            "tmp_p": np.empty(n, dtype=np.int32)}
+
+
+_UCACHE = _ScratchPool(_make_unique_entry)
+
+
+@_init_once
 def _req_unique():
     """Unique kernels (additive ABI): lib or None (fallback owns it).
 
@@ -2575,23 +2683,8 @@ def unique_available():
     return _req_unique() is not None
 
 
-def _unique_bufs(n, dt):
-    """Cached (uniq, inv32, perm, tmp0, tmp1, tmp_p) with cap >= n.
-
-    Resize (realloc) only when n exceeds capacity; steady-state calls
-    reuse. tmp lanes are u32 for i32 keys, u64 for i64 keys.
-    """
-    e = _UCACHE.get(dt)
-    if e is None or e["cap"] < n:
-        tu = np.uint32 if dt == np.dtype(np.int32) else np.uint64
-        e = {"cap": n,
-             "uniq": np.empty(n, dtype=dt),
-             "inv": np.empty(n, dtype=np.int32),
-             "perm": np.empty(n, dtype=np.int32),
-             "tmp0": np.empty(n, dtype=tu),
-             "tmp1": np.empty(n, dtype=tu),
-             "tmp_p": np.empty(n, dtype=np.int32)}
-        _UCACHE[dt] = e
+def _unique_views(e):
+    """(uniq, inv32, perm, tmp0, tmp1, tmp_p) views of one leased entry."""
     return (e["uniq"], e["inv"], e["perm"],
             e["tmp0"], e["tmp1"], e["tmp_p"])
 
@@ -2627,15 +2720,16 @@ def unique_inverse(keys):
     if lib is None:
         return _fb_unique(keys) + ("numpy",)
     try:
-        uniq, inv, perm, t0, t1, tp = _unique_bufs(n, dt)
-        fn = (lib.nf_unique_inverse_i32
-              if dt == np.dtype(np.int32) else lib.nf_unique_inverse_i64)
-        ng = int(fn(keys.ctypes.data, n, uniq.ctypes.data,
-                    inv.ctypes.data, perm.ctypes.data,
-                    t0.ctypes.data, t1.ctypes.data, tp.ctypes.data))
-        if ng < 0:
-            return _fb_unique(keys) + ("numpy",)
-        return uniq[:ng].copy(), inv[:n].copy().astype(np.int64), "native"
+        with _UCACHE.lease(n, dt) as e:
+            uniq, inv, perm, t0, t1, tp = _unique_views(e)
+            fn = (lib.nf_unique_inverse_i32
+                  if dt == np.dtype(np.int32) else lib.nf_unique_inverse_i64)
+            ng = int(fn(keys.ctypes.data, n, uniq.ctypes.data,
+                        inv.ctypes.data, perm.ctypes.data,
+                        t0.ctypes.data, t1.ctypes.data, tp.ctypes.data))
+            if ng < 0:
+                return _fb_unique(keys) + ("numpy",)
+            return uniq[:ng].copy(), inv[:n].copy().astype(np.int64), "native"
     except (OSError, RuntimeError, ValueError, AttributeError,
             MemoryError):
         if abi_refusal() is not None:
@@ -2683,13 +2777,22 @@ def _g_sort_desc(keys):
 _S_LIB_OK = None
 _S_LIB_KEY = None
 
-# Buffer cache: dtype -> {cap, perm, tmp0, tmp1, tmp_p}; same
-# resize-by-capacity discipline as _UCACHE (no super-allocator).
-# Returned native steps are TRANSIENT views into the cache: the caller
-# consumes them synchronously (idx = idx[step]) before the next call.
-_SCACHE = {}
+# Buffer cache: dtype -> {cap, perm, tmp0, tmp1, tmp_p}; a leased entry is
+# owned by one call until it returns (see _ScratchPool), so no two sorts can
+# ever share a ping-pong lane.
+def _make_sort_entry(n, dt):
+    tu = np.uint32 if dt == np.dtype(np.int32) else np.uint64
+    return {"cap": n,
+            "perm": np.empty(n, dtype=np.int32),
+            "tmp0": np.empty(n, dtype=tu),
+            "tmp1": np.empty(n, dtype=tu),
+            "tmp_p": np.empty(n, dtype=np.int32)}
 
 
+_SCACHE = _ScratchPool(_make_sort_entry)
+
+
+@_init_once
 def _req_sort():
     """Sort perm kernels (nf_sort_perm_*): lib or None (caller must refuse).
 
@@ -2734,24 +2837,6 @@ def sort_available():
     return _req_sort() is not None
 
 
-def _sort_bufs(n, dt):
-    """Cached (perm, tmp0, tmp1, tmp_p) with cap >= n.
-
-    Resize (realloc) only when n exceeds capacity; steady-state calls
-    reuse. tmp lanes are u32 for i32 keys, u64 for i64 keys.
-    """
-    e = _SCACHE.get(dt)
-    if e is None or e["cap"] < n:
-        tu = np.uint32 if dt == np.dtype(np.int32) else np.uint64
-        e = {"cap": n,
-             "perm": np.empty(n, dtype=np.int32),
-             "tmp0": np.empty(n, dtype=tu),
-             "tmp1": np.empty(n, dtype=tu),
-             "tmp_p": np.empty(n, dtype=np.int32)}
-        _SCACHE[dt] = e
-    return e["perm"], e["tmp0"], e["tmp1"], e["tmp_p"]
-
-
 def sort_perm_step(keys, descending):
     """One key-step stable permutation: (step, backend) or a named error.
 
@@ -2765,7 +2850,8 @@ def sort_perm_step(keys, descending):
     No NumPy sort fallback: an unsupported dtype returns (None,
     "unsupported") for the caller to refuse by name, while a supported
     lane whose symbol is missing raises a NAMED RuntimeError.
-    Native steps are transient cache views (consume synchronously).
+    The native step is OWNED (a copy out of the leased scratch entry):
+    it never aliases a buffer that a later call can reuse.
     """
     k = np.asarray(keys)
     n = k.size
@@ -2807,14 +2893,15 @@ def sort_perm_step(keys, descending):
         raise RuntimeError(
             "native_cpu: sort backend unavailable (%s)" % _why)
     kd = np.dtype(np.int32) if lane == "i32" else np.dtype(np.int64)
-    perm, t0, t1, tp = _sort_bufs(n, kd)
-    fn = _req_symbol(lib, "nf_sort_perm_" + lane)
-    rc = int(fn(src.ctypes.data, n, 1 if bool(descending) else 0,
-                perm.ctypes.data, t0.ctypes.data,
-                t1.ctypes.data, tp.ctypes.data))
-    if rc != 0:
-        raise RuntimeError("native_cpu: nf_sort_perm_%s rc=%d" % (lane, rc))
-    return perm[:n], "native"
+    with _SCACHE.lease(n, kd) as e:
+        perm, t0, t1, tp = e["perm"], e["tmp0"], e["tmp1"], e["tmp_p"]
+        fn = _req_symbol(lib, "nf_sort_perm_" + lane)
+        rc = int(fn(src.ctypes.data, n, 1 if bool(descending) else 0,
+                    perm.ctypes.data, t0.ctypes.data,
+                    t1.ctypes.data, tp.ctypes.data))
+        if rc != 0:
+            raise RuntimeError("native_cpu: nf_sort_perm_%s rc=%d" % (lane, rc))
+        return perm[:n].copy(), "native"
 
 
 # ---------------- relational lookup probe (nf_bsearch_*) ----------------
@@ -2828,6 +2915,7 @@ _B_LIB_OK = None
 _B_LIB_KEY = None
 
 
+@_init_once
 def _req_bsearch():
     """Binary-search entry points (nf_bsearch_i32/i64): lib or None.
 
@@ -2883,20 +2971,22 @@ def unique_inverse_required(keys):
     if lib is None:
         raise RuntimeError(
             "native_cpu: unique backend unavailable (%s)" % _why)
-    uniq, inv, perm, t0, t1, tp = _unique_bufs(n, dt)
-    lane = "i32" if dt == np.dtype(np.int32) else "i64"
-    ng = int(_req_symbol(lib, "nf_unique_inverse_" + lane)(
-        keys.ctypes.data, n, uniq.ctypes.data, inv.ctypes.data,
-        perm.ctypes.data, t0.ctypes.data, t1.ctypes.data, tp.ctypes.data))
-    if ng < 0:
-        raise RuntimeError("native_cpu: nf_unique_inverse_%s rc=%d" % (lane, ng))
-    return uniq[:ng].copy(), inv[:n].copy().astype(np.int64)
+    with _UCACHE.lease(n, dt) as e:
+        uniq, inv, perm, t0, t1, tp = _unique_views(e)
+        lane = "i32" if dt == np.dtype(np.int32) else "i64"
+        ng = int(_req_symbol(lib, "nf_unique_inverse_" + lane)(
+            keys.ctypes.data, n, uniq.ctypes.data, inv.ctypes.data,
+            perm.ctypes.data, t0.ctypes.data, t1.ctypes.data, tp.ctypes.data))
+        if ng < 0:
+            raise RuntimeError("native_cpu: nf_unique_inverse_%s rc=%d" % (lane, ng))
+        return uniq[:ng].copy(), inv[:n].copy().astype(np.int64)
 
 
 _US_LIB_OK = None
 _US_LIB_KEY = None
 
 
+@_init_once
 def _req_unique_sorted():
     """Sorted-unique kernel (nf_unique_sorted_i32): lib or None.
 
@@ -2953,13 +3043,14 @@ def unique_sorted_required(keys):
     if lib is None:
         raise RuntimeError(
             "native_cpu: unique_sorted backend unavailable (%s)" % _why)
-    uniq, _inv, _perm, t0, t1, _tp = _unique_bufs(n, dt)
-    ng = int(_req_symbol(lib, "nf_unique_sorted_i32")(
-        keys.ctypes.data, n, uniq.ctypes.data, t0.ctypes.data,
-        t1.ctypes.data))
-    if ng < 0:
-        raise RuntimeError("native_cpu: nf_unique_sorted_i32 rc=%d" % ng)
-    return uniq[:ng].copy()
+    with _UCACHE.lease(n, dt) as e:
+        uniq, _inv, _perm, t0, t1, _tp = _unique_views(e)
+        ng = int(_req_symbol(lib, "nf_unique_sorted_i32")(
+            keys.ctypes.data, n, uniq.ctypes.data, t0.ctypes.data,
+            t1.ctypes.data))
+        if ng < 0:
+            raise RuntimeError("native_cpu: nf_unique_sorted_i32 rc=%d" % ng)
+        return uniq[:ng].copy()
 
 
 def bsearch_positions(sorted_keys, probe, valid=None):
@@ -3015,11 +3106,21 @@ def bsearch_positions(sorted_keys, probe, valid=None):
 
 _H_LIB_OK = None
 _H_LIB_KEY = None
-_HCACHE = {}  # dtype -> {"cap": int, "table"/"tkeys"/"ranks": ndarray}
 _HASH_MIN_PROBE_LEN = 2048  # below this the bsearch lane wins on every measured size
 _EMPTY_TABLE = None
 
 
+def _make_hash_entry(cap, dt):
+    if dt == np.dtype(np.int32):
+        return {"cap": cap, "table": np.empty(cap, np.uint64)}
+    return {"cap": cap, "tkeys": np.empty(cap, np.int64),
+            "ranks": np.empty(cap, np.int32)}
+
+
+_HCACHE = _ScratchPool(_make_hash_entry)
+
+
+@_init_once
 def _req_hash():
     """Hash probe entry points (nf_hash_build/probe_i32/i64): lib or None.
 
@@ -3077,33 +3178,14 @@ def _hash_empty(dt):
     """Zeroed cap=1 table for an empty build (probe then always misses)."""
     global _EMPTY_TABLE
     if _EMPTY_TABLE is None:
-        _EMPTY_TABLE = {
-            np.dtype(np.int32): (np.zeros(1, np.uint64),),
-            np.dtype(np.int64): (np.zeros(1, np.int64),
-                                 np.zeros(1, np.int32)),
-        }
+        with _init_lock:
+            if _EMPTY_TABLE is None:
+                _EMPTY_TABLE = {
+                    np.dtype(np.int32): (np.zeros(1, np.uint64),),
+                    np.dtype(np.int64): (np.zeros(1, np.int64),
+                                         np.zeros(1, np.int32)),
+                }
     return _EMPTY_TABLE[dt]
-
-
-def _hash_bufs(m, dt, mult):
-    """Cached one-shot table: allocation grow-only, LOGICAL cap per call.
-
-    The entry keeps the largest allocation seen for the dtype, but every
-    call gets the bucket count the CURRENT batch needs (`_hash_cap(m,
-    mult)`). Clearing, load factor and the probed region then correspond to
-    this operation, never to the largest earlier one: a 1M build must not
-    make a following 100k lookup 2-3x slower. Memory is reused, not freed.
-    """
-    cap = _hash_cap(m, mult)
-    e = _HCACHE.get(dt)
-    if e is None or e["cap"] < cap:
-        if dt == np.dtype(np.int32):
-            e = {"cap": cap, "table": np.empty(cap, np.uint64)}
-        else:
-            e = {"cap": cap, "tkeys": np.empty(cap, np.int64),
-                 "ranks": np.empty(cap, np.int32)}
-        _HCACHE[dt] = e
-    return e, cap
 
 
 def _hash_table(e, cap):
@@ -3156,12 +3238,13 @@ def _hash_run(s, q, v, mult=None):
     m = int(s.size)
     if m == 0:
         table = _hash_empty(s.dtype)
-    else:
-        e, cap = _hash_bufs(
-            m, s.dtype, _hash_mult(m, n) if mult is None else mult)
+        _hash_probe(lib, q, v, table, out)
+        return out
+    cap = _hash_cap(m, _hash_mult(m, n) if mult is None else mult)
+    with _HCACHE.lease(cap, s.dtype) as e:
         table = _hash_table(e, cap)
         _hash_build(lib, s, table)
-    _hash_probe(lib, q, v, table, out)
+        _hash_probe(lib, q, v, table, out)
     return out
 
 
@@ -3260,6 +3343,7 @@ def _hash_preferred(build_len, probe_len):
 _rng_ok = None  # memoized RNG entry points (new ABI, optional until rebuilt)
 
 
+@_init_once
 def _req_rng():
     """RNG entry points: lib or None (fallback owns it until rebuilt)."""
     global _rng_ok
@@ -3403,6 +3487,7 @@ _TEXT_OK = None
 _TEXT_KEY = None
 
 
+@_init_once
 def _req_text():
     """TEXT kernels (additive ABI): lib or None (fallback owns it).
 
@@ -3559,6 +3644,7 @@ _DEDUP_OK = None
 _DEDUP_KEY = None
 
 
+@_init_once
 def _req_text_dedup():
     """Text dedup entry point: lib or None (fallback owns it).
 
@@ -3614,6 +3700,7 @@ _SEG_OPS = {"sum": 0, "min": 2, "max": 3}
 _ADJ_INF = np.int64(4294967295)
 
 
+@_init_once
 def _req_segment():
     """Segmented P1 entry points (additive ABI): lib or None (fallback owns it).
 
@@ -3651,6 +3738,7 @@ def segment_available():
     return _req_segment() is not None
 
 
+@_init_once
 def _req_adjacency():
     """Adjacency P2 entry points (additive ABI): lib or None (fallback owns it).
 

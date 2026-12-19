@@ -99,7 +99,12 @@ def test_arrow_ingest_branch_actually_executes(monkeypatch):
         return orig(*args, **kw)
 
     monkeypatch.setitem(kernel.alias, "dict_encode_arrow", counting)
-    s = pd.Series(pd.array(["b", "a", None, "b"], dtype="string"))
+    # The Arrow lane only applies to an ARROW-BACKED string EA. On pandas
+    # < 3 the plain "string" dtype is python-backed, so asking for it would
+    # test the legacy lane while believing it tested this one.
+    pytest.importorskip("pyarrow")
+    s = pd.Series(pd.array(["b", "a", None, "b"],
+                           dtype=pd.StringDtype(storage="pyarrow")))
     got = nf.from_pandas(s)
     enc = _legacy_enc(["b", "a", None, "b"])
     codes, sidecar = _codes_sidecar(got)
@@ -164,7 +169,9 @@ def test_to_pandas_text_arrow_path_no_decode_and_roundtrip(monkeypatch):
     monkeypatch.setitem(kernel.alias, "dictionary_decode", counting_decode)
     out = nf.to_pandas(s)
     assert calls == []
-    assert out.dtype == pd.array(["a"], dtype="string").dtype
+    # A pandas string dtype, whichever storage the installed pandas picks
+    # (pandas < 3 defaults to python storage, our Arrow export is pyarrow).
+    assert isinstance(out.dtype, pd.StringDtype), out.dtype
     got = out.tolist()
     assert got[0] == "b" and pd.isna(got[1]) and got[2] == "" and got[3] == "é"
     assert pd.isna(got[5])
@@ -180,7 +187,7 @@ def test_to_pandas_text_all_null_empty_and_sliced():
     for vals in ([None, None], [], [""]):
         s = nf.from_pandas(pd.Series(pd.array(vals, dtype="string")))
         out = nf.to_pandas(s)
-        assert out.dtype == pd.array(["a"], dtype="string").dtype
+        assert isinstance(out.dtype, pd.StringDtype), out.dtype
         assert len(out) == len(vals)
         if vals and vals[0] is None:
             assert bool(out.isna().all())

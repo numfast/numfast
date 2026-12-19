@@ -166,6 +166,35 @@ def _ingest_plain(kernel, col, name):
     return s
 
 
+def _object_family(v):
+    """Coarse family of one non-null object value (None = no opinion)."""
+    if v is None:
+        return None
+    if isinstance(v, (bool, np.bool_)):
+        return "bool"
+    if isinstance(v, str):
+        return "str"
+    if isinstance(v, (int, float, np.integer, np.floating)):
+        return "number"
+    return None  # other carriers keep the existing path
+
+
+def _check_object_column(col, name):
+    """Refuse an object column that mixes text/bool with another family.
+
+    The downstream encoders guess: [1, "a"] used to become the text
+    ["1", "a"] silently (a value change) and [True, 1] died inside the
+    Arrow encoder naming an internal kernel. Single-family columns keep
+    the existing path unchanged.
+    """
+    fams = {f for f in map(_object_family, col.tolist()) if f is not None}
+    if len(fams) > 1:
+        raise ValueError(
+            f"from_pandas: column '{name}' mixes Python object types "
+            f"{sorted(fams)}. Fix: convert the column to one dtype before "
+            "ingest (e.g. col.astype('string') or col.astype('float64')).")
+
+
 def from_pandas(kernel, df, names=None):
     """DataFrame -> Table, Series -> Series. `names` overrides columns."""
     _require_pd()
@@ -177,6 +206,12 @@ def from_pandas(kernel, df, names=None):
             f"from_pandas: {type(df).__name__} is not DataFrame/Series. "
             "Fix: pass df or df['col']."
         )
+    dup = df.columns[df.columns.duplicated()]
+    if len(dup):
+        raise ValueError(
+            f"from_pandas: duplicate column name {dup[0]!r} "
+            f"(columns: {list(df.columns)}). Fix: rename the columns so "
+            "every label is unique.")
     cols = list(df.columns if names is None else names)
     if names is not None and len(names) != len(df.columns):
         raise ValueError(
@@ -191,6 +226,8 @@ def from_pandas(kernel, df, names=None):
         if isinstance(col.dtype, pd.api.extensions.ExtensionDtype):
             out[name] = _ingest_ea(kernel, col, name)
         else:
+            if col.dtype == object:
+                _check_object_column(col, name)
             out[name] = _ingest_plain(kernel, col, name)
     if single:
         return next(iter(out.values()))

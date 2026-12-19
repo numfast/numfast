@@ -395,6 +395,13 @@ _UNIQUE_NATIVE_MIN = 100_000
 # wrappers re-probe the DLL environment per call themselves, so caching the
 # function cannot pin a stale backend, while a failed file-location fallback
 # is retried instead of cached.
+#
+# Deliberately unlocked: on GIL-enabled CPython (the supported builds) a dict
+# get/set is atomic, the cached values are immutable function objects, and a
+# lost race only repeats the import and stores the same object - a reader can
+# never observe a half-built entry. Free-threaded CPython is NOT in the
+# confirmed support matrix (docs/API.md, "Threads"), so a plain dict is the
+# whole requirement here.
 _NATIVE_ATTR_CACHE = {}
 
 

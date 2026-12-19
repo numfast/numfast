@@ -17,7 +17,13 @@
 
 /// One stable counting-scatter pass on byte `shift` of the words.
 /// `nxt_*` fully overwritten; `cur_*` read-only. Caller guarantees
-/// `len >= n` on all four lanes.
+/// `len >= n` on all four lanes and that `cur_*` cannot change while the
+/// pass runs (exclusive ownership: a concurrent writer would break the
+/// histogram/scatter agreement).
+///
+/// Returns false instead of panicking if that ownership invariant is
+/// violated anyway: a mutated `cur_w` can make a bucket receive more
+/// elements than its histogram counted, which would index past `n`.
 #[inline]
 fn scatter_pass<W: Copy + Into<u64>>(
     cur_w: &[W],
@@ -26,7 +32,7 @@ fn scatter_pass<W: Copy + Into<u64>>(
     nxt_p: &mut [i32],
     n: usize,
     shift: u32,
-) {
+) -> bool {
     let mut pos = [0usize; 256];
     for i in 0..n {
         pos[((cur_w[i].into() >> shift) & 0xFF) as usize] += 1;
@@ -40,17 +46,23 @@ fn scatter_pass<W: Copy + Into<u64>>(
     for i in 0..n {
         let b = ((cur_w[i].into() >> shift) & 0xFF) as usize;
         let d = pos[b];
+        if d >= n {
+            return false;
+        }
         pos[b] = d + 1;
         nxt_w[d] = cur_w[i];
         nxt_p[d] = cur_p[i];
     }
+    true
 }
 
 /// Stable ascending/descending permutation of int32 keys.
 /// Pair buffers ping-pong `A=(tmp0, perm_out)` / `B=(tmp1, tmpp)`;
 /// 4 passes (even) land the permutation back in `perm_out`.
 /// Caller guarantees `perm_out/tmp0/tmp1/tmpp` each `len >= n`,
-/// `n <= i32::MAX`.
+/// `n <= i32::MAX`, and exclusive ownership for the duration of the call.
+/// Returns false (outputs are then garbage) if a scatter invariant is
+/// violated - never panics.
 #[inline]
 pub fn sort_perm_i32(
     keys: &[i32],
@@ -59,7 +71,7 @@ pub fn sort_perm_i32(
     tmp0: &mut [u32],
     tmp1: &mut [u32],
     tmpp: &mut [i32],
-) {
+) -> bool {
     let n = keys.len();
     debug_assert!(perm_out.len() >= n);
     debug_assert!(tmp0.len() >= n);
@@ -75,12 +87,16 @@ pub fn sort_perm_i32(
     }
     for pass in 0..4 {
         let shift = (pass * 8) as u32;
-        if pass % 2 == 0 {
-            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift);
+        let ok = if pass % 2 == 0 {
+            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift)
         } else {
-            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift);
+            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift)
+        };
+        if !ok {
+            return false;
         }
     }
+    true
 }
 
 /// Stable ascending/descending permutation of int64 keys.
@@ -93,7 +109,7 @@ pub fn sort_perm_i64(
     tmp0: &mut [u64],
     tmp1: &mut [u64],
     tmpp: &mut [i32],
-) {
+) -> bool {
     let n = keys.len();
     debug_assert!(perm_out.len() >= n);
     debug_assert!(tmp0.len() >= n);
@@ -109,12 +125,16 @@ pub fn sort_perm_i64(
     }
     for pass in 0..8 {
         let shift = (pass * 8) as u32;
-        if pass % 2 == 0 {
-            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift);
+        let ok = if pass % 2 == 0 {
+            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift)
         } else {
-            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift);
+            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift)
+        };
+        if !ok {
+            return false;
         }
     }
+    true
 }
 
 /// Stable ascending/descending permutation of f64 keys (8 passes over the
@@ -128,7 +148,7 @@ pub fn sort_perm_f64(
     tmp0: &mut [u64],
     tmp1: &mut [u64],
     tmpp: &mut [i32],
-) {
+) -> bool {
     let n = keys.len();
     debug_assert!(perm_out.len() >= n);
     debug_assert!(tmp0.len() >= n);
@@ -152,19 +172,31 @@ pub fn sort_perm_f64(
     }
     for pass in 0..8 {
         let shift = (pass * 8) as u32;
-        if pass % 2 == 0 {
-            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift);
+        let ok = if pass % 2 == 0 {
+            scatter_pass(&tmp0[..n], &perm_out[..n], &mut tmp1[..n], &mut tmpp[..n], n, shift)
         } else {
-            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift);
+            scatter_pass(&tmp1[..n], &tmpp[..n], &mut tmp0[..n], &mut perm_out[..n], n, shift)
+        };
+        if !ok {
+            return false;
         }
     }
+    true
 }
 
 /// Reorder a permutation so that rows with `valid == 0` go LAST, in input
 /// order, keeping the (already sorted) order of the valid rows. This is the
 /// CPU driver's `_sort_perm` rule for NULL keys; `tmp` is caller scratch.
+///
+/// Returns false when an entry of `perm` is outside `0..n`; `perm` is then
+/// left unchanged. This is a RANGE check only:
+/// - it does not verify that `perm` is a permutation - duplicated rows inside
+///   the range are accepted and the result is then unspecified;
+/// - it does not check buffer lengths: `tmp.len() >= n` and `valid.len() >= n`
+///   are caller guarantees (debug assertions only), because indexing a short
+///   buffer would panic and `panic = "abort"` turns that into process death.
 #[inline]
-pub fn valid_last(perm: &mut [i32], tmp: &mut [i32], valid: &[u8]) {
+pub fn valid_last(perm: &mut [i32], tmp: &mut [i32], valid: &[u8]) -> bool {
     let n = perm.len();
     debug_assert!(tmp.len() >= n);
     debug_assert!(valid.len() >= n);
@@ -177,11 +209,121 @@ pub fn valid_last(perm: &mut [i32], tmp: &mut [i32], valid: &[u8]) {
     }
     let mut front = 0;
     for i in 0..n {
-        let p = perm[i] as usize;
-        if valid[p] != 0 {
+        let p = perm[i];
+        if p < 0 || p as usize >= n {
+            return false;
+        }
+        if valid[p as usize] != 0 {
             tmp[front] = perm[i];
             front += 1;
         }
     }
     perm.copy_from_slice(&tmp[..n]);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn xorshift(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    fn check_i32(keys: &[i32], descending: bool) {
+        let n = keys.len();
+        let mut perm = vec![0i32; n];
+        let mut t0 = vec![0u32; n];
+        let mut t1 = vec![0u32; n];
+        let mut tp = vec![0i32; n];
+        assert!(sort_perm_i32(
+            keys, descending, &mut perm, &mut t0, &mut t1, &mut tp));
+        let mut idx: Vec<usize> = (0..n).collect();
+        if descending {
+            idx.sort_by(|&a, &b| keys[b].cmp(&keys[a]));
+        } else {
+            idx.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+        }
+        assert_eq!(perm, idx.iter().map(|&i| i as i32).collect::<Vec<_>>());
+    }
+
+    fn check_i64(keys: &[i64]) {
+        let n = keys.len();
+        let mut perm = vec![0i32; n];
+        let mut t0 = vec![0u64; n];
+        let mut t1 = vec![0u64; n];
+        let mut tp = vec![0i32; n];
+        assert!(sort_perm_i64(
+            keys, false, &mut perm, &mut t0, &mut t1, &mut tp));
+        let mut idx: Vec<usize> = (0..n).collect();
+        idx.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+        assert_eq!(perm, idx.iter().map(|&i| i as i32).collect::<Vec<_>>());
+    }
+
+    /// NumPy's argsort order: -0.0 == 0.0 (stable), NaN last ascending.
+    fn f64_cmp(a: f64, b: f64) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        match (a.is_nan(), b.is_nan()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            _ => a.partial_cmp(&b).unwrap(),
+        }
+    }
+
+    #[test]
+    fn sort_perm_matches_stable_argsort() {
+        assert!(sort_perm_i32(&[], false, &mut [], &mut [], &mut [], &mut []));
+        let mut seed = 42u64;
+        for &n in &[0usize, 1, 2, 10, 257, 1000, 4097] {
+            let keys: Vec<i32> = (0..n).map(|_| (xorshift(&mut seed) % 7) as i32 - 3).collect();
+            check_i32(&keys, false);
+            check_i32(&keys, true);
+            let keys64: Vec<i64> = (0..n)
+                .map(|_| xorshift(&mut seed) as i64 - (1i64 << 62))
+                .collect();
+            check_i64(&keys64);
+        }
+        // Already sorted / reversed: no panic, exact stable output.
+        let asc: Vec<i32> = (0..1000).collect();
+        check_i32(&asc, false);
+        let desc: Vec<i32> = (0..1000).rev().collect();
+        check_i32(&desc, true);
+    }
+
+    #[test]
+    fn sort_perm_f64_nan_and_signed_zero() {
+        let keys = vec![f64::NAN, 1.0, -0.0, 0.0, f64::NAN, -2.5, f64::INFINITY,
+                        f64::NEG_INFINITY];
+        let n = keys.len();
+        let mut perm = vec![0i32; n];
+        let mut t0 = vec![0u64; n];
+        let mut t1 = vec![0u64; n];
+        let mut tp = vec![0i32; n];
+        assert!(sort_perm_f64(
+            &keys, false, &mut perm, &mut t0, &mut t1, &mut tp));
+        let mut idx: Vec<usize> = (0..n).collect();
+        idx.sort_by(|&a, &b| f64_cmp(keys[a], keys[b]));
+        assert_eq!(perm, idx.iter().map(|&i| i as i32).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn valid_last_orders_invalid_last_and_refuses_non_permutations() {
+        let mut perm = vec![0i32, 1, 2, 3];
+        let mut tmp = vec![0i32; 4];
+        let valid = [1u8, 0, 1, 0];
+        assert!(valid_last(&mut perm, &mut tmp, &valid));
+        assert_eq!(perm, vec![0, 2, 1, 3]);
+
+        let mut perm = vec![0i32, 1, 2, 9];  // 9 is not a row
+        let mut tmp = vec![0i32; 4];
+        assert!(!valid_last(&mut perm, &mut tmp, &valid));
+        let mut perm = vec![-1i32, 1, 2, 3];
+        assert!(!valid_last(&mut perm, &mut tmp, &valid));
+    }
 }

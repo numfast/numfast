@@ -4,12 +4,14 @@ from _lib.fused import fused_build as fused_build
 from _lib.fused import fused_oracle as fused_oracle
 from _lib.fused import fused_run as fused_run
 from _lib.fused import fused_source as fused_source
+from _lib.fused import set_kernel as _set_kernel
 
 _box = {}
 
 
 def setup(kernel):
     _box["kernel"] = kernel
+    _set_kernel(kernel)  # resolve device/pipelines through the driver's ops
     kernel.metadata.setdefault("Fused", {})["version"] = "0.1.0"
 
 

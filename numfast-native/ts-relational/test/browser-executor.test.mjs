@@ -223,3 +223,45 @@ test("a worker crash rejects pending work", async () => {
   await assert.rejects(ex.execute([], {}), /closed/);
   ex.close();
 });
+
+test("a silently dead worker rejects pending work within the timeout", async () => {
+  // The Worker answers the handshake, then stops answering and is killed
+  // without an `error` event - exactly the case onerror cannot observe.
+  const w = fakeWorker();
+  const ex = await BrowserExecutor.start(w, WASM, { requestTimeoutMs: 250 });
+  const t = new Table({ v: S("v", "int32", new Int32Array([1])) });
+  const { App } = await import("../dist/chain.js");
+  const a = new App(ex);
+  w.postMessage = () => {}; // silent from now on
+  const pending = a.query(t).derive("s", a.c("v").cumsum()).toTable();
+  await assert.rejects(pending, /did not answer within 250 ms/);
+  assert.equal(w.terminated, true, "the dead worker was not terminated");
+  // the timeout CLOSED the executor: a later request rejects instead of hanging
+  await assert.rejects(ex.execute([], {}), /closed/);
+});
+
+test("a fresh worker starts after a previous one died", async () => {
+  const dead = fakeWorker();
+  const ex1 = await BrowserExecutor.start(dead, WASM);
+  ex1.close();
+  const ex2 = await BrowserExecutor.start(fakeWorker(), WASM);
+  assert.ok(ex2.capabilities !== null);
+  const t = new Table({ v: S("v", "int32", new Int32Array([3, 1])) });
+  const { App } = await import("../dist/chain.js");
+  const a = new App(ex2);
+  const out = await a.query(t).sort("v").toTable();
+  assert.deepEqual([...out.column("v").data], [1, 3]);
+  ex2.close();
+});
+
+test("a worker messageerror rejects pending work", async () => {
+  const w = fakeWorker();
+  const ex = await BrowserExecutor.start(w, WASM);
+  const t = new Table({ v: S("v", "int32", new Int32Array([1])) });
+  const { App } = await import("../dist/chain.js");
+  const a = new App(ex);
+  const pending = a.query(t).derive("s", a.c("v").cumsum()).toTable();
+  w.onmessageerror?.({});
+  await assert.rejects(pending, /unreadable message/);
+  assert.equal(w.terminated, true);
+});

@@ -14,6 +14,7 @@ parity with Rust).
 """
 
 import importlib.util
+import threading
 import numpy as np
 from pathlib import Path
 
@@ -21,6 +22,9 @@ _INF = np.int64(4294967295)
 
 _NATIVE = None
 _NATIVE_OK = None
+#: Guards the lazy module load: two threads must not exec the same big
+#: native_cpu module twice (one copy would silently win).
+_NATIVE_LOCK = threading.Lock()
 
 
 def _native_cpu():
@@ -28,20 +32,23 @@ def _native_cpu():
     global _NATIVE, _NATIVE_OK
     if _NATIVE_OK is not None:
         return _NATIVE
-    _NATIVE, _NATIVE_OK = None, False
-    try:
-        here = Path(__file__).resolve()
-        cand = (here.parents[3] / "Drivers" / "CPU" / "_lib"
-                / "native_cpu.py")
-        if cand.is_file():
-            spec = importlib.util.spec_from_file_location(
-                "_adj_native_cpu", str(cand))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _NATIVE, _NATIVE_OK = mod, True
-    except Exception:
+    with _NATIVE_LOCK:
+        if _NATIVE_OK is not None:
+            return _NATIVE
         _NATIVE, _NATIVE_OK = None, False
-    return _NATIVE
+        try:
+            here = Path(__file__).resolve()
+            cand = (here.parents[3] / "Drivers" / "CPU" / "_lib"
+                    / "native_cpu.py")
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location(
+                    "_adj_native_cpu", str(cand))
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                _NATIVE, _NATIVE_OK = mod, True
+        except Exception:
+            _NATIVE, _NATIVE_OK = None, False
+        return _NATIVE
 
 
 def _as_u32_ids(a, name):

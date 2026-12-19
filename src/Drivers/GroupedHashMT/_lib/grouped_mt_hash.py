@@ -39,10 +39,11 @@ This module never raises past _HashMiss.
 NATIVE-ALL: the MT JIT vehicle below is retired (target zero). Canonical
 lane is the caller-owned sorted_dedup path (C-speed sort + vector scan,
 bit-exact). grouped_distinct_hash always raises _HashMiss; the surviving
-helpers (partition sizing, buffer pool, adaptive unique) stay for reuse.
+helpers (partition sizing, adaptive unique) stay for reuse. The retired
+lane's buffer pool went with it: nothing could lease from it any more, and
+keeping a shared pool around only invited accidental rewiring.
 """
 import os
-import threading
 
 import numpy as np
 
@@ -68,50 +69,6 @@ _ROWS_PER_PART = 1 << 18
 # Table slots per row (load ~0.67 nominal). Halving M vs 2.0 cut insert
 # latency (falsifier: 73 -> 51ms) with probe chains still short.
 _SLOTF = 1.5
-
-# Generic transient-buffer pool: reuse large first-touched transients
-# across calls. Keyed by (role, dtype) with largest-buffer + slice
-# semantics so any N / dtype reuses warm pages. Roles are distinct
-# live ranges (FP/PK/PV/TK/TV/USED/...) so no aliasing. Buffers that
-# the kernels fully overwrite are reused without zeroing; buffers the
-# kernels accumulate into (TC, USED) are zeroed on reuse. No size or
-# dtype constants: purely mechanical reuse, algorithm untouched.
-_POOL = {}
-_POOL_LOCK = threading.Lock()
-
-
-def _pool_key(role, dtype):
-    return (role, np.dtype(dtype).str)
-
-
-def _pool_get(role, n, dtype, zero):
-    dt = np.dtype(dtype)
-    key = (role, dt.str)
-    with _POOL_LOCK:
-        buf = _POOL.get(key)
-        if buf is not None and buf.size >= n:
-            out = buf[:n]
-            hit = True
-        else:
-            out = None
-            hit = False
-    if hit:
-        if zero:
-            out.fill(0)
-        return out
-    try:
-        fresh = np.zeros(n, dtype=dt) if zero else np.empty(n, dtype=dt)
-    except (MemoryError, ValueError, OverflowError) as e:
-        raise _HashMiss(f"pool alloc {role}: {e}")
-    with _POOL_LOCK:
-        old = _POOL.get(key)
-        if old is None or old.size < n:
-            _POOL[key] = fresh
-            return fresh
-        out = old[:n]
-        if zero:
-            out.fill(0)
-        return out
 
 # NATIVE-ALL: MT JIT kernels deleted (target zero). The orchestration they
 # implemented (fingerprint -> count -> scatter -> per-partition insert ->

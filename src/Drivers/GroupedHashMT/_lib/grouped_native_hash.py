@@ -43,6 +43,7 @@ only, algorithm untouched).
 
 
 import ctypes
+import functools
 import math
 import os
 import threading
@@ -93,6 +94,22 @@ _why = "unprobed"
 _probe_env = None
 
 
+#: One lock for the lazy native-initialization state below: `_probe` rebinds
+#: the CDLL and the `_*_ok` memos are check-then-act state that another thread
+#: must never observe half-written.
+_init_lock = threading.RLock()
+
+
+def _init_once(fn):
+    """Serialize a probe body under `_init_lock` (see above)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _init_lock:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+@_init_once
 def _probe():
     global _lib, _why, _probe_env
     key = (os.environ.get("NUMFAST_NATIVE_DISABLE"),
@@ -140,6 +157,7 @@ def why():
     return _why
 
 
+@_init_once
 def _req_native():
     _probe()
     if _lib is None:
@@ -154,24 +172,29 @@ _SLOTF = 1.5
 # Generic transient-buffer pool: same discipline as the proven lane
 # (largest-buffer + slice reuse across calls; roles are distinct
 # live ranges so no aliasing; accumulate-into buffers zeroed on
-# reuse). Pool is module-local so the Numba lane and the native lane
-# never share pages.
-_POOL = {}
-_POOL_LOCK = threading.Lock()
+# reuse). Thread-local: every returned buffer is a SLICE of one backing
+# array, so a pool shared between threads would hand two callers the same
+# memory and let one overwrite the other's live data. Per-thread reuse
+# keeps the warm pages and makes that impossible by construction.
+_POOL = threading.local()
+
+
+def _pool_dict():
+    """This thread's role -> buffer dict (created on first use)."""
+    try:
+        return _POOL.bufs
+    except AttributeError:
+        bufs = _POOL.bufs = {}
+        return bufs
 
 
 def _pool_get(role, n, dtype, zero):
     dt = np.dtype(dtype)
     key = (role, dt.str)
-    with _POOL_LOCK:
-        buf = _POOL.get(key)
-        if buf is not None and buf.size >= n:
-            out = buf[:n]
-            hit = True
-        else:
-            out = None
-            hit = False
-    if hit:
+    pool = _pool_dict()
+    buf = pool.get(key)
+    if buf is not None and buf.size >= n:
+        out = buf[:n]
         if zero:
             out.fill(0)
         return out
@@ -179,15 +202,8 @@ def _pool_get(role, n, dtype, zero):
         fresh = np.zeros(n, dtype=dt) if zero else np.empty(n, dtype=dt)
     except (MemoryError, ValueError, OverflowError) as e:
         raise _HashMiss("pool alloc %s: %s" % (role, e))
-    with _POOL_LOCK:
-        old = _POOL.get(key)
-        if old is None or old.size < n:
-            _POOL[key] = fresh
-            return fresh
-        out = old[:n]
-        if zero:
-            out.fill(0)
-        return out
+    pool[key] = fresh
+    return fresh
 
 
 def _next_pow2(n):

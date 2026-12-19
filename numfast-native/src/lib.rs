@@ -1498,7 +1498,9 @@ pub unsafe extern "C" fn nf_sort_perm_i32(
     let tmp0 = unsafe { borrow_mut(tmp0, n) };
     let tmp1 = unsafe { borrow_mut(tmp1, n) };
     let tmp_p = unsafe { borrow_mut(tmp_p, n) };
-    crate::sort::sort_perm_i32(keys, descending != 0, perm_out, tmp0, tmp1, tmp_p);
+    if !crate::sort::sort_perm_i32(keys, descending != 0, perm_out, tmp0, tmp1, tmp_p) {
+        return MALFORMED;
+    }
     OK
 }
 
@@ -1535,7 +1537,9 @@ pub unsafe extern "C" fn nf_sort_perm_i64(
     let tmp0 = unsafe { borrow_mut(tmp0, n) };
     let tmp1 = unsafe { borrow_mut(tmp1, n) };
     let tmp_p = unsafe { borrow_mut(tmp_p, n) };
-    crate::sort::sort_perm_i64(keys, descending != 0, perm_out, tmp0, tmp1, tmp_p);
+    if !crate::sort::sort_perm_i64(keys, descending != 0, perm_out, tmp0, tmp1, tmp_p) {
+        return MALFORMED;
+    }
     OK
 }
 
@@ -1597,7 +1601,9 @@ pub unsafe extern "C" fn nf_unique_inverse_i32(
     let tmp0 = unsafe { borrow_mut(tmp0, n) };
     let tmp1 = unsafe { borrow_mut(tmp1, n) };
     let tmp_p = unsafe { borrow_mut(tmp_p, n) };
-    crate::sort::sort_perm_i32(keys, false, perm, tmp0, tmp1, tmp_p);
+    if !crate::sort::sort_perm_i32(keys, false, perm, tmp0, tmp1, tmp_p) {
+        return crate::core::errors::MALFORMED as i64;
+    }
     crate::unique::unique_inverse_from_perm_i32(keys, perm, uniq_out, inv_out) as i64
 }
 
@@ -1641,7 +1647,9 @@ pub unsafe extern "C" fn nf_unique_inverse_i64(
     let tmp0 = unsafe { borrow_mut(tmp0, n) };
     let tmp1 = unsafe { borrow_mut(tmp1, n) };
     let tmp_p = unsafe { borrow_mut(tmp_p, n) };
-    crate::sort::sort_perm_i64(keys, false, perm, tmp0, tmp1, tmp_p);
+    if !crate::sort::sort_perm_i64(keys, false, perm, tmp0, tmp1, tmp_p) {
+        return crate::core::errors::MALFORMED as i64;
+    }
     crate::unique::unique_inverse_from_perm_i64(keys, perm, uniq_out, inv_out) as i64
 }
 
@@ -4085,8 +4093,10 @@ pub unsafe extern "C" fn nf_sort_perm_f64(
     let tmp0 = unsafe { borrow_mut(tmp0, n) };
     let tmp1 = unsafe { borrow_mut(tmp1, n) };
     let tmp_p = unsafe { borrow_mut(tmp_p, n) };
-    crate::sort::sort_perm_f64(
-        keys, descending != 0, perm_out, tmp0, tmp1, tmp_p);
+    if !crate::sort::sort_perm_f64(
+        keys, descending != 0, perm_out, tmp0, tmp1, tmp_p) {
+        return MALFORMED;
+    }
     OK
 }
 
@@ -4104,7 +4114,9 @@ pub unsafe extern "C" fn nf_valid_last(
     let perm = unsafe { borrow_mut(perm, n) };
     let tmp = unsafe { borrow_mut(tmp, n) };
     let valid = unsafe { borrow(valid, n) };
-    crate::sort::valid_last(perm, tmp, valid);
+    if !crate::sort::valid_last(perm, tmp, valid) {
+        return MALFORMED;
+    }
     OK
 }
 

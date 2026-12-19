@@ -23,7 +23,9 @@ DLL) -> numpy fallback. No JIT dependency. No benchmark branches.
 
 
 import ctypes
+import functools
 import os
+import threading
 
 import numpy as np
 
@@ -63,6 +65,22 @@ _probe_env = None  # memoized (disable-flag, dll-path)
 _rowmin_ok = None  # memoized rowmin entry point (new ABI, optional until rebuilt)
 
 
+#: One lock for the lazy native-initialization state below: `_probe` rebinds
+#: the CDLL and the `_*_ok` memos are check-then-act state that another thread
+#: must never observe half-written.
+_init_lock = threading.RLock()
+
+
+def _init_once(fn):
+    """Serialize a probe body under `_init_lock` (see above)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _init_lock:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+@_init_once
 def _probe():
     global _lib, _why, _probe_env, _rowmin_ok
     key = (os.environ.get("NUMFAST_NATIVE_DISABLE"),
@@ -93,6 +111,7 @@ def why():
     return _why
 
 
+@_init_once
 def _req_rowmin():
     """Rowmin entry point (new ABI): lib or None (fallback owns it).
 

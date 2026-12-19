@@ -156,4 +156,10 @@ def test_gates_before_cost_and_coverage_observable(kernel):
             a["ir_groupby"]("g", "v", "v", "sum")]
     sel = a["select_backend"](a["compile"](jobs), 10**12)
     assert sel["backend"] == "cpu" and sel["gpu_eligible"] is False
-    assert any("memory" in b for b in sel["gpu_blockers"]), sel
+    # Whichever STRUCTURAL gate is reached first: at n=10**12 the dispatch
+    # dimension already exceeds the backend cap on this device
+    # (dispatch:exceeds-backend-x), so the memory comparison is never
+    # reached; a device with larger dispatch limits reports the memory gate.
+    # Both are the same claim: a structural gate fires before cost.
+    assert any(("memory" in b) or ("dispatch" in b)
+               for b in sel["gpu_blockers"]), sel

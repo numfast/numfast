@@ -396,6 +396,46 @@ def test_rank_index_cache_is_bound_to_dictionary_identity_and_lifetime():
 
 
 @pytest.mark.fast
+def test_rank_index_lock_is_reentrant_for_the_weakref_callback():
+    """A GC inside a guarded section runs `_drop` on the SAME thread.
+
+    `_drop` acquires the cache lock from the weakref callback; a collection
+    triggered while this thread already holds the lock re-enters it, which a
+    plain Lock would deadlock on. The probe uses a timed acquire so a
+    regression fails the assertion instead of hanging the suite.
+    """
+    import gc
+    import weakref
+
+    ns = _chain_ns()
+    cache = ns["_RANK_INDEX_CACHE"]
+    lock = ns["_RANK_INDEX_LOCK"]
+    cache.clear()
+
+    class Carrier:
+        pass
+
+    carrier = Carrier()
+    carrier.self = carrier  # a cycle: only gc.collect() can free it
+    outcome = []
+
+    def callback(ref):
+        got = lock.acquire(timeout=1.0)
+        outcome.append(got)
+        if got:
+            lock.release()
+
+    ref = weakref.ref(carrier, callback)
+    cache[id(carrier)] = ns["_RankIndex"](ref, 1, None, None)
+    del carrier
+    with lock:
+        gc.collect()
+    cache.clear()
+    assert outcome == [True], (
+        "the weakref callback could not re-enter the held cache lock")
+
+
+@pytest.mark.fast
 def test_large_dictionary_ranks_match_the_map_oracle_in_any_order():
     """D >= threshold: the sorted index (with permutation) == the map lane."""
     import numfast as nf

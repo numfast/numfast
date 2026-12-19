@@ -49,11 +49,11 @@ Issues = "https://github.com/numfast/numfast/issues"
 "WebAssembly kernels (npm)" = "https://www.npmjs.com/package/@numfast/kernels"
 
 [project.optional-dependencies]
-pandas = ["pandas>=1.5"]
+pandas = ["pandas>=2.0"]
 arrow = ["pyarrow>=10"]
 gpu = ["wgpu>=0.31"]
 mem = ["psutil>=5.9"]
-test = ["pandas>=1.5", "pyarrow>=10", "pytest", "psutil>=5.9"]
+test = ["pandas>=2.0", "pyarrow>=10", "pytest", "psutil>=5.9"]
 
 [tool.setuptools]
 # Data files are copied by an explicit, flavour-aware step in setup.py, not by

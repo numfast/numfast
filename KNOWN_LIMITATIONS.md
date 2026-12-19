@@ -101,19 +101,24 @@ unstable, not in the v0 registry, and not covered by the version promise:
 
 ```python
 K = nf.get_kernel().alias
-b, ms = K["join_build"](right_keys, right_payload)      # int32, keys must be unique
-(ok, out_x_v1, out_payload), ms = K["join_inner"](x_keys, x_v1, b)
-(ok, out_x_v1, out_payload, valid), ms = K["join_left"](x_keys, x_v1, b)
+# Raw arrays, not Series: np.asarray(Series) is not the buffer (see below).
+rk, rp = nf.to_numpy(right_keys), nf.to_numpy(right_payload)
+b, ms = K["join_build"](rk, rp)                 # int32, keys must be unique
+xk, xv = nf.to_numpy(x_keys), nf.to_numpy(x_v1)
+(ok, out_x_v1, out_payload), ms = K["join_inner"](xk, xv, b)
+(ok, out_x_v1, out_payload, valid), ms = K["join_left"](xk, xv, b)
 ```
 
 INNER drops unmatched x rows and returns the survivors compacted in probe
 order; the join keys are not returned, so recover them with the same
 compaction. `join_left` keeps every x row and adds the `valid` mask.
 
-Two things bite: `join_build` returns a **2-tuple** `(build, ms)`, so passing
-that tuple where a build is expected raises
-`AttributeError: 'tuple' object has no attribute 'u'`; and duplicate keys in
-the build side raise `ValueError: CpuJoin build keys not unique: dupes
+Three things bite: `join_build` returns a **2-tuple** `(build, ms)`, so
+passing that tuple where a build is expected raises
+`AttributeError: 'tuple' object has no attribute 'u'`; passing a `Series`
+instead of an array raises `TypeError: int() argument must be ... not
+'Series'` (these primitives take raw buffers); and duplicate keys in the
+build side raise `ValueError: CpuJoin build keys not unique: dupes
 collapse`.
 
 **Consequence for you.** Do joins through `nf.join` (stable), or outside

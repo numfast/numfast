@@ -18,6 +18,7 @@
 
 import ctypes as _ct
 import os as _os
+import threading as _threading
 import time as _time
 from pathlib import Path as _Path
 
@@ -154,8 +155,23 @@ _why = "unprobed"
 _gather_ok = None
 _fused_ok = None
 
+#: Guards the lazy load below: `_lib` rebinds several module globals and a
+#: second thread must never obtain the CDLL before its argtypes are declared.
+#: _DLL_PATH is fixed at import, so after the first load the fast path hits;
+#: it is safe because `_lib_once` publishes `_dll`/`_why` LAST, after every
+#: derived capability memo, and a failed load leaves `_dll` None (retry).
+_init_lock = _threading.Lock()
+
 
 def _lib():
+    if _dll is not None and _loaded_path == _DLL_PATH \
+            and _why != "unprobed":
+        return _dll
+    with _init_lock:
+        return _lib_once()
+
+
+def _lib_once():
     global _dll, _loaded_path, _why, _gather_ok, _fused_ok
     if _dll is not None and _loaded_path == _DLL_PATH \
             and _why != "unprobed":
@@ -187,8 +203,6 @@ def _lib():
                             _ct.c_size_t, _ct.c_void_p]
             _sh.restype = _ct.c_int32
         _ = lib.nf_join_build  # force Windows lookup now, not mid-query
-        _dll, _loaded_path = lib, _DLL_PATH
-        _why = "loaded:" + _DLL_PATH
     except (OSError, AttributeError) as e:
         _dll, _loaded_path = None, _DLL_PATH
         _why = "unavailable:%s%s" % (
@@ -234,6 +248,12 @@ def _lib():
             _fused_ok = False
     else:
         _fused_ok = False
+    # Publish LAST: the unlocked fast path in `_lib` keys on `_dll`/`_why`, so
+    # a half-initialized backend must never be visible (a caller could
+    # otherwise observe `_gather_ok`/`_fused_ok` still None and take a slower
+    # fallback lane for a capability that is in fact available).
+    _dll, _loaded_path = lib, _DLL_PATH
+    _why = "loaded:" + _DLL_PATH
     return _dll
 
 

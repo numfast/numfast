@@ -22,6 +22,39 @@ import numpy as _np
 _WG = 256
 _CTX = None
 _CTX_LOCK = _threading.Lock()
+_PIPE_LOCK = _threading.Lock()
+
+# Adapter probe state. Adapter presence is a machine property, so a miss is
+# cached too: before this, every op on a GPU-less host retried the probe
+# (measured 3.28 ms/op) and the first `capabilities()` call materialised a
+# full device (~215 MB RSS) only to read limits that come from the ADAPTER.
+_ADAPTER = None
+_ADAPTER_PROBED = False
+_ADAPTER_LOCK = _threading.Lock()
+
+
+def _no_gpu_error(what):
+    return RuntimeError(
+        "%s: no WebGPU adapter is available on this machine. "
+        "Fix: run on a host with a WebGPU-capable GPU/driver, or keep "
+        "backend='cpu' (the CPU driver serves the same operations)." % what)
+
+
+def _adapter():
+    """The process adapter, or None. Probed once; never raises."""
+    global _ADAPTER, _ADAPTER_PROBED
+    if _ADAPTER_PROBED:
+        return _ADAPTER
+    with _ADAPTER_LOCK:
+        if not _ADAPTER_PROBED:
+            try:
+                import wgpu
+                _ADAPTER = wgpu.gpu.request_adapter_sync(
+                    power_preference="high-performance")
+            except Exception:
+                _ADAPTER = None
+            _ADAPTER_PROBED = True
+    return _ADAPTER
 
 
 class DeviceContext:
@@ -34,31 +67,47 @@ class DeviceContext:
     serves any shape. Buffers outlive single dispatches (resident model).
     """
 
-    def __init__(self):
-        import wgpu
-        a = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
-        self.dev = a.request_device_sync()
+    def __init__(self, dev=None):
         self.pipes = {}
         self.hits = 0
         self.misses = 0
+        if dev is not None:
+            # One device per process: an Extension that already owns the
+            # shared device (TensorGPU, Fused) hands it in instead of
+            # acquiring a second adapter/device pair.
+            self.dev = dev
+            return
+        a = _adapter()
+        if a is None:
+            raise _no_gpu_error("GPU driver")
+        self.dev = a.request_device_sync()
 
     def pipe(self, src, types):
         key = (src, tuple(types))
         p = self.pipes.get(key)
         if p is None:
-            import wgpu
-            dev = self.dev
-            entries = [{"binding": i,
-                        "visibility": wgpu.ShaderStage.COMPUTE,
-                        "buffer": {"type": t}} for i, t in enumerate(types)]
-            bgl = dev.create_bind_group_layout(entries=entries)
-            sm = dev.create_shader_module(code=src)
-            pl = dev.create_pipeline_layout(bind_group_layouts=[bgl])
-            p = (dev.create_compute_pipeline(
-                layout=pl, compute={"module": sm,
-                                    "entry_point": "main"}), bgl)
-            self.pipes[key] = p
-            self.misses += 1
+            # Pipeline compilation is check-then-act on a shared cache and
+            # must not run twice for one key (duplicate driver work, and
+            # wgpu-hal is not reentrant during compilation).
+            with _PIPE_LOCK:
+                p = self.pipes.get(key)
+                if p is None:
+                    import wgpu
+                    dev = self.dev
+                    entries = [{"binding": i,
+                                "visibility": wgpu.ShaderStage.COMPUTE,
+                                "buffer": {"type": t}}
+                               for i, t in enumerate(types)]
+                    bgl = dev.create_bind_group_layout(entries=entries)
+                    sm = dev.create_shader_module(code=src)
+                    pl = dev.create_pipeline_layout(bind_group_layouts=[bgl])
+                    p = (dev.create_compute_pipeline(
+                        layout=pl, compute={"module": sm,
+                                            "entry_point": "main"}), bgl)
+                    self.pipes[key] = p
+                    self.misses += 1
+                else:
+                    self.hits += 1
         else:
             self.hits += 1
         return p
@@ -81,6 +130,36 @@ def _ctx():
     return _CTX
 
 
+def _is_device_lost(e):
+    """True for wgpu's lost/invalid-device failure (by class or message).
+
+    The native backend does not expose the `lost` promise (it raises
+    NotImplementedError), so the failure is recognised where it surfaces:
+    an exception from an operation on a dead device.
+    """
+    name = type(e).__name__
+    if "DeviceLost" in name or "DeviceError" in name:
+        return True
+    msg = str(e).lower()
+    return ("device lost" in msg or "device is lost" in msg
+            or "device was lost" in msg or "device has been lost" in msg
+            or "invalid device" in msg)
+
+
+def _reset_ctx_after_loss():
+    """Drop the dead context; the next call acquires a fresh device."""
+    global _CTX
+    with _CTX_LOCK:
+        _CTX = None
+
+
+def _device_lost_error(e):
+    return RuntimeError(
+        "gpu: the WebGPU device was lost during execution (%s: %s). The GPU "
+        "context was reset; the next call acquires a fresh device - retry "
+        "the operation." % (type(e).__name__, e))
+
+
 def gpu_pipeline_impl(src, types, format_error=None):
     """Shared pipeline cache entry (ABI v2 seam): (pipeline, layout).
 
@@ -98,7 +177,13 @@ def gpu_pipeline_impl(src, types, format_error=None):
         raise RuntimeError(
             "gpu_pipeline: no WebGPU device is available on this machine "
             f"({e})") from e
-    return ctx.pipe(src, list(types))
+    try:
+        return ctx.pipe(src, list(types))
+    except Exception as e:
+        if not _is_device_lost(e):
+            raise
+        _reset_ctx_after_loss()
+        raise _device_lost_error(e) from e
 
 
 def gpu_device_impl(format_error=None):
@@ -139,16 +224,62 @@ def _device():
     return _ctx().dev
 
 
+def _device_limit_bytes(dev):
+    """The max-buffer-size `dev` actually enforces, or None."""
+    raw = _limits_mapping(dev).get("max-buffer-size")
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _looks_like_alloc_error(e):
+    """wgpu's out-of-memory / over-limit buffer validation, by shape."""
+    if "OutOfMemory" in type(e).__name__:
+        return True
+    msg = str(e).lower()
+    return ("not enough memory" in msg or "out of memory" in msg
+            or "exceeds the max buffer size" in msg
+            or "max-buffer-size" in msg)
+
+
+def _alloc(dev, nbytes, what, fn):
+    """One device allocation; OOM/over-limit becomes a named engine error.
+
+    The raw failure is a wgpu validation error from inside the driver: it
+    names neither the requested size nor the device limit. Anything that is
+    not an allocation failure is re-raised unchanged.
+    """
+    try:
+        return fn()
+    except Exception as e:
+        if not _looks_like_alloc_error(e):
+            raise
+        lim = _device_limit_bytes(dev)
+        raise RuntimeError(
+            "gpu: %s: cannot allocate %d bytes (device max-buffer-size=%s). "
+            "Fix: shrink the input or chunk it, or use backend='cpu'."
+            % (what, int(nbytes),
+               "%d B" % lim if lim is not None else "unknown")) from e
+
+
+def _data_nbytes(data):
+    n = getattr(data, "nbytes", None)
+    return int(n) if n is not None else len(data)
+
+
 def _bufs(dev, parts):
     """parts: [(np_array_u8_bytes, readonly_bool)]. Returns wgpu buffers."""
     import wgpu
     out = []
     for data, ro in parts:
-        b = dev.create_buffer_with_data(
-            data=data,
-            usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST
-            | wgpu.BufferUsage.COPY_SRC,
-        )
+        b = _alloc(dev, _data_nbytes(data), "upload buffer",
+                   lambda d=data: dev.create_buffer_with_data(
+                       data=d,
+                       usage=wgpu.BufferUsage.STORAGE
+                       | wgpu.BufferUsage.COPY_DST
+                       | wgpu.BufferUsage.COPY_SRC))
         out.append((b, ro))
     return out
 
@@ -186,11 +317,12 @@ def _run(dev, src, io_specs, n_threads, out_sizes):
     bufs = _bufs(dev, io_specs)
     outs = []
     for sz in out_sizes:
-        outs.append(dev.create_buffer(
-            size=max(1, int(sz)),
+        sz = max(1, int(sz))
+        outs.append(_alloc(dev, sz, "output buffer", lambda s=sz: dev.create_buffer(
+            size=s,
             usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
             | wgpu.BufferUsage.COPY_DST,
-        ))
+        )))
     allb = [b for b, _ in bufs] + outs
     pipe, bgl = _ctx().pipe(src, _bind_types(bufs, len(outs)))
     _submit(dev, pipe, bgl, allb, n_threads)
@@ -215,13 +347,18 @@ def _run_u(dev, src, io_specs, uni_vals, n_threads, out_sizes=()):
     """
     import wgpu
     bufs = _bufs(dev, io_specs)
-    outs = [dev.create_buffer(
-        size=max(1, int(sz)),
-        usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
-        | wgpu.BufferUsage.COPY_DST) for sz in out_sizes]
-    ub = dev.create_buffer_with_data(
-        data=_uni_bytes(uni_vals),
-        usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+    outs = []
+    for sz in out_sizes:
+        sz = max(1, int(sz))
+        outs.append(_alloc(dev, sz, "output buffer", lambda s=sz: dev.create_buffer(
+            size=s,
+            usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
+            | wgpu.BufferUsage.COPY_DST)))
+    ub_data = _uni_bytes(uni_vals)
+    ub = _alloc(dev, len(ub_data), "uniform buffer",
+                lambda d=ub_data: dev.create_buffer_with_data(
+                    data=d,
+                    usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST))
     allb = [b for b, _ in bufs] + outs + [ub]
     pipe, bgl = _ctx().pipe(src, _bind_types(bufs, len(outs), 1))
     _submit(dev, pipe, bgl, allb, n_threads)
@@ -252,19 +389,25 @@ def _dispatch_u(dev, src, bufs, uni_vals, n_threads):
 def r_upload(arr):
     """Resident upload: numpy -> device buffer (no readback, caller owns)."""
     import wgpu
-    return _ctx().dev.create_buffer_with_data(
-        data=_np.ascontiguousarray(arr).tobytes(),
-        usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
-        | wgpu.BufferUsage.COPY_DST)
+    data = _np.ascontiguousarray(arr).tobytes()
+    dev = _ctx().dev
+    return _alloc(dev, len(data), "tensor upload",
+                  lambda: dev.create_buffer_with_data(
+                      data=data,
+                      usage=wgpu.BufferUsage.STORAGE
+                      | wgpu.BufferUsage.COPY_SRC
+                      | wgpu.BufferUsage.COPY_DST))
 
 
 def r_alloc(nbytes):
     """Resident alloc: device-only buffer of nbytes (min 4, wgpu floor)."""
     import wgpu
-    return _ctx().dev.create_buffer(
-        size=max(4, int(nbytes)),
+    n = max(4, int(nbytes))
+    dev = _ctx().dev
+    return _alloc(dev, n, "tensor buffer", lambda: dev.create_buffer(
+        size=n,
         usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
-        | wgpu.BufferUsage.COPY_DST)
+        | wgpu.BufferUsage.COPY_DST))
 
 
 def r_download(buf, dtype, n=None):
@@ -1826,12 +1969,16 @@ def groupby_dense_impl(keys, vcols, max_buffer_bytes=None):
         for (kind, arr_full), ag in zip(cols, acc):
             if kind != "int":
                 continue
-            bhi = dev.create_buffer(
-                size=m * 4, usage=wgpu.BufferUsage.STORAGE
-                | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST)
-            blo = dev.create_buffer(
-                size=m * 4, usage=wgpu.BufferUsage.STORAGE
-                | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST)
+            bhi = _alloc(dev, m * 4, "groupby accumulator",
+                         lambda: dev.create_buffer(
+                             size=m * 4, usage=wgpu.BufferUsage.STORAGE
+                             | wgpu.BufferUsage.COPY_SRC
+                             | wgpu.BufferUsage.COPY_DST))
+            blo = _alloc(dev, m * 4, "groupby accumulator",
+                         lambda: dev.create_buffer(
+                             size=m * 4, usage=wgpu.BufferUsage.STORAGE
+                             | wgpu.BufferUsage.COPY_SRC
+                             | wgpu.BufferUsage.COPY_DST))
             for a in range(0, k.size, chunk):
                 b = min(k.size, a + chunk)
                 kk = _np.ascontiguousarray(k32[a:b])
@@ -1940,12 +2087,16 @@ def sort_perm_impl(keys, descending=False):
     import wgpu
     dev = _device()
     idx0 = _np.arange(n, dtype=_np.int32)
-    bkeys = dev.create_buffer_with_data(
-        data=ku.tobytes(), usage=wgpu.BufferUsage.STORAGE)
-    bidx = dev.create_buffer_with_data(
-        data=idx0.tobytes(),
-        usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
-        | wgpu.BufferUsage.COPY_DST)
+    kb = ku.tobytes()
+    bkeys = _alloc(dev, len(kb), "sort keys", lambda: dev.create_buffer_with_data(
+        data=kb, usage=wgpu.BufferUsage.STORAGE))
+    ib = idx0.tobytes()
+    bidx = _alloc(dev, len(ib), "sort indices",
+                  lambda: dev.create_buffer_with_data(
+                      data=ib,
+                      usage=wgpu.BufferUsage.STORAGE
+                      | wgpu.BufferUsage.COPY_SRC
+                      | wgpu.BufferUsage.COPY_DST))
     # SPEC-DELTA-9 §1: sort source already uniform (k/j/n ride P) -- the
     # pipeline is compiled once and shared across all N/directions.
     pipe, bgl = _ctx().pipe(
@@ -2305,23 +2456,22 @@ def _device_limits():
     Never raises: a capability report must not fail because a device could
     not be created or a limit could not be read.
 
-    S15: the query reuses the process-wide persistent context (`_ctx()`),
-    the same adapter/device the dispatches use (SPEC-DELTA-9), instead of
-    acquiring a NEW adapter and device on every call. It used to cost the
-    full adapter+device acquisition (~0.6 s measured on this host) per
-    `gpu_capability` call, and the Planner asks for it once per
-    ExecutionGraph -- a fixed cost that dwarfed every public Series
-    operation. The values and their provenance strings are unchanged: the
-    device is the same physical device, just no longer re-created.
+    S16: the query reads the cached adapter, never a device. The limits are
+    adapter properties, so a capability report (asked by the Planner once
+    per ExecutionGraph) must not materialise the ~215 MB device on a path
+    that then runs on the CPU. The probe is cached for the process, so a
+    GPU-less host pays it once instead of once per operation. Values and
+    provenance strings are unchanged; a device context that already exists
+    is folded in because it is the same physical device.
     """
     vals = dict(_DEFAULT_DEVICE_LIMITS)
     prov = {}
-    try:
-        d = _ctx().dev
-    except Exception:
-        d = None
+    # Adapter only: limits are adapter properties, so the capability report
+    # must not create a device (that was the ~215 MB first-op cost). If a
+    # context already exists it is the same physical device, kept as a
+    # source for completeness.
     merged = {}
-    for src in (d, _CTX.dev if _CTX is not None else None):
+    for src in (_adapter(), _CTX.dev if _CTX is not None else None):
         merged.update(_limits_mapping(src))
     for name, key in _DEVICE_LIMIT_KEYS.items():
         raw = merged.get(key)
@@ -2972,12 +3122,14 @@ def pack_groupby_resident(k1, k2, values, op="sum"):
         return uk, cc, ss
     # large-M: global atomics on resident packed keys (persistent accums)
     import wgpu
-    bhi = dev.create_buffer(
-        size=m * 4, usage=wgpu.BufferUsage.STORAGE
-        | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST)
-    blo = dev.create_buffer(
-        size=m * 4, usage=wgpu.BufferUsage.STORAGE
-        | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST)
+    bhi = _alloc(dev, m * 4, "groupby accumulator",
+                 lambda: dev.create_buffer(
+                     size=m * 4, usage=wgpu.BufferUsage.STORAGE
+                     | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST))
+    blo = _alloc(dev, m * 4, "groupby accumulator",
+                 lambda: dev.create_buffer(
+                     size=m * 4, usage=wgpu.BufferUsage.STORAGE
+                     | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST))
     chunk = _gb_chunk_rows()
     for a in range(0, n, chunk):
         b = min(n, a + chunk)
@@ -3074,6 +3226,21 @@ def graph_sort_slice_gather(values, limit, offset=0, descending=False):
 
 
 def gpu_execute_impl(nodes, canonical_dtype=None, format_error=None):
+    """execute Planner nodes on GPU (single chunk, explicit errors).
+
+    A lost/invalid device is reported by name and drops the context, so the
+    next call re-acquires instead of failing forever on a dead device.
+    """
+    try:
+        return _gpu_execute_once(nodes, canonical_dtype, format_error)
+    except Exception as e:
+        if not _is_device_lost(e):
+            raise
+        _reset_ctx_after_loss()
+        raise _device_lost_error(e) from e
+
+
+def _gpu_execute_once(nodes, canonical_dtype=None, format_error=None):
     """execute Planner nodes on GPU (single chunk, explicit errors)."""
     err = format_error or _fallback_err
     bufs = {}
@@ -3621,8 +3788,11 @@ def gpu_vram_budget():
     """
     try:
         dev = _device()
-        limits = dev.limits
-        total = int(limits.get("maxStorageBufferBindingSize", 0))
+        limits = _limits_mapping(dev)
+        # wgpu-py exposes kebab-case keys; the camelCase spelling this used
+        # before never matched and silently pinned the 12GB fallback.
+        total = int(limits.get("max-storage-buffer-binding-size")
+                    or limits.get("maxStorageBufferBindingSize") or 0)
         if total <= 0:
             total = 12 * 1024 * 1024 * 1024  # 12GB fallback
     except Exception:
@@ -3665,7 +3835,21 @@ def gpu_chunked_execute(nodes, n, chunk_size, format_error=None):
     Returns: merged result dict (same shape as gpu_execute_impl output).
 
     Contract: GPU-only, no CPU fallback. GroupBy partial merge is associative.
+
+    A lost/invalid device is reported by name and drops the context (see
+    `gpu_execute_impl`); the merge accumulators are host-side, so nothing
+    device-resident survives the failure.
     """
+    try:
+        return _gpu_chunked_execute_once(nodes, n, chunk_size, format_error)
+    except Exception as e:
+        if not _is_device_lost(e):
+            raise
+        _reset_ctx_after_loss()
+        raise _device_lost_error(e) from e
+
+
+def _gpu_chunked_execute_once(nodes, n, chunk_size, format_error=None):
     err = format_error or _fallback_err
     chunk_size = max(_MIN_CHUNK, int(chunk_size))
     num_chunks = max(1, (int(n) + chunk_size - 1) // chunk_size)

@@ -1,5 +1,28 @@
 # numfast-native ABI census
 
+> **S16 update (2026-12-19).** The export surface did not change: 213
+> functions, 25 i64 boundary symbols, 0 imports. S16's reliability block
+> hardened `sort.rs` (the scatter pass and `valid_last` report an invariant
+> violation as an ABI error instead of panicking under `panic = "abort"`)
+> and rebuilt both artefacts from this tree: the WASM is
+> `aaa3785c666ce4ba939c3fdc369578744c309c23dcc55d8f1111415d6d4d3aa1`
+> (386899 bytes, 214 exports = 213 functions + 1 memory, 0 imports); the
+> vendored DLL is
+> `9095627fdc86a2d4e19ca1017fec53790b410db42d5e30652d84d90e422de2d5`
+> (213 named exports, `nf_abi_version` = 1, checked against this census by
+> `tests/fast/test_native_export_surface.py`).
+> Both artefacts are now byte-reproducible: two clean builds in different
+> target directories produced identical files with matching SHA-256 (the
+> DLL and WASM hashes above), and `tools/nf-link.py`
+> zeroes the PE TimeDateStamp (the only per-build byte the DLL used to
+> carry).
+>
+> Evidence limitation, not masked: an independent Guardian rebuild did
+> **not** take place (the build retry rule limits repeated attempts), so
+> independent confirmation of DLL byte reproducibility is **not** claimed.
+> The evidence is the two successful clean builds recorded here, made by
+> the implementing session.
+>
 > **S15 update (2026-12-18).** The export surface did not change: 213
 > functions, 25 i64 boundary symbols, 0 imports. The WASM rebuilt from this
 > tree (S15 group_var kernel) is

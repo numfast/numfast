@@ -43,11 +43,13 @@ SPEC-DELTA-11 (v1 scope, honest boundary):
     bounded only by the device's max_storage_buffers_per_shader_stage, which
     fails at bind-group creation, not at compile time. Beyond the stated caps
     -> explicit error with fix.
-  No imports from other Extensions (flat assembly): own minimal wgpu
-    DeviceContext (GPU._lib internals are not PUBLIC surface, depending on
-    them would need touching the frozen GPU extension).
+  No imports from other Extensions (flat assembly): the wgpu device and
+    the pipeline cache are resolved through the GPU driver's alias ops
+    (`gpu_device`/`gpu_pipeline`), so the process keeps ONE device. A private
+    context remains only for kernels that predate those ops.
 """
 
+import threading
 import time as _time
 
 import numpy as _np
@@ -484,36 +486,78 @@ def _emit(plan, k):
             f"{body}\n}}")
 
 
-# ---- local wgpu dispatch (own context; GPU._lib is not PUBLIC surface) ----
+# ---- wgpu dispatch: the GPU driver's device when the kernel exposes it ----
 _CTX = None
+_CTX_LOCK = threading.Lock()
+_PIPE_LOCK = threading.Lock()
+_KERNEL = None
+
+
+def set_kernel(kernel):
+    """Bind the kernel so device/pipelines resolve through its alias ops.
+
+    Called once from `setup(kernel)`. This module cannot import the GPU
+    Extension (flat assembly), so the alias table is the only seam.
+    """
+    global _KERNEL
+    _KERNEL = kernel
+
+
+def _alias(name):
+    """The kernel's alias op `name`, or None on a kernel that lacks it."""
+    if _KERNEL is None:
+        return None
+    try:
+        return _KERNEL.alias.get(name)
+    except Exception:
+        return None
 
 
 class _DeviceContext:
-    def __init__(self):
-        import wgpu
-        a = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
-        self.dev = a.request_device_sync()
+    def __init__(self, dev=None, pipeline_op=None):
         self.pipes = {}
         self.hits = 0
         self.misses = 0
+        self._pipeline_op = pipeline_op
+        if dev is not None:
+            # One device per process: the GPU driver owns it (S16 R3).
+            self.dev = dev
+            return
+        import wgpu
+        a = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+        if a is None:
+            raise RuntimeError(
+                "fused: no WebGPU adapter is available on this machine. "
+                "Fix: run on a host with a WebGPU-capable GPU/driver.")
+        self.dev = a.request_device_sync()
 
     def pipe(self, src, types):
+        if self._pipeline_op is not None:
+            # Shared driver cache: compile once per process, not once per
+            # Extension.
+            return self._pipeline_op(src, list(types))
         key = (src, tuple(types))
         p = self.pipes.get(key)
         if p is None:
-            import wgpu
-            dev = self.dev
-            entries = [{"binding": i,
-                        "visibility": wgpu.ShaderStage.COMPUTE,
-                        "buffer": {"type": t}} for i, t in enumerate(types)]
-            bgl = dev.create_bind_group_layout(entries=entries)
-            sm = dev.create_shader_module(code=src)
-            pl = dev.create_pipeline_layout(bind_group_layouts=[bgl])
-            p = (dev.create_compute_pipeline(
-                layout=pl, compute={"module": sm,
-                                    "entry_point": "main"}), bgl)
-            self.pipes[key] = p
-            self.misses += 1
+            with _PIPE_LOCK:
+                p = self.pipes.get(key)
+                if p is None:
+                    import wgpu
+                    dev = self.dev
+                    entries = [{"binding": i,
+                                "visibility": wgpu.ShaderStage.COMPUTE,
+                                "buffer": {"type": t}}
+                               for i, t in enumerate(types)]
+                    bgl = dev.create_bind_group_layout(entries=entries)
+                    sm = dev.create_shader_module(code=src)
+                    pl = dev.create_pipeline_layout(bind_group_layouts=[bgl])
+                    p = (dev.create_compute_pipeline(
+                        layout=pl, compute={"module": sm,
+                                            "entry_point": "main"}), bgl)
+                    self.pipes[key] = p
+                    self.misses += 1
+                else:
+                    self.hits += 1
         else:
             self.hits += 1
         return p
@@ -526,7 +570,16 @@ class _DeviceContext:
 def _ctx():
     global _CTX
     if _CTX is None:
-        _CTX = _DeviceContext()
+        # Same double-checked creation as Drivers/GPU: wgpu-hal serializes
+        # adapter contexts internally and concurrent device creation deadlocks.
+        with _CTX_LOCK:
+            if _CTX is None:
+                dev_op = _alias("gpu_device")
+                pipe_op = _alias("gpu_pipeline")
+                # A present op owns the decision (and its named error); the
+                # private context is only the older-kernel fallback.
+                dev = dev_op() if dev_op is not None else None
+                _CTX = _DeviceContext(dev, pipe_op)
     return _CTX
 
 

@@ -38,6 +38,7 @@ branches, generic only (no per-query code).
 
 import ctypes as _ct
 import os as _os
+import threading as _threading
 from pathlib import Path as _Path
 
 import numpy as _np
@@ -179,10 +180,27 @@ _why = "unprobed"
 _RANK_REMAP_NATIVE_MIN = 900_000
 
 # Cached radix scratch (perm int32 + u64 tmp lanes), reused across builds.
-_SORT_BUF = {}
+# Thread-local: the returned permutation is a view consumed synchronously
+# by the caller, so a buffer must never be shared with another thread.
+_SORT_BUF = _threading.local()
+
+#: Guards the lazy load below: `_lib` rebinds several module globals and a
+#: second thread must never obtain the CDLL before its argtypes are declared.
+#: _DLL_PATH is fixed at import, so after the first load the fast path hits;
+#: `_lib_once` publishes `_dll`/`_why` only after the whole configuration is
+#: done, and a failed load leaves `_dll` None (the next call retries).
+_init_lock = _threading.Lock()
 
 
 def _lib():
+    if _dll is not None and _loaded_path == _DLL_PATH \
+            and _why != "unprobed":
+        return _dll
+    with _init_lock:
+        return _lib_once()
+
+
+def _lib_once():
     global _dll, _loaded_path, _why
     if _dll is not None and _loaded_path == _DLL_PATH \
             and _why != "unprobed":
@@ -347,14 +365,14 @@ def _sort_perm(keys):
             # stable ascending order.
             return _np.arange(n - 1, -1, -1, dtype=_np.int32)
     lib = _lib()
-    e = _SORT_BUF.get("i64")
+    e = getattr(_SORT_BUF, "i64", None)
     if e is None or e["cap"] < n:
         e = {"cap": n,
              "perm": _np.empty(n, dtype=_np.int32),
              "tmp0": _np.empty(n, dtype=_np.uint64),
              "tmp1": _np.empty(n, dtype=_np.uint64),
              "tmp_p": _np.empty(n, dtype=_np.int32)}
-        _SORT_BUF["i64"] = e
+        _SORT_BUF.i64 = e
     fn = _need_symbol(lib, "nf_sort_perm_i64")
     rc = int(fn(keys.ctypes.data, n, 0, e["perm"].ctypes.data,
                 e["tmp0"].ctypes.data, e["tmp1"].ctypes.data,

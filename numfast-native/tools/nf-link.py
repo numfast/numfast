@@ -15,6 +15,10 @@ run later.
 Other argument rewrites: drops `-l:libpthread.a` colon form (segfaults zig
 0.16) plus `-nodefaultlibs -Wl,-Bstatic -Wl,-Bdynamic -lmsvcrt` (proven
 single-threaded link set; MT uses std threads via system libs kept below).
+A linked DLL also gets its PE TimeDateStamp zeroed after the link: lld
+inserts the link time, so two builds of identical source differ in 1-2
+bytes, and its MinGW driver rejects `--no-insert-timestamp`. The 4-byte
+patch of that documented field is the whole reproducibility fix.
 Everything else passes through untouched.
 """
 import struct
@@ -128,6 +132,34 @@ def _check_export_surface(argv, defs):
     return 0
 
 
+def _output_path(argv):
+    for i, a in enumerate(argv):
+        if a == "-o" and i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
+def _zero_timestamp(path):
+    """Zero the PE TimeDateStamp - the only per-build byte of the DLL.
+
+    lld stamps the header with the link time and this lld's MinGW driver
+    rejects --no-insert-timestamp, so the reproducible-build fix is the
+    documented 4-byte field patch. Sections, code and exports are untouched
+    (and the PE checksum is not part of the header here: two builds differ
+    in exactly those bytes).
+    """
+    with open(path, "rb") as fh:
+        d = bytearray(fh.read())
+    e = struct.unpack_from("<I", d, 0x3C)[0]
+    if d[e:e + 4] != b"PE\0\0":
+        raise ValueError("%s is not a PE image" % path)
+    off = e + 8  # COFF header: Machine, NumberOfSections, TimeDateStamp
+    if any(d[off:off + 4]):
+        d[off:off + 4] = b"\0\0\0\0"
+        with open(path, "wb") as fh:
+            fh.write(d)
+
+
 def main() -> int:
     fwd, dropped, defs = _filtered(sys.argv[1:])
     cmd = [ZIG, "cc", "-target", TARGET] + fwd
@@ -138,7 +170,11 @@ def main() -> int:
         sys.stderr.write("[nf-link] dropped: %s\n" % dropped)
     if r.returncode != 0:
         return r.returncode
-    return _check_export_surface(fwd, defs)
+    rc = _check_export_surface(fwd, defs)
+    out = _output_path(fwd)
+    if rc == 0 and out and out.lower().endswith(".dll"):
+        _zero_timestamp(out)
+    return rc
 
 
 if __name__ == "__main__":

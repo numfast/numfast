@@ -64,6 +64,7 @@ keeps every row Kleene keeps. See OR_CONTRACT.md.
 
 import bisect
 import re
+import threading
 import weakref
 from itertools import islice
 from operator import eq
@@ -534,6 +535,13 @@ _RANK_SORTED_MIN = 10_000
 #: stale).
 _RANK_INDEX_CACHE = {}
 _RANK_INDEX_CACHE_MAX = 2
+#: Guards every mutation of `_RANK_INDEX_CACHE`: the eviction loop iterates
+#: and pops in separate steps, and the weakref callback can fire on a GC
+#: thread while another thread is inserting.
+#: Re-entrant on purpose: a garbage collection triggered inside a guarded
+#: section can run `_drop` for a dead carrier ON THIS THREAD, so the callback
+#: acquires the lock its caller already holds.
+_RANK_INDEX_LOCK = threading.RLock()
 
 
 class _DuplicateDictionaryEntry(Exception):
@@ -591,7 +599,8 @@ def _build_rank_index(values):
 
 
 def _cached_rank_index(carrier):
-    entry = _RANK_INDEX_CACHE.get(id(carrier))
+    with _RANK_INDEX_LOCK:
+        entry = _RANK_INDEX_CACHE.get(id(carrier))
     if entry is None or entry.ref() is not carrier:
         return None
     return entry
@@ -601,14 +610,16 @@ def _cache_rank_index(carrier, ordered, order):
     key = id(carrier)
 
     def _drop(ref):
-        cur = _RANK_INDEX_CACHE.get(key)
-        if cur is not None and cur.ref is ref:
-            del _RANK_INDEX_CACHE[key]
+        with _RANK_INDEX_LOCK:
+            cur = _RANK_INDEX_CACHE.get(key)
+            if cur is not None and cur.ref is ref:
+                del _RANK_INDEX_CACHE[key]
 
     ref = weakref.ref(carrier, _drop)
-    while len(_RANK_INDEX_CACHE) >= _RANK_INDEX_CACHE_MAX:
-        _RANK_INDEX_CACHE.pop(next(iter(_RANK_INDEX_CACHE)))
-    _RANK_INDEX_CACHE[key] = _RankIndex(ref, len(ordered), ordered, order)
+    with _RANK_INDEX_LOCK:
+        while len(_RANK_INDEX_CACHE) >= _RANK_INDEX_CACHE_MAX:
+            _RANK_INDEX_CACHE.pop(next(iter(_RANK_INDEX_CACHE)))
+        _RANK_INDEX_CACHE[key] = _RankIndex(ref, len(ordered), ordered, order)
 
 
 def _bisect_ranks(index, needles):

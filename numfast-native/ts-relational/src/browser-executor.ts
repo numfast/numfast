@@ -24,34 +24,55 @@ import type {
 interface Pending {
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout> | null;
 }
+
+export interface BrowserExecutorOptions {
+  /**
+   * Per-request deadline in ms; 0 disables it. Default 120_000.
+   *
+   * A Worker can die without an `error` event (killed by the browser under
+   * memory pressure, or externally), and then no request is ever answered.
+   * On expiry the Worker is treated as dead: it is terminated, the executor
+   * is closed and every pending request rejects - a slow computation pays
+   * this only when it exceeds the deadline.
+   */
+  requestTimeoutMs?: number;
+}
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 
 export class BrowserExecutor implements Executor {
   private readonly _worker: Worker;
+  private readonly _timeoutMs: number;
   private _nextId = 1;
   private readonly _pending = new Map<number, Pending>();
   private _capabilities: Capabilities | null = null;
   private _closed = false;
 
-  private constructor(worker: Worker) {
+  private constructor(worker: Worker, timeoutMs: number) {
     this._worker = worker;
+    this._timeoutMs = timeoutMs;
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => this._onMessage(e.data);
     worker.onerror = (e: ErrorEvent) => {
       // The Worker is dead: no request can ever be answered, so the
       // executor is CLOSED (new requests reject instead of hanging) and
       // everything pending rejects now.
-      this._closed = true;
-      this._worker.terminate();
-      this._rejectAll(new RuntimeError(
+      this._fail(new RuntimeError(
         `browser worker error: ${e.message || "unknown"}`));
+    };
+    worker.onmessageerror = () => {
+      this._fail(new RuntimeError("browser worker sent an unreadable message"));
     };
   }
 
   /** Create the executor and complete the capability handshake. */
   static async start(
     worker: Worker, wasm: ArrayBuffer | Uint8Array,
+    options: BrowserExecutorOptions = {},
   ): Promise<BrowserExecutor> {
-    const ex = new BrowserExecutor(worker);
+    const timeout = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const ex = new BrowserExecutor(worker, Math.max(0, timeout));
     const bytes = wasm instanceof Uint8Array
       ? wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) as ArrayBuffer
       : wasm;
@@ -77,26 +98,48 @@ export class BrowserExecutor implements Executor {
       return Promise.reject(new RuntimeError("browser executor closed"));
     }
     return new Promise<unknown>((resolve, reject) => {
-      this._pending.set(id, { resolve, reject });
+      const timer = this._timeoutMs > 0
+        ? setTimeout(() => this._onTimeout(), this._timeoutMs)
+        : null;
+      this._pending.set(id, { resolve, reject, timer });
       try {
         this._worker.postMessage(message); // no transfer list: inputs are copied
       } catch (e) {
         this._pending.delete(id);
+        if (timer !== null) clearTimeout(timer);
         reject(e as Error);
       }
     });
+  }
+
+  private _onTimeout(): void {
+    if (this._pending.size === 0) return;
+    this._fail(new RuntimeError(
+      `browser worker did not answer within ${this._timeoutMs} ms; `
+      + "it is treated as dead and terminated"));
   }
 
   private _onMessage(res: WorkerResponse): void {
     const p = this._pending.get(res.id);
     if (p === undefined) return;
     this._pending.delete(res.id);
+    if (p.timer !== null) clearTimeout(p.timer);
     if (res.ok) p.resolve(res.result);
     else p.reject(errorOf(res.error));
   }
 
+  /** Close on an unrecoverable Worker failure: terminate, reject all. */
+  private _fail(e: Error): void {
+    this._closed = true;
+    this._worker.terminate();
+    this._rejectAll(e);
+  }
+
   private _rejectAll(e: Error): void {
-    for (const p of this._pending.values()) p.reject(e);
+    for (const p of this._pending.values()) {
+      if (p.timer !== null) clearTimeout(p.timer);
+      p.reject(e);
+    }
     this._pending.clear();
   }
 
