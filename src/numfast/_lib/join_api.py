@@ -155,7 +155,7 @@ def _valid_values(series, dtype=np.int32):
         except (TypeError, ValueError):
             src = np.asarray(series.to_masked().data)
     vals = np.ascontiguousarray(np.asarray(src, dtype=dtype))
-    valid = series.validity
+    valid = series._valid_view()
     if valid is not None:
         valid = np.ascontiguousarray(np.asarray(valid, dtype=bool))
         if valid.shape != vals.shape:
@@ -589,10 +589,10 @@ def _key_record(series, lane):
         side = series._sidecar["values"]
         dictionary = side.to_list() if hasattr(side, "to_list") else list(side)
         return {"values": np.asarray(series._values),
-                "validity": series.validity, "dictionary": dictionary}
+                "validity": series._valid_view(), "dictionary": dictionary}
     if lane == "timestamp":
         return {"values": np.asarray(series.to_numpy_view()),
-                "validity": series.validity, "dictionary": None}
+                "validity": series._valid_view(), "dictionary": None}
     # Keep the natural lane: int32/bool stay int32 so the general join's
     # combined code lane, its sort and its gathers run at 4 bytes/element;
     # only an int64 source needs the int64 lane.

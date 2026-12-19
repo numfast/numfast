@@ -32,6 +32,12 @@ import threading
 
 import numpy as np
 
+#: Idle scratch a `_ScratchPool` may retain, in bytes (see _ScratchPool).
+#: Sized so ordinary columns (<= a few million rows) keep their warm buffers
+#: while one huge call cannot pin its whole peak for the life of the process.
+_SCRATCH_BUDGET = 64 << 20
+
+
 def _default_native_dll():
     """The native binary this PLATFORM may load, or the legacy name if unreachable.
 
@@ -1185,6 +1191,11 @@ def _as_lane(values, lane):
 
 _ONES_U8 = None  # grow-only shared all-ones lane (read-only, never mutated)
 _ONES_LOCK = threading.Lock()
+#: Idle all-ones lane a process may retain, in bytes. One byte per row, so
+#: this covers 16M-row validity lanes; above it one fill is cheaper than
+#: pinning a peak for the life of the process (measured in the S18 report).
+#: Same policy as the general join's `_ones`.
+_ONES_REUSE_MAX = 16 << 20
 
 
 def _ones_u8(n):
@@ -1194,13 +1205,20 @@ def _ones_u8(n):
     all-valid sidecar needs no per-call allocation. The buffer is marked
     read-only to make an accidental write loud instead of corrupting it.
 
-    The buffer only ever grows and is bound to a local before slicing: a
-    concurrent caller can replace the module global, and slicing the
-    REPLACED (possibly shorter) buffer would hand a native kernel a
-    validity pointer shorter than n - an out-of-bounds read.
+    The buffer only ever grows - up to `_ONES_REUSE_MAX` bytes - and is bound
+    to a local before slicing: a concurrent caller can replace the module
+    global, and slicing the REPLACED (possibly shorter) buffer would hand a
+    native kernel a validity pointer shorter than n - an out-of-bounds read.
+    Above the cap the lane is allocated per call and not retained: the mask
+    is O(n) at memory bandwidth, while retention would pin the peak of one
+    huge column for the life of the process.
     """
     global _ONES_U8
     n = int(n)
+    if n > _ONES_REUSE_MAX:
+        big = np.ones(n, dtype=np.uint8)
+        big.setflags(write=False)
+        return big
     buf = _ONES_U8
     if buf is None or n > buf.size:
         with _ONES_LOCK:
@@ -2585,13 +2603,27 @@ class _ScratchPool:
     leaks a lease) and at most `max_free` idle entries per key are retained,
     so a burst of threads cannot pin one peak allocation per thread for the
     life of the process. Entries hold no user data: reuse is always safe.
+
+    A byte budget (`max_bytes`) bounds the whole idle set on top of the
+    entry count: a 10M-row sort leases ~200 MB of scratch, and keeping that
+    for the life of the process after one call is a retained peak, not a
+    cache. Entries above the remaining budget are dropped (the next call
+    re-allocates with np.empty); the measured re-allocation cost is in the
+    S18 report. Lifecycle is explicit: the pool never grows past the budget.
     """
 
-    def __init__(self, make, max_free=2):
+    def __init__(self, make, max_free=2, max_bytes=_SCRATCH_BUDGET):
         self._make = make
         self._max_free = max_free
+        self._max_bytes = int(max_bytes)
+        self._bytes = 0
         self._lock = threading.Lock()
         self._free = {}
+
+    @staticmethod
+    def _entry_bytes(entry):
+        return sum(int(v.nbytes) for v in entry.values()
+                   if isinstance(v, np.ndarray))
 
     def lease(self, n, key):
         entry = None
@@ -2599,15 +2631,19 @@ class _ScratchPool:
             bucket = self._free.get(key)
             if bucket:
                 entry = bucket.pop()
+                self._bytes -= self._entry_bytes(entry)
         if entry is None or entry["cap"] < n:
             entry = self._make(n, key)
         return _Lease(self, entry, key)
 
     def _release(self, key, entry):
+        eb = self._entry_bytes(entry)
         with self._lock:
             bucket = self._free.setdefault(key, [])
-            if len(bucket) < self._max_free:
+            if (len(bucket) < self._max_free
+                    and self._bytes + eb <= self._max_bytes):
                 bucket.append(entry)
+                self._bytes += eb
 
 
 class _Lease:
@@ -2750,40 +2786,59 @@ def unique_inverse(keys):
 # monotonic checks below are canonical (C-speed, exact).
 
 
+# Monotonic checks run in bounded slices: a full-length comparison
+# materialises two n-sized bool arrays per check, and np.all cannot
+# short-circuit what is already materialised. Chunking keeps the temporary
+# at ~1 MB and returns on the first out-of-order chunk, which for random
+# keys is the first one.
+_MONO_CHUNK = 1 << 20
+
+
 def _g_sort_asc(keys):
-    if keys.size < 2:
+    n = keys.size
+    if n < 2:
         return True, True
-    # Numpy vectorized monotonic check (C-speed, exact).
-    # Two vectorized passes (C-speed): >= for ok, != for strict.
-    ge = keys[1:] >= keys[:-1]
-    ok = bool(np.all(ge))
-    if not ok:
-        return False, False
-    strict = bool(np.all(keys[1:] != keys[:-1]))
+    strict = True
+    s = 0
+    while s < n - 1:
+        e = min(s + _MONO_CHUNK, n - 1)
+        a = keys[s:e + 1]
+        if not bool(np.all(a[1:] >= a[:-1])):
+            return False, False
+        if strict and not bool(np.all(a[1:] != a[:-1])):
+            strict = False
+        s = e
     return True, strict
 
 
 def _g_sort_desc(keys):
-    if keys.size < 2:
+    n = keys.size
+    if n < 2:
         return True, True
-    le = keys[1:] <= keys[:-1]
-    ok = bool(np.all(le))
-    if not ok:
-        return False, False
-    strict = bool(np.all(keys[1:] != keys[:-1]))
+    strict = True
+    s = 0
+    while s < n - 1:
+        e = min(s + _MONO_CHUNK, n - 1)
+        a = keys[s:e + 1]
+        if not bool(np.all(a[1:] <= a[:-1])):
+            return False, False
+        if strict and not bool(np.all(a[1:] != a[:-1])):
+            strict = False
+        s = e
     return True, strict
 
 
 _S_LIB_OK = None
 _S_LIB_KEY = None
 
-# Buffer cache: dtype -> {cap, perm, tmp0, tmp1, tmp_p}; a leased entry is
-# owned by one call until it returns (see _ScratchPool), so no two sorts can
-# ever share a ping-pong lane.
+# Buffer cache: dtype -> {cap, tmp0, tmp1, tmp_p}; a leased entry is owned by
+# one call until it returns (see _ScratchPool), so no two sorts can ever share
+# a ping-pong lane. `perm` is NOT pooled: it is the caller-owned result,
+# allocated per call and returned directly, so no copy out of the lease is
+# needed and the pool only retains scratch.
 def _make_sort_entry(n, dt):
     tu = np.uint32 if dt == np.dtype(np.int32) else np.uint64
     return {"cap": n,
-            "perm": np.empty(n, dtype=np.int32),
             "tmp0": np.empty(n, dtype=tu),
             "tmp1": np.empty(n, dtype=tu),
             "tmp_p": np.empty(n, dtype=np.int32)}
@@ -2850,8 +2905,8 @@ def sort_perm_step(keys, descending):
     No NumPy sort fallback: an unsupported dtype returns (None,
     "unsupported") for the caller to refuse by name, while a supported
     lane whose symbol is missing raises a NAMED RuntimeError.
-    The native step is OWNED (a copy out of the leased scratch entry):
-    it never aliases a buffer that a later call can reuse.
+    The native step is OWNED: `perm` is allocated by this call and
+    returned directly, never a view into a pooled lease.
     """
     k = np.asarray(keys)
     n = k.size
@@ -2894,14 +2949,15 @@ def sort_perm_step(keys, descending):
             "native_cpu: sort backend unavailable (%s)" % _why)
     kd = np.dtype(np.int32) if lane == "i32" else np.dtype(np.int64)
     with _SCACHE.lease(n, kd) as e:
-        perm, t0, t1, tp = e["perm"], e["tmp0"], e["tmp1"], e["tmp_p"]
+        t0, t1, tp = e["tmp0"], e["tmp1"], e["tmp_p"]
+        perm = np.empty(n, dtype=np.int32)
         fn = _req_symbol(lib, "nf_sort_perm_" + lane)
         rc = int(fn(src.ctypes.data, n, 1 if bool(descending) else 0,
                     perm.ctypes.data, t0.ctypes.data,
                     t1.ctypes.data, tp.ctypes.data))
         if rc != 0:
             raise RuntimeError("native_cpu: nf_sort_perm_%s rc=%d" % (lane, rc))
-        return perm[:n].copy(), "native"
+        return perm, "native"
 
 
 # ---------------- relational lookup probe (nf_bsearch_*) ----------------

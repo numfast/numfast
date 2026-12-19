@@ -322,7 +322,7 @@ def _text_dictionary_take_pa(s):
     codes = getattr(s, "_values", None)
     if codes is None or np.asarray(codes).dtype != np.dtype("int32"):
         return None
-    valid = s.validity
+    valid = s._valid_view()
     try:
         if isinstance(carrier, list):
             if not carrier:
@@ -359,7 +359,7 @@ def _to_array_pa(s):
         fast = _text_dictionary_take_pa(s)
         if fast is not None:
             return fast
-    vals, valid = s.to_numpy(), s.validity
+    vals, valid = s.to_numpy(), s._valid_view()
     mask = None if valid is None else ~valid
     if s.dtype == "timestamp":
         return pa.array(vals, type=pa.timestamp("us"), mask=mask)

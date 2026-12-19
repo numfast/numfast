@@ -1322,14 +1322,20 @@ def _sort_perm(cols, descending, valid_mask, err):
     if n == 0:
         return np.zeros(0, dtype=np.int32)
     if valid_mask is not None and not m.all():
-        # int32 positions directly: every kernel below takes int32 indices,
-        # and the int64 flatnonzero result is only transient (S15 sort memory).
+        # int32 positions directly: every kernel below takes int32 indices.
+        # flatnonzero returns int64 (intp), so the old code held TWO int64
+        # index arrays plus their int32 copies (~24 bytes/row at 10M). One
+        # int32 arange indexed by the mask gives the same positions in the
+        # lane the kernels take, without the int64 intermediates.
         # Beyond int32 the int64 lane stays (guarded, same as before).
-        wide = n > 2 ** 31 - 1
-        vraw = np.flatnonzero(m)
-        iraw = np.flatnonzero(~m)
-        vpos = vraw if wide else vraw.astype(np.int32)
-        ipos = iraw if wide else iraw.astype(np.int32)
+        if n > 2 ** 31 - 1:
+            vpos = np.flatnonzero(m)
+            ipos = np.flatnonzero(~m)
+        else:
+            allpos = np.arange(n, dtype=np.int32)
+            vpos = allpos[m]
+            ipos = allpos[~m]
+            del allpos
     else:
         vpos = None
         ipos = None

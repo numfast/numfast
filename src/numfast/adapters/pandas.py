@@ -247,7 +247,7 @@ def _text_to_pd(s, name):
     """
     codes = getattr(s, "_values", None)
     sidecar = getattr(s, "_sidecar", None)
-    valid = s.validity
+    valid = s._valid_view()
     _vals = sidecar.get("values") if isinstance(sidecar, dict) else None
     _is_body = (_vals is not None and not isinstance(_vals, list)
                 and hasattr(_vals, "utf8_data") and hasattr(_vals, "offsets")
@@ -297,7 +297,7 @@ def _to_series_pd(s):
     if s.dtype == "timestamp":
         # datetime64[us] with NaT at NULL rows (the logical restore).
         return pd.Series(s.to_numpy(), name=name)
-    vals, valid = s.to_numpy(), s.validity
+    vals, valid = s.to_numpy(), s._valid_view()
     if vals.dtype == object and valid is not None:
         # to_numpy() returns object with None for nullable int/bool
         # (owner contract 2026-12-10); pandas builds the nullable

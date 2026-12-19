@@ -1,5 +1,21 @@
 # numfast-native ABI census
 
+> **S18 update (2026-12-19).** The export surface did not change: 213
+> functions, 25 i64 boundary symbols, 0 imports, `nf_abi_version` = 1.
+> S18 changed only the INTERIOR of the four `nf_where_*` kernels: `t` may
+> now be the same buffer as `out` (in-place select, one `&mut [T]` instead
+> of aliasing `&[T]`/`&mut [T]`), and any other value-buffer overlap is
+> refused with BAD_RANGE instead of forming aliasing Rust slices. The
+> signature and the wasm FuncType are unchanged. Both artefacts were
+> rebuilt from this tree: the WASM is
+> `536b341cdb9b275be2eea3149d69276cc100701a635f6e458bc92177f88a974b`
+> (389181 bytes, 214 exports = 213 functions + 1 memory, 0 imports) and
+> the vendored DLL is
+> `498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb`
+> (1327616 bytes, 213 named exports). A Linux `libnumfast_native.so` was
+> also built from the same tree in WSL2 Ubuntu-24.04 and checked against
+> the same census (hash recorded in the S18 report).
+>
 > **S16 update (2026-12-19).** The export surface did not change: 213
 > functions, 25 i64 boundary symbols, 0 imports. S16's reliability block
 > hardened `sort.rs` (the scatter pass and `valid_last` report an invariant

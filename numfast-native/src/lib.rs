@@ -3413,6 +3413,9 @@ rolling_ffi!(
 // with NumPy's documented int64 wrapping for sums.
 // `out_valid` is optional in compare/where: NULL skips the validity write
 // (the signature and the wasm FuncType are unchanged).
+// Buffer contract: outputs never alias inputs, EXCEPT `t` in where, which may
+// be the exact same buffer as `out` (in-place select, defined); any other
+// value-buffer overlap is refused with BAD_RANGE, never UB.
 // Status: 0 ok, -2 bad range / bad op / out-of-range index.
 
 macro_rules! compare_ffi {
@@ -3493,20 +3496,42 @@ macro_rules! where_ffi {
                 || !non_null(f) || !non_null(fv) || !non_null(out) {
                 return NULL_OR_ABORT;
             }
-            // SAFETY: upheld by caller contract above.
+            // `t` may be the SAME buffer as `out` (the Python `_emit` path
+            // masks a gathered payload in place). Forming `&[T]` and
+            // `&mut [T]` over one buffer would be aliasing UB, so the exact
+            // alias takes the in-place kernel with a single `&mut [T]`.
+            // Any OTHER overlap has no defined semantics and is refused
+            // explicitly instead of becoming UB.
+            let t_addr = t as usize;
+            let out_addr = out as usize;
+            let f_addr = f as usize;
+            let bytes = n * ::core::mem::size_of::<$ty>();
+            let end = |p: usize| p.saturating_add(bytes);
+            if (t_addr < end(out_addr) && out_addr < end(t_addr)
+                    && t_addr != out_addr)
+                || (f_addr < end(out_addr) && out_addr < end(f_addr)) {
+                return BAD_RANGE;
+            }
+            // SAFETY: non-null, and the value buffers do not overlap `out`
+            // except for the exact `t == out` case handled below.
             let mask = unsafe { borrow(mask, n) };
             let mv = unsafe { borrow(mv, n) };
-            let t = unsafe { borrow(t, n) };
             let tv = unsafe { borrow(tv, n) };
             let f = unsafe { borrow(f, n) };
             let fv = unsafe { borrow(fv, n) };
-            let out = unsafe { borrow_mut(out, n) };
             // out_valid may be NULL: the caller does not need the validity.
             let out_valid = if non_null(out_valid) {
                 Some(unsafe { borrow_mut(out_valid, n) })
             } else {
                 None
             };
+            if t_addr == out_addr {
+                let io = unsafe { borrow_mut(out, n) };
+                return crate::series::relational::where_select_inplace(
+                    mask, mv, io, tv, f, fv, out_valid);
+            }
+            let t = unsafe { borrow(t, n) };
+            let out = unsafe { borrow_mut(out, n) };
             crate::series::relational::where_select(
                 mask, mv, t, tv, f, fv, out, out_valid)
         }

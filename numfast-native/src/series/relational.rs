@@ -186,6 +186,44 @@ pub fn where_select<T: Pick>(
     OK
 }
 
+/// In-place fused select: `io` is BOTH the true branch and the output.
+///
+/// The row is read from `io` before it is written, so the result is exactly
+/// what [`where_select`] answers when `t` and `out` are the same buffer --
+/// but expressed with ONE `&mut [T]` instead of an overlapping `&[T]` and
+/// `&mut [T]`, which would be aliasing UB in Rust. Used by the `nf_where_*`
+/// FFI when the caller passes `t == out` (the Python `_emit` path masks a
+/// gathered payload in place).
+#[allow(clippy::too_many_arguments)]
+pub fn where_select_inplace<T: Pick>(
+    mask: &[u8], mv: &[u8], io: &mut [T], tv: &[u8], f: &[T], fv: &[u8],
+    out_valid: Option<&mut [u8]>,
+) -> i32 {
+    let n = mask.len();
+    if mv.len() != n || io.len() < n || tv.len() != n || f.len() != n
+        || fv.len() != n || out_valid.as_ref().map_or(false, |ov| ov.len() < n) {
+        return BAD_RANGE;
+    }
+    match out_valid {
+        Some(ov) => {
+            for i in 0..n {
+                let pick = (mask[i] != 0) & (mv[i] != 0);
+                let cur = io[i];
+                io[i] = T::pick(pick, cur, f[i]);
+                ov[i] = fv[i] ^ ((pick as u8) & (tv[i] ^ fv[i]));
+            }
+        }
+        None => {
+            for i in 0..n {
+                let pick = (mask[i] != 0) & (mv[i] != 0);
+                let cur = io[i];
+                io[i] = T::pick(pick, cur, f[i]);
+            }
+        }
+    }
+    OK
+}
+
 /// Positional take with int32 indices: out-of-range is BAD_RANGE.
 pub fn gather_i32<T: Copy>(
     values: &[T], vv: &[u8], idx: &[i32], out: &mut [T], out_valid: &mut [u8],
@@ -857,4 +895,104 @@ pub fn round_f64(values: &[f64], out: &mut [f64]) {
 /// that case, and the TS driver uses this to do the same without a JS scan.
 pub fn all_valid(valid: &[u8]) -> bool {
     valid.iter().all(|&v| v != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::errors::NULL_OR_ABORT;
+
+    const MASK: [u8; 9] = [1, 0, 1, 1, 0, 0, 1, 0, 1];
+    const MV: [u8; 9] = [1, 1, 0, 1, 0, 1, 1, 1, 0];
+    const TV: [u8; 9] = [1, 0, 1, 1, 0, 1, 0, 1, 1];
+    const FV: [u8; 9] = [0, 1, 0, 1, 1, 0, 1, 0, 1];
+    const T: [i32; 9] = [-5, 7, 9, -11, 13, 0, 42, 1, -2];
+    const F: [i32; 9] = [100, -100, 5, 6, -7, 8, 9, -10, 11];
+
+    /// The aliasing (in == out) kernel must answer exactly what the
+    /// out-of-place kernel answers for the same inputs, validity included.
+    #[test]
+    fn where_select_inplace_matches_out_of_place() {
+        let mut out = [0i32; 9];
+        let mut ov = [0u8; 9];
+        assert_eq!(
+            where_select(&MASK, &MV, &T, &TV, &F, &FV, &mut out, Some(&mut ov)),
+            OK);
+        let mut io = T;
+        let mut iv = [0u8; 9];
+        assert_eq!(
+            where_select_inplace(&MASK, &MV, &mut io, &TV, &F, &FV, Some(&mut iv)),
+            OK);
+        assert_eq!(io, out);
+        assert_eq!(iv, ov);
+        // Without the validity output the chosen values are unchanged.
+        let mut io2 = T;
+        assert_eq!(
+            where_select_inplace(&MASK, &MV, &mut io2, &TV, &F, &FV, None), OK);
+        assert_eq!(io2, out);
+    }
+
+    /// Short lanes are refused, never read or written past their end.
+    #[test]
+    fn where_select_inplace_rejects_short_lanes() {
+        let mut io = [0i32; 8];
+        assert_eq!(
+            where_select_inplace(&MASK, &MV, &mut io, &TV, &F, &FV, None),
+            BAD_RANGE);
+    }
+
+    /// The FFI contract: `t == out` is defined (in-place), a partial overlap
+    /// is refused (no UB), and the non-aliasing call is unchanged.
+    #[test]
+    fn where_ffi_alias_contract() {
+        let n = 9usize;
+        let mut ov = [0u8; 9];
+        let mut dest = T;
+        let rc = unsafe {
+            crate::nf_where_i32(
+                MASK.as_ptr(), MV.as_ptr(), dest.as_ptr(), TV.as_ptr(),
+                F.as_ptr(), FV.as_ptr(), n, dest.as_mut_ptr(), ov.as_mut_ptr())
+        };
+        assert_eq!(rc, OK);
+        let mut ref_out = [0i32; 9];
+        let mut ref_ov = [0u8; 9];
+        assert_eq!(
+            where_select(&MASK, &MV, &T, &TV, &F, &FV, &mut ref_out, Some(&mut ref_ov)),
+            OK);
+        assert_eq!(dest, ref_out);
+        assert_eq!(ov, ref_ov);
+
+        // `t` one lane into `out`: an overlap with no defined semantics.
+        let mut buf = [0i32; 10];
+        buf[1..].copy_from_slice(&T);
+        let rc = unsafe {
+            crate::nf_where_i32(
+                MASK.as_ptr(), MV.as_ptr(), buf[1..].as_ptr(), TV.as_ptr(),
+                F.as_ptr(), FV.as_ptr(), n, buf.as_mut_ptr(), ov.as_mut_ptr())
+        };
+        assert_eq!(rc, BAD_RANGE);
+
+        // Non-aliasing call: unchanged.
+        let mut out = [0i32; 9];
+        let rc = unsafe {
+            crate::nf_where_i32(
+                MASK.as_ptr(), MV.as_ptr(), T.as_ptr(), TV.as_ptr(),
+                F.as_ptr(), FV.as_ptr(), n, out.as_mut_ptr(), ov.as_mut_ptr())
+        };
+        assert_eq!(rc, OK);
+        assert_eq!(out, ref_out);
+    }
+
+    /// Null pointers stay the explicit ABI error, never a dereference.
+    #[test]
+    fn where_ffi_null_is_explicit() {
+        let n = 9usize;
+        let mut out = [0i32; 9];
+        let rc = unsafe {
+            crate::nf_where_i32(
+                core::ptr::null(), MV.as_ptr(), T.as_ptr(), TV.as_ptr(),
+                F.as_ptr(), FV.as_ptr(), n, out.as_mut_ptr(), core::ptr::null_mut())
+        };
+        assert_eq!(rc, NULL_OR_ABORT);
+    }
 }

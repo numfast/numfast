@@ -268,6 +268,25 @@ class Series:
     def validity(self):
         return None if self._validity is None else self._validity.copy()
 
+    def _valid_view(self):
+        """Internal validity view, read-only.
+
+        The public `validity` property keeps its copy contract; internal
+        consumers that only read the mask use this to avoid an n-byte copy
+        per call. The returned VIEW is marked read-only so an accidental
+        write raises instead of silently mutating the Series - and because
+        it is a view, the flag does not touch the underlying array (which
+        may be the user's own input array). Every current consumer only
+        reads it; a consumer that needs to write must take `.validity`
+        (a copy) instead.
+        """
+        v = self._validity
+        if v is None:
+            return None
+        view = v.view()
+        view.setflags(write=False)
+        return view
+
     @property
     def backend(self):
         """'cpu' / 'gpu' -- the backend that produced this column.

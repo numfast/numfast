@@ -729,7 +729,11 @@ def format_explain(graph, info=None):
     lines.append(f"ESTIMATED cpu={est.get('cpu_ms', 'n/a')}ms "
                  f"gpu_host={est.get('gpu_host_ms', 'n/a')}ms "
                  f"chosen={info.get('reason', 'n/a')}")
-    lines.append(f"GPU eligible={info.get('gpu_eligible', 'n/a')} "
+    ge = info.get("gpu_eligible", "n/a")
+    # None is the explicit "not checked" state (e.g. backend='cpu' pinned,
+    # no GPU probe): print it as such, never as the string "None".
+    ge = "not-probed" if ge is None else ge
+    lines.append(f"GPU eligible={ge} "
                  f"blockers={info.get('gpu_blockers', 'n/a')} "
                  f"coverage={info.get('coverage', 'n/a')}")
     for b in est.get("breakdown", []):

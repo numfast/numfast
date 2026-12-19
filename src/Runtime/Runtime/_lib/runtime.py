@@ -27,7 +27,27 @@ def evaluate_impl(graph, backend, n, select_backend, cpu_execute,
             "Fix: pass backend='auto', 'cpu' or 'gpu'."
         )
     hints = dict(hints or {})
-    sel = select_backend(graph, n, profile, hints)  # one decision/graph (04R)
+    if backend == "cpu":
+        # An explicitly pinned CPU backend cannot route to GPU, so the GPU
+        # capability probe (adapter request -> wgpu initialisation) is pure
+        # waste here: measured +~60 MB RSS and >1 s on the first Series op
+        # of a fresh process on this host. Nothing was probed, so nothing is
+        # asserted: gpu_eligible and coverage.ok are None ("not checked"),
+        # never False/True which would claim an answer this path never asked
+        # for. "auto"/"gpu" still select normally.
+        sel = {"backend": "cpu",
+               "reason": "explicit backend='cpu' (GPU capability not probed)",
+               "cost_estimate": {"cpu": None, "gpu": None},
+               "profile": {"version": "not-probed", "source": "none",
+                           "age": "n/a", "matched": False,
+                           "warning": "explicit cpu backend: no GPU probe, "
+                                      "no cost estimate"},
+               "gpu_eligible": None, "gpu_blockers": [],
+               "coverage": {"ok": None, "status": "unchecked",
+                            "blockers": []},
+               "estimate": None}
+    else:
+        sel = select_backend(graph, n, profile, hints)  # one decision/graph (04R)
     if backend == "gpu" and not sel.get("gpu_eligible", False):
         missing = ", ".join(sel.get("gpu_blockers", ["?"]))
         raise RuntimeError(
@@ -94,7 +114,11 @@ def evaluate_impl(graph, backend, n, select_backend, cpu_execute,
             "profile": sel["profile"],
             "gpu_eligible": sel.get("gpu_eligible"),
             "gpu_blockers": sel.get("gpu_blockers", []),
-            "coverage": sel.get("coverage", {"ok": True, "blockers": []}),
+            # A missing coverage is UNCHECKED, not covered: the default must
+            # not answer a question nobody asked.
+            "coverage": sel.get("coverage", {"ok": None,
+                                             "status": "unchecked",
+                                             "blockers": []}),
             "estimate": est,
             "placement": "gpu_chunked",
             "residence": {**residence, "to": "resident",
@@ -131,7 +155,11 @@ def evaluate_impl(graph, backend, n, select_backend, cpu_execute,
         "profile": sel["profile"],
         "gpu_eligible": sel.get("gpu_eligible"),
         "gpu_blockers": sel.get("gpu_blockers", []),
-        "coverage": sel.get("coverage", {"ok": True, "blockers": []}),
+        # A missing coverage is UNCHECKED, not covered: the default must
+        # not answer a question nobody asked.
+        "coverage": sel.get("coverage", {"ok": None,
+                                         "status": "unchecked",
+                                         "blockers": []}),
         "estimate": est,
         "placement": "resident" if actual == "gpu" else "host",
         "residence": residence,

@@ -22,7 +22,8 @@ dict_encode_arrow(values, validity=None, order="sorted")
                              compare codes as values; NOT interchangeable
                              with the sorted contract.
   result : the dictionary_encode envelope --
-           {"codes": int32[N], "values": [str]*D,
+           {"codes": int32[N] (always a writable array),
+            "values": [str]*D,
             "dictionary": DictionaryBody (native UTF-8 body),
             "dtype": "text", "validity": bool[N] | None,
             "metadata": {encoding, d, n, sorted, nulls}}
@@ -154,8 +155,11 @@ def _dict_encode_parallel(arr, valid):
         parts = list(ex.map(enc, range(workers)))
     dicts = [p.dictionary for p in parts]
     uniq = pc.unique(pa.concat_arrays(dicts))
+    # int32 throughout: Arrow dictionary indices are int32, and every use
+    # below (take needs int32, numpy indexing accepts it) works in that lane.
+    # The int64 copies this replaces were n- and D-scale temporaries.
     sort_idx = np.asarray(pc.sort_indices(uniq).to_numpy(zero_copy_only=False),
-                          dtype=np.int64)
+                          dtype=np.int32)
     sorted_vals = uniq.take(pa.array(sort_idx, type=pa.int32()))
     rank_of_uniq = np.empty(len(uniq), dtype=np.int32)
     rank_of_uniq[sort_idx] = np.arange(len(uniq), dtype=np.int32)
@@ -168,10 +172,12 @@ def _dict_encode_parallel(arr, valid):
             codes[lo:hi] = 0
             continue
         pos = np.asarray(pc.index_in(part.dictionary, value_set=uniq)
-                         .to_numpy(zero_copy_only=False), dtype=np.int64)
+                         .to_numpy(zero_copy_only=False), dtype=np.int32)
         idx = np.asarray(part.indices.fill_null(0)
-                         .to_numpy(zero_copy_only=False), dtype=np.int64)
-        codes[lo:hi] = rank_of_uniq[pos][idx]
+                         .to_numpy(zero_copy_only=False), dtype=np.int32)
+        # One fused gather (rank_of_uniq[pos[idx]]) instead of two n-scale
+        # temporaries.
+        codes[lo:hi] = rank_of_uniq[pos[idx]]
     return sorted_vals, codes
 
 
@@ -335,11 +341,11 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
     else:
         indices = np.ascontiguousarray(
             np.asarray(d.indices.fill_null(0).to_numpy(zero_copy_only=False),
-                       dtype=np.int64).reshape(-1))
+                       dtype=np.int32).reshape(-1))
         if order == "sorted":
             permutation = np.asarray(
                 pc.sort_indices(dict_array).to_numpy(zero_copy_only=False),
-                dtype=np.int64)
+                dtype=np.int32)
             ranks = np.empty(dd, dtype=np.int32)
             ranks[permutation] = np.arange(dd, dtype=np.int32)
             codes = ranks[indices]
@@ -348,7 +354,15 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
             codes = indices
             body_array = dict_array
     codes = np.ascontiguousarray(codes, dtype=np.int32)
-    codes[~valid] = 0
+    # Contract: the envelope's codes are a writable int32 array. Most lanes
+    # already build a fresh one; the zero-copy Arrow index view (order=
+    # "first_seen", fully valid input) is the only read-only case, and a
+    # caller must never get a result it cannot write to just because of the
+    # order it asked for. One copy in that corner, none on the sorted paths.
+    if not codes.flags.writeable:
+        codes = codes.copy()
+    if not bool(valid.all()):
+        codes[~valid] = 0
     body = _body(body_array)
     if body is None:  # pragma: no cover -- non-standard Arrow buffer layout
         data, offsets = _body_build(body_array.to_pylist(), format_error)

@@ -12,7 +12,7 @@
   },
   "wasm_export_count_shipped_artifact": 213,
   "wasm_export_count_fresh_build": 213,
-  "wasm_artifact_sha256_shipped": "aaa3785c666ce4ba939c3fdc369578744c309c23dcc55d8f1111415d6d4d3aa1",
+  "wasm_artifact_sha256_shipped": "536b341cdb9b275be2eea3149d69276cc100701a635f6e458bc92177f88a974b",
   "wasm_artifact_sha256_note": "The WASM is a build product and its bytes depend on the toolchain and host, so this value describes ONE shipped build (the Windows release build currently in numfast-native/ts/dist). tools/release_check.py accepts a string, a list or a mapping of build name -> sha256; --strict-hashes fails when the module present matches none of them. Re-record it from the release machine whenever the .wasm is rebuilt for a release.",
   "i64_boundary_symbols_shipped": 25,
   "i64_boundary_symbols_fresh": 25,

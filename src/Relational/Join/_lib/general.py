@@ -42,6 +42,7 @@ positions (2^31-1), the same bound every gather lane has.
 """
 
 import ctypes as _ct
+import threading
 
 import numpy as np
 
@@ -68,9 +69,45 @@ HOWS = ("inner", "left", "right", "outer", "semi", "anti")
 _GID_CHUNK = 1 << 18
 
 
+_ONES_U8 = None
+#: The one lock guarding `_ONES_U8`, module-level and created at import: a
+#: lazily-created lock is itself a race (two threads can both see None).
+_ONES_LOCK = threading.Lock()
+#: Idle all-ones mask a process may retain, in bytes. One byte per row, so
+#: this covers 16M-row validity lanes; above it a single fill is cheaper
+#: than pinning a peak for the life of the process (measured in the S18
+#: report). Same policy as the CPU driver's `_ones_u8`.
+_ONES_REUSE_MAX = 16 << 20
+
+
 def _ones(n):
-    """A u8 all-valid mask for a kernel that requires a non-null validity."""
-    return np.ones(max(int(n), 1), dtype=_U8_NP)[:n]
+    """A u8 all-valid mask for a kernel that requires a non-null validity.
+
+    Read-only view of one grow-only buffer, the same lifecycle the CPU
+    driver's `_ones_u8` already uses: every kernel that receives a validity
+    pointer only READS it, so the all-valid sidecar needs no per-call
+    allocation. A batched join that gathers dozens of times used to churn a
+    source-sized ones array on every pass. The buffer is marked read-only to
+    make an accidental write loud, and it only ever grows to the largest
+    column seen - up to `_ONES_REUSE_MAX`; above that cap the mask is
+    allocated per call and not retained, so one huge column cannot pin its
+    peak for the process life.
+    """
+    global _ONES_U8
+    n = int(n)
+    if n > _ONES_REUSE_MAX:
+        big = np.ones(n, dtype=_U8_NP)
+        big.setflags(write=False)
+        return big
+    buf = _ONES_U8
+    if buf is None or n > buf.size:
+        with _ONES_LOCK:
+            buf = _ONES_U8
+            if buf is None or n > buf.size:
+                buf = np.ones(max(n, 1 << 16), dtype=_U8_NP)
+                buf.setflags(write=False)
+                _ONES_U8 = buf
+    return buf[:n]
 
 
 def _bind(name, argtypes, restype=_I32):
@@ -122,31 +159,32 @@ def sort_perm_i32(keys):
     return perm[:n]
 
 
-def gather_i32(values, idx, out=None):
+def gather_i32(values, idx, out=None, out_valid=None):
     return _gather("i32", np.ascontiguousarray(values, dtype=_I32_NP), idx,
-                   _I32_NP, out)
+                   _I32_NP, out, out_valid)
 
 
-def gather_i64(values, idx, out=None):
+def gather_i64(values, idx, out=None, out_valid=None):
     return _gather("i64", np.ascontiguousarray(values, dtype=_I64_NP), idx,
-                   _I64_NP, out)
+                   _I64_NP, out, out_valid)
 
 
-def gather_u8(values, idx, out=None):
+def gather_u8(values, idx, out=None, out_valid=None):
     return _gather("u8", np.ascontiguousarray(values, dtype=_U8_NP), idx,
-                   _U8_NP, out)
+                   _U8_NP, out, out_valid)
 
 
-def _gather(lane, values, idx, out_dtype, out=None):
+def _gather(lane, values, idx, out_dtype, out=None, out_valid=None):
     idx = np.ascontiguousarray(idx, dtype=_I32_NP)
     n = int(idx.size)
     nv = int(values.size)
     if out is None:
         out = np.empty(max(n, 1), dtype=out_dtype)
-    ov = np.empty(max(n, 1), dtype=_U8_NP)
+    if out_valid is None:
+        out_valid = np.empty(max(n, 1), dtype=_U8_NP)
     vv = _ones(nv)
     rc = int(_bind("nf_gather_" + lane, [_V, _V, _Z, _V, _Z, _V, _V])(
-        _p(values), _p(vv), nv, _p(idx), n, _p(out), _p(ov)))
+        _p(values), _p(vv), nv, _p(idx), n, _p(out), _p(out_valid)))
     if rc != 0:
         raise RuntimeError(f"nf_gather_{lane} rc={rc}")
     return out[:n]
@@ -262,13 +300,14 @@ def mask_and(a, b):
     return out[:n]
 
 
-def where_i32(mask, t, f):
+def where_i32(mask, t, f, out=None):
     """`mask ? t : f` over int32 lanes (mask u8, all inputs fully valid)."""
     mask = np.ascontiguousarray(mask, dtype=_U8_NP)
     t = np.ascontiguousarray(t, dtype=_I32_NP)
     f = np.ascontiguousarray(f, dtype=_I32_NP)
     n = int(t.size)
-    out = np.empty(max(n, 1), dtype=_I32_NP)
+    if out is None:
+        out = np.empty(max(n, 1), dtype=_I32_NP)
     # One all-valid mask serves all three validity arguments: they are
     # read-only, so aliasing one buffer is legal and saves 2n bytes.
     v = _ones(n)
@@ -315,17 +354,28 @@ def _tuple_sort(cols):
     is stable, so c_k first and c_0 last gives the lexicographic order of
     (c_0, ..., c_k). A column keeps its lane width: an int32 column sorts
     with the 4-pass int32 kernel instead of the 8-pass int64 one.
+
+    Memory: the running permutation starts as the IDENTITY, not an
+    allocated `arange`, so the first pass sorts the column itself and the
+    first gather never happens. Later passes keep the original buffer
+    lifetimes (gathered column, kernel scratch, new permutation), so the
+    peak is the old one minus that first gather.
     """
     n = int(cols[0].size) if cols else 0
-    perm = np.arange(n, dtype=_I32_NP)
+    perm = None                      # None is the identity
     for c in range(len(cols) - 1, -1, -1):
         col = cols[c]
-        if _is_i32(col):
-            sub = sort_perm_i32(gather_i32(col, perm))
+        src = col if perm is None else _gather_key(col, perm)
+        sub = sort_perm_i32(src) if _is_i32(src) else sort_perm_i64(src)
+        if perm is None:
+            perm = sub
         else:
-            sub = sort_perm_i64(gather_i64(col, perm))
-        perm = gather_i32(perm, sub)      # compose: perm[sub]
-        del sub                          # last pass keeps it alive otherwise
+            out = np.empty(max(n, 1), dtype=_I32_NP)[:n]
+            gather_i32(perm, sub, out=out)
+            perm = out
+        del sub, src
+    if perm is None:
+        return np.arange(n, dtype=_I32_NP)
     return perm
 
 
@@ -462,10 +512,10 @@ def _normalize_combined(left_keys, right_keys):
             _and_validity(lvcs), _and_validity(rvcs))
 
 
-def _gather_key(col, idx, out=None):
+def _gather_key(col, idx, out=None, out_valid=None):
     """Gather a key column in its own lane (no int64 round trip)."""
-    return (gather_i32(col, idx, out) if _is_i32(col)
-            else gather_i64(col, idx, out))
+    return (gather_i32(col, idx, out, out_valid) if _is_i32(col)
+            else gather_i64(col, idx, out, out_valid))
 
 
 def _select_key(col, mask, m):
@@ -539,23 +589,37 @@ def _emit(probe_pos, counts, u, emit_miss, key_src, key_vcs,
     valid = (np.empty(max(total, 1), dtype=_U8_NP)[:total] if want_valid
              else None)
 
-    def payload(src, idx, mask, tb):
+    def payload(src, idx, mask, tb, dest):
+        nonlocal zb
         if src.size:
-            r = gather_i32(src, idx)
+            r = gather_i32(src, idx, out=dest, out_valid=pvb[:tb])
         else:
-            r = np.zeros(max(tb, 1), dtype=_I32_NP)[:tb]
+            dest[:tb] = 0
+            r = dest
         if mask is not None:
-            z = np.zeros(max(tb, 1), dtype=_I32_NP)[:tb]
-            r = where_i32(mask, r, z)
+            if zb is None:
+                zb = np.zeros(max(bs, 1), dtype=_I32_NP)
+            # elementwise kernel: out may alias t (reads t[i] before writing)
+            r = where_i32(mask, r, zb[:tb], out=dest)
         return r
 
+    # One buffer block for the whole second pass, sized by the largest batch
+    # expansion: every batch writes into these, so the loop allocates nothing
+    # (the allocator high-water used to grow by the churn of ~10 batch-sized
+    # temporaries per batch). Payloads gather straight into their destination.
+    bs = max((tb for _, _, tb in plan), default=0)
+    opb = np.empty(max(bs, 1), dtype=_I32_NP)
+    ovb = np.empty(max(bs, 1), dtype=_I32_NP)
+    vvb = np.empty(max(bs, 1), dtype=_U8_NP)
+    pvb = np.empty(max(bs, 1), dtype=_U8_NP)
+    zb = None                        # only a masked payload needs it
     w = 0
     for start, pp, tb in plan:
         if tb == 0:
             continue
-        op = np.empty(tb, dtype=_I32_NP)
-        ov = np.empty(tb, dtype=_I32_NP)
-        vv = np.empty(tb, dtype=_U8_NP)
+        op = opb[:tb]
+        ov = ovb[:tb]
+        vv = vvb[:tb]
         got = call(pp, tb, op, ov, vv)
         if got != tb:
             raise RuntimeError(
@@ -566,17 +630,19 @@ def _emit(probe_pos, counts, u, emit_miss, key_src, key_vcs,
         if start:
             op += start
         for c, col in enumerate(key_src):
-            _gather_key(col, op, out=keys[c][w:w + tb])
+            _gather_key(col, op, out=keys[c][w:w + tb], out_valid=pvb[:tb])
             if kvalid[c] is not None:
-                gather_u8(key_vcs[c], op, out=kvalid[c][w:w + tb])
+                gather_u8(key_vcs[c], op, out=kvalid[c][w:w + tb],
+                          out_valid=pvb[:tb])
         if left is not None:
             idx = op if left_by_op else ov
-            left[w:w + tb] = payload(left_src, idx, vv if mask_pos and
-                                    not left_by_op else None, tb)
+            payload(left_src, idx, vv if mask_pos and not left_by_op else None,
+                    tb, left[w:w + tb])
         if right is not None:
             idx = op if right_by_op else ov
-            right[w:w + tb] = payload(right_src, idx, vv if mask_pos and
-                                     not right_by_op else None, tb)
+            payload(right_src, idx,
+                    vv if mask_pos and not right_by_op else None, tb,
+                    right[w:w + tb])
         if valid is not None:
             valid[w:w + tb] = vv
         w += tb
