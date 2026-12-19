@@ -1,0 +1,21 @@
+{
+ "tabular": {
+  "ok": true,
+  "problems": [],
+  "rows": 100000
+ },
+ "wigner": {
+  "ok": true,
+  "problems": [],
+  "kernel": {
+   "ran": true,
+   "grid": 17,
+   "max_abs": 1.559787574795246e-08,
+   "outside_tol": 0
+  }
+ },
+ "node": {
+  "ok": true,
+  "engine_total_ms": 143.94579999893904
+ }
+}
