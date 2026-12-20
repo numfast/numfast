@@ -56,9 +56,6 @@ PREPASS_ALIAS = {
     "dict_contains_lut": "dict_contains_lut",
     "dict_equal_lut": "dict_equal_lut",
     "codes_lut_mask": "codes_lut_mask",
-    "nfs_stream_open": "nfs_stream_open",
-    "nfs_stream_plan": "nfs_stream_plan",
-    "nfs_stream_read_block": "nfs_stream_read_block",
 }
 
 TOOL_ALIAS = {
@@ -116,7 +113,7 @@ _box = {}
 # --- kernel access ---------------------------------------------------------
 
 def set_kernel(kernel):
-    """Bind the kernel handed to setup(kernel) (Join/NfsStream/Planner shape)."""
+    """Bind the kernel handed to setup(kernel) (Join/Planner shape)."""
     _box["kernel"] = kernel
 
 

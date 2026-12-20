@@ -1,0 +1,71 @@
+{
+ "benchmark": "b4_streaming",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "peak_rss_mb_this_process": 783.0,
+  "platform": "Windows-11-10.0.26100-SP0",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "python_impl": "CPython",
+  "pyzstd": "0.19.1",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "input": {
+  "block_rows": 250000,
+  "rows": 5000000,
+  "seed": 42
+ },
+ "layouts": [
+  {
+   "cold_read_ms": 104.38369999610586,
+   "file_bytes": 80019971,
+   "first_block_ms": 104.38369999610586,
+   "layout": "mono-fast",
+   "open_ms": 1.27749999955995,
+   "peak_rss_read_mb": 217.3,
+   "peak_rss_write_mb": 361.4,
+   "warm_read_ms": 102.87909999897238,
+   "write_ms": 143.80810000147903
+  },
+  {
+   "cold_read_ms": 301.21750000398606,
+   "file_bytes": 39472433,
+   "first_block_ms": 301.21750000398606,
+   "layout": "mono-compact",
+   "open_ms": 1.6172999967238866,
+   "peak_rss_read_mb": 264.4,
+   "peak_rss_write_mb": 361.2,
+   "warm_read_ms": 294.72309999982826,
+   "write_ms": 649.8504000046523
+  },
+  {
+   "cold_read_ms": 76.70279999729246,
+   "file_bytes": 80030239,
+   "first_block_ms": 4.044999994221143,
+   "layout": "stream-fast",
+   "open_ms": 1.8873000008170493,
+   "peak_rss_read_mb": 141.0,
+   "peak_rss_write_mb": 361.1,
+   "warm_read_ms": 76.62409999466036,
+   "write_ms": 145.8444000018062
+  },
+  {
+   "cold_read_ms": 258.20999999996275,
+   "file_bytes": 39611444,
+   "first_block_ms": 16.548699997656513,
+   "layout": "stream-compact",
+   "open_ms": 1.7489999954705127,
+   "peak_rss_read_mb": 175.5,
+   "peak_rss_write_mb": 360.9,
+   "warm_read_ms": 280.0630000056117,
+   "write_ms": 671.7774999997346
+  }
+ ],
+ "stage": "S21",
+ "rebaseline": "Recorded before the NFS v1 rebaseline (format identity only). The wire layout and payload are unchanged; the recorded labels and file sizes refer to the pre-rebaseline identity."
+}

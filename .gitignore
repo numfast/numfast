@@ -27,6 +27,10 @@ src/numfast.egg-info/
 
 # Native artifacts
 *.nfs
+# ...except the S21 golden oracles: the JS reference reader, the browser test
+# and the adversarial Python test open these exact files, so they are shipped
+# fixtures, not build output. Arbitrary *.nfs files stay ignored.
+!benchmarks/s21_storage/js/golden/*.nfs
 *.pdb
 # Locally built platform binaries next to the shipped Windows .dll (tracked
 # deliberately: setup.py conveys exactly those bytes). A stray .so/.dylib on

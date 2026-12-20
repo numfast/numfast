@@ -469,6 +469,116 @@ def to_arrow(obj: Series | Table) -> pa.Array | pa.Table:
     return _t(obj)
 
 
+def save(obj: Series | Table | np.ndarray, path: str, profile: str = "fast",
+         block_rows: int | None = None, page_bytes: int | None = None,
+         page_rows: int | None = None, codecs: list[str] | None = None,
+         metadata: dict | None = None, atomic: bool = True,
+         overwrite: bool = True, as_stream: bool = False) -> dict:
+    """Write a Series, Table or dense array to one NFS v1 storage file.
+
+    The file is a canonical physical representation (little-endian buffers,
+    validity bitmap, dictionary TEXT as codes + UTF-8 values, timestamp unit),
+    not a memory dump: it carries no pointers, ABI or object layout and is
+    readable by another process, machine or language. The write is atomic by
+    default (temporary file + rename), so an interrupted writer never leaves a
+    half-valid snapshot at ``path``.
+
+    Parameters
+    ----------
+    obj : Series | Table | np.ndarray
+        Prepared NumFast data. GPU/device buffers are never accepted.
+    path : str
+        Destination file (parent directories are created).
+    profile : str, optional
+        "fast" (raw pages, memory-mappable) or "compact" (page compression
+        where it measurably pays). One format, two profiles.
+    block_rows : int | None, optional
+        Split the data into independent blocks of at most this many rows.
+    page_bytes, page_rows : int | None, optional
+        Page size targets (defaults chosen by the profile).
+    codecs : list[str] | None, optional
+        Compact-profile codec candidates ("zstd"/"lz4"/"zlib").
+    metadata : dict | None, optional
+        User metadata stored in the footer (JSON-serialisable).
+    atomic : bool, optional
+        Write to a temporary file and rename at the end (default True).
+    overwrite : bool, optional
+        Replace an existing file (default True).
+    as_stream : bool, optional
+        Mark the file as a block sequence (nf.open returns a Stream).
+
+    Returns
+    -------
+    dict
+        Writer statistics: rows, blocks, pages, bytes, profile, path.
+    """
+    with _IMPORT_LOCK:
+        from .adapters.snapshot import save as _s
+    return _s(get_kernel(), obj, path, profile=profile,
+              block_rows=block_rows, page_bytes=page_bytes,
+              page_rows=page_rows, codecs=codecs, metadata=metadata,
+              atomic=atomic, overwrite=overwrite, as_stream=as_stream)
+
+
+def open(path: str, columns: list[str] | None = None,
+         rows: tuple[int, int] | None = None, mmap: bool = True,
+         cache_bytes: int | None = None, verify: bool = True):
+    """Open an NFS v1 storage file: Series, Table, ndarray or a block Stream.
+
+    Only the footer is read at open; pages are read when a column or row
+    range needs them, through a bounded decoded-page cache. ``columns`` and
+    ``rows`` select lazily; a Stream (``save(..., as_stream=True)``) is
+    returned as a block iterator instead of being materialized.
+
+    Parameters
+    ----------
+    path : str
+        NFS v1 file written by ``nf.save``.
+    columns : list[str] | None, optional
+        Column subset, in the given order.
+    rows : tuple[int, int] | None, optional
+        [start, stop) row range.
+    mmap : bool, optional
+        Memory-map the file (zero-copy pages in the fast profile).
+    cache_bytes : int | None, optional
+        Bound for decoded pages (default 64 MiB).
+    verify : bool, optional
+        Verify per-page CRC32 checksums on read (default True).
+
+    Returns
+    -------
+    Series | Table | np.ndarray | NfsStream
+    """
+    with _IMPORT_LOCK:
+        from .adapters.snapshot import open_file as _o
+    return _o(get_kernel(), path, columns=columns, rows=rows, mmap=mmap,
+              cache_bytes=cache_bytes, verify=verify)
+
+
+def open_stream(path: str, budget_frac: float = 0.25,
+                force_lazy: bool = False):
+    """Block-sequence view of an NFS v1 file: iterate blocks as Tables.
+
+    Parameters
+    ----------
+    path : str
+        NFS v1 file.
+    budget_frac : float, optional
+        Fraction of available RAM used by ``plan()``.
+    force_lazy : bool, optional
+        Accepted for symmetry with the block-stream API; an NFS v1 stream
+        is always lazy.
+
+    Returns
+    -------
+    NfsStream
+    """
+    with _IMPORT_LOCK:
+        from .adapters.snapshot import open_stream as _o
+    return _o(get_kernel(), path, budget_frac=budget_frac,
+              force_lazy=force_lazy)
+
+
 def rng_seed(seed: int) -> int:
     """Validate and return a uint64 seed (bool rejected).
 
@@ -866,6 +976,9 @@ __all__ = [
     "to_arrow",
     "from_parquet",
     "from_csv",
+    "save",
+    "open",
+    "open_stream",
     "rng_seed",
     "rng_fill_i32",
     "rng_fill_f64",

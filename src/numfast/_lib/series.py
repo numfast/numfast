@@ -636,6 +636,23 @@ class Series:
         import numfast as nf
         return nf.to_arrow(self)
 
+    def save(self, path, **kwargs):
+        """Write this Series to one NFS v1 storage file (see nf.save)."""
+        import numfast as nf
+        return nf.save(self, path, **kwargs)
+
+    @classmethod
+    def open(cls, path, **kwargs):
+        """Read a Series back from an NFS v1 storage file (see nf.open)."""
+        import numfast as nf
+        obj = nf.open(path, **kwargs)
+        if not isinstance(obj, cls):
+            raise ValueError(
+                f"Series.open: {path!r} holds a {type(obj).__name__}, not a "
+                "Series. Fix: use nf.open for a mixed object, or the matching "
+                "class.")
+        return obj
+
     # -- engine plumbing ------------------------------------------------
     def _source(self, tag):
         kw = {"values": self._values,

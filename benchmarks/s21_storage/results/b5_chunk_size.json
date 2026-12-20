@@ -1,0 +1,177 @@
+{
+ "benchmark": "b5_chunk_size",
+ "codec_sweep": [
+  {
+   "chosen": {
+    "zstd": 34
+   },
+   "codecs": null,
+   "file_bytes": 16743106,
+   "read_ms": 117.72699999710312,
+   "write_ms": 262.40259999758564
+  },
+  {
+   "chosen": {
+    "zstd": 34
+   },
+   "codecs": [
+    "zstd"
+   ],
+   "file_bytes": 16743106,
+   "read_ms": 117.10969999694498,
+   "write_ms": 256.0706999938702
+  },
+  {
+   "chosen": {
+    "lz4": 33,
+    "none": 1
+   },
+   "codecs": [
+    "lz4"
+   ],
+   "file_bytes": 18226804,
+   "read_ms": 119.38359999476233,
+   "write_ms": 247.49460000020918
+  },
+  {
+   "chosen": {
+    "zlib": 34
+   },
+   "codecs": [
+    "zlib"
+   ],
+   "file_bytes": 16676853,
+   "read_ms": 121.64320000010775,
+   "write_ms": 1002.6980000038748
+  }
+ ],
+ "defaults": {
+  "compact_page_bytes": 1048576,
+  "fast_page_bytes": 1048576
+ },
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "peak_rss_mb_this_process": 328.4,
+  "platform": "Windows-11-10.0.26100-SP0",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "python_impl": "CPython",
+  "pyzstd": "0.19.1",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "input": {
+  "page_sizes": [
+   65536,
+   262144,
+   1048576,
+   4194304
+  ],
+  "rows": 2000000,
+  "seed": 42
+ },
+ "page_sweep": [
+  {
+   "codecs": {
+    "none": 493
+   },
+   "file_bytes": 32117385,
+   "lazy_column_ms": 14.581700001144782,
+   "open_ms": 3.6567000061040744,
+   "page_bytes": 65536,
+   "profile": "fast",
+   "read_ms": 47.78990000340855,
+   "write_ms": 73.21900000533788
+  },
+  {
+   "codecs": {
+    "none": 126
+   },
+   "file_bytes": 32042876,
+   "lazy_column_ms": 11.452500002633315,
+   "open_ms": 1.5478999994229525,
+   "page_bytes": 262144,
+   "profile": "fast",
+   "read_ms": 43.41149999527261,
+   "write_ms": 62.189199998101685
+  },
+  {
+   "codecs": {
+    "none": 34
+   },
+   "file_bytes": 32024114,
+   "lazy_column_ms": 11.086300000897609,
+   "open_ms": 1.1253999982727692,
+   "page_bytes": 1048576,
+   "profile": "fast",
+   "read_ms": 39.279199998418335,
+   "write_ms": 56.7735000004177
+  },
+  {
+   "codecs": {
+    "none": 10
+   },
+   "file_bytes": 32019142,
+   "lazy_column_ms": 11.14390000293497,
+   "open_ms": 1.101300003938377,
+   "page_bytes": 4194304,
+   "profile": "fast",
+   "read_ms": 37.34750000148779,
+   "write_ms": 54.71589999797288
+  },
+  {
+   "codecs": {
+    "zstd": 493
+   },
+   "file_bytes": 17820337,
+   "lazy_column_ms": 50.551699998322874,
+   "open_ms": 3.704700000525918,
+   "page_bytes": 65536,
+   "profile": "compact",
+   "read_ms": 160.38059999846155,
+   "write_ms": 202.9839000024367
+  },
+  {
+   "codecs": {
+    "zstd": 126
+   },
+   "file_bytes": 17332439,
+   "lazy_column_ms": 38.88269999879412,
+   "open_ms": 2.0255999988876283,
+   "page_bytes": 262144,
+   "profile": "compact",
+   "read_ms": 129.3593999944278,
+   "write_ms": 229.71490000054473
+  },
+  {
+   "codecs": {
+    "zstd": 34
+   },
+   "file_bytes": 16743106,
+   "lazy_column_ms": 30.849900002067443,
+   "open_ms": 1.1827999987872317,
+   "page_bytes": 1048576,
+   "profile": "compact",
+   "read_ms": 117.646099999547,
+   "write_ms": 257.24389999959385
+  },
+  {
+   "codecs": {
+    "zstd": 10
+   },
+   "file_bytes": 16748231,
+   "lazy_column_ms": 32.078399999591056,
+   "open_ms": 1.0804999983520247,
+   "page_bytes": 4194304,
+   "profile": "compact",
+   "read_ms": 116.38350000430364,
+   "write_ms": 244.11890000192216
+  }
+ ],
+ "stage": "S21",
+ "rebaseline": "Recorded before the NFS v1 rebaseline (format identity only). The wire layout and payload are unchanged; the recorded labels and file sizes refer to the pre-rebaseline identity."
+}

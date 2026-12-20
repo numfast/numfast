@@ -1,0 +1,56 @@
+{
+ "stage": "S21",
+ "recorded": "2026-12-20",
+ "base_commit": "52f1314",
+ "machine": {
+  "platform": "Windows-11-10.0.26100",
+  "cpu": "AMD64, 40 logical / 20 physical",
+  "ram_gb": 137.3,
+  "gpu": "NVIDIA RTX 2060 12 GB via Vulkan (WebGPU through wgpu-native)"
+ },
+ "versions": {
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "pyarrow": "25.0.1",
+  "zstandard": "0.25.0",
+  "node_windows": "v26.4.0",
+  "node_wsl": "v18.19.1",
+  "wsl": "Ubuntu-24.04, Python 3.12.3, numpy 2.5.3",
+  "numfast": "0.3.0"
+ },
+ "inputs": [
+  {
+   "name": "H2O 1e6 x 9 fixture (committed S19 binary arrays + dictionaries)",
+   "rows": 1000000,
+   "columns": 9,
+   "source_csv_sha256": "178f04d2dfc3cedcd98384d795169bc57717967f9fbd44210d617a6bcecdce17",
+   "origin": "H2O.ai db-benchmark generator; original CSV lives outside the repository"
+  },
+  {
+   "name": "H2O CSV rebuilt from the fixture for b1",
+   "sha256": "6dfb331546bb4a4d9d34f581fdca73523433d932b11b6acae8d01f15488bbaa4",
+   "bytes": 54919481,
+   "origin": "benchmarks/s21_storage/common.py h2o_csv(); same logical table, own hash recorded"
+  }
+ ],
+ "golden": {
+  "sample-fast.nfs": "6f042a53166a42ec6649d7d238b334be34612c177184b2d822da28d3606b3ff0",
+  "sample-compact-zlib.nfs": "4552d3d25097739bf9830b141cebb465ae02b4b87f5435805ca4906199755bd9"
+ },
+ "cross_platform": {
+  "canonical_content_sha256": "81026417ceb287afe88f34bb8db4bff5d7d12a0630896028c28db290d1014661",
+  "fast_file_sha256_windows_equal_linux": "1ded10ab858b62b30b5a7d9e7a7489bff6ba1c5d6ca80ee4fd70b4b1adcabb14",
+  "compact_note": "logical content identical; compressed bytes differ between zlib builds"
+ },
+ "extension_inventory": {
+  "full_toml_extensions": 32,
+  "added": "NfsSnapshot (src/Storage/NfsSnapshot)",
+  "removed": [
+   "NfsStream (src/Storage/NfsStream)",
+   "NfsZview (src/Storage/NfsZview)"
+  ],
+  "native_abi": "unchanged: no Rust source, no ABI, no DLL/SO/WASM rebuild; abi/census.json still records 213 nf_* symbols"
+ },
+ "format": "nfs-v1"
+}

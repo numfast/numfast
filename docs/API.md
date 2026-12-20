@@ -82,6 +82,18 @@ exact row-group / record slice). The contract is
 `_specs/numfast/S14_B2_COLUMNAR_IO_CONTRACT.md`; temporal columns are refused
 until the datetime block.
 
+`nf.save(obj, path, profile="fast")` / `nf.open(path)` are the native storage
+pair of NFS (NumFast Storage) v1, format `nfs-v1`, Extension `NfsSnapshot`:
+a Series, Table or dense array is written as a versioned page container and
+restored without an N-row re-encode. `nf.open_stream(path)` iterates a block
+sequence, `Series.save/open`, `Table.save/open` and
+`Chain.to_nfs(path, block_rows=)` are the same format from their own
+surfaces. Two profiles, one format: `"fast"` (raw pages, memory-mappable,
+zero-copy reads) and `"compact"` (per-page encoding and measured
+compression). Specification:
+`_specs/numfast/S21_NFS_SNAPSHOT_FORMAT.md`; decision:
+`_specs/numfast/S21_STORAGE_ADR.md`.
+
 ### App (5)
 
 | Name | What it does |
@@ -90,7 +102,7 @@ until the datetime block.
 | `query()` | open a lazy chain from a `Table` |
 | `capabilities()` | the op set, per-op chunkability, dispatch and buffer limits, and the GPU/CPU split |
 | `schema()` | the table's schema |
-| `open_stream(path)` | open a columnar file as a streaming source |
+| `open_stream(path)` | open an NFS v1 file as a streaming source |
 
 ### Chain (10)
 

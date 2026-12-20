@@ -84,12 +84,18 @@ def check_no_internal_leak():
 #:   and the text materialization (ir_text_decode; S14 Block 8).
 #: - ColumnarIO's three (read_parquet, read_csv, columnar_io_contract;
 #:   S14 Block 2 columnar file readers).
+#: - NfsSnapshot's fourteen (S21 native storage: nfs_snapshot_write,
+#:   writer_open/block/close/abort, open, read, read_block, select_columns,
+#:   columns, info, block_info, close, codec_info).
+#: - minus the five removed legacy stream aliases (NfsStream's four:
+#:   nfs_stream_build/open/read_block/plan; NfsZview's one:
+#:   nfs_zview_read_block) after the NFS v1 rebaseline.
 #: Sum: 22 + 3 + 4 + 3 + 2 + 1 = 37; total measured 163 = 126 + 37 (155 before S14
 #: Block 2). The old 2026-12-08 note claimed a "+3 environment
 #: delta" - that was wrong: the three were Join's i64 aliases, a real
 #: public-surface change, not environment drift. The count is
 #: deterministic; do not re-introduce an "environment" excuse.
-ALIASES_ADDED = 37
+ALIASES_ADDED = 37 + 14 - 5  # S21: +NfsSnapshot (14), -NfsStream/NfsZview (5)
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):
@@ -158,6 +164,20 @@ def test_manifest_alias_equals_mods():
     assert len(data["alias"]) == 4
     assert set(data["alias"]) == {"tableexpr_app", "tableexpr_chain",
                                   "tableexpr_expr", "tableexpr_names"}
+
+
+@pytest.mark.fast
+def test_manifest_declares_the_nfs_snapshot_dependency():
+    """Chain.to_nfs / App.open_stream call nfs_snapshot_* aliases.
+
+    The dependency must be in the manifest, not inherited from full.toml's
+    load order: a modular kernel that loads TableExpr without NfsSnapshot has
+    to fail at build time (or resolve through a declared dependency), never
+    because NfsSnapshot happened to be registered first.
+    """
+    import tomllib
+    data = tomllib.loads((_EXT / "TableExpr.toml").read_text(encoding="utf-8"))
+    assert "NfsSnapshot" in data["depends"]
 
 
 @pytest.mark.fast

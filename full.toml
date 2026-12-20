@@ -92,12 +92,8 @@ name = "NfsBlocks"
 path = "src/Storage/NfsBlocks"
 
 [[extensions]]
-name = "NfsStream"
-path = "src/Storage/NfsStream"
-
-[[extensions]]
-name = "NfsZview"
-path = "src/Storage/NfsZview"
+name = "NfsSnapshot"
+path = "src/Storage/NfsSnapshot"
 
 [[extensions]]
 name = "ColumnarIO"

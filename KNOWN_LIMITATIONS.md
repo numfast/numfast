@@ -869,7 +869,8 @@ refused, no NumPy switch), `tests/fast/test_ops_lookup_hash_probe.py`
 * **`from_parquet` / `from_csv` read a whole file into an in-memory Table.**
   Parquet is decoded one row group at a time (peak = output + one row group);
   CSV materialises its records (exact row counts and per-row provenance need
-  them). They do not go through `open_stream`, which is nfs-stream-v1 only.
+  them). They do not go through `open_stream`, which reads NFS v1 block
+  sequences only.
   `to_pandas()` maps an Arrow NaN in a float column to pandas' missing marker
   because pandas' nullable dtypes conflate the two; the Series keeps NaN as a
   valid value. Contract: `_specs/numfast/S14_B2_COLUMNAR_IO_CONTRACT.md`.

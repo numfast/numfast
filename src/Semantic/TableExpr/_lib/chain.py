@@ -72,7 +72,6 @@ from operator import eq
 import numpy as np
 
 from _lib import plan
-from _lib import stream as _stream
 from _lib.expr import (DT_COMPONENTS, DT_UNITS, Expr, _CMP_TO_NODE, column_name,
                        expr_key, ref)
 
@@ -2835,6 +2834,18 @@ class Chain:
             cols[name] = _kernel_series(self._kernel, col, values, validity)
         return _kernel_table(self._kernel, cols)
 
+    def to_nfs(self, path, block_rows=65536, profile="fast", **kwargs):
+        """Execute the chain and write the result as an NFS v1 block sequence.
+
+        One file, independent blocks: ``nf.open_stream(path)`` iterates them
+        as Tables without loading the whole result; ``nf.open(path)`` merges
+        them. This is the write side of Chain streaming; ``App.open_stream``
+        is the read side over the same NFS v1 container.
+        """
+        from numfast.adapters.snapshot import save as _save
+        return _save(self._kernel, self.compile(), path, profile=profile,
+                     block_rows=int(block_rows), as_stream=True, **kwargs)
+
     def __repr__(self):
         return (f"Chain({len(self._cols)} cols {self._order}, "
                 f"jobs={len(self._jobs)})")
@@ -2977,8 +2988,10 @@ class App:
         return gpu
 
     def open_stream(self, path, budget_frac=0.25, force_lazy=False):
-        """Lazy budgeted block reader over an nfs-stream-v1 file (E6)."""
-        return _stream.open_stream(path, budget_frac, force_lazy)
+        """Lazy budgeted block reader over an NFS v1 block sequence."""
+        from numfast.adapters.snapshot import open_stream as _open_stream
+        return _open_stream(self._kernel, str(path), budget_frac=budget_frac,
+                            force_lazy=force_lazy)
 
     def query(self, table):
         """Start a lazy chain from a Table (07:60 query())."""
