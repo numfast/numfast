@@ -59,7 +59,8 @@ def _device(format_error=None, device_op=None):
             _ctx["device"] = dev
             return dev
     wgpu = _wgpu()
-    adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+    adapter = _ctx["adapter"] or wgpu.gpu.request_adapter_sync(
+        power_preference="high-performance")
     if adapter is None:
         _err(format_error,
              "TensorGPU: no WebGPU adapter is available on this machine",
@@ -78,7 +79,11 @@ def backend_name():
         wgpu = _wgpu()
     except RuntimeError:
         return None
-    return "webgpu" if wgpu.gpu.request_adapter_sync() is not None else None
+    if _ctx["adapter"] is None:
+        # The probe costs ~0.5 s on a Vulkan host and wgpu-py does not cache
+        # it: keep the answer, like the GPU driver does.
+        _ctx["adapter"] = wgpu.gpu.request_adapter_sync()
+    return "webgpu" if _ctx["adapter"] is not None else None
 
 
 class Tensor:

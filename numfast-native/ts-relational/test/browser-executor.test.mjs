@@ -17,14 +17,16 @@ const WASM = readFileSync(
 
 /** A Worker-like port: FIFO queue, clone-on-post, transfer on reply. */
 function fakeWorker() {
-  const state = { executor: null, capabilities: null };
+  const state = { executor: null, capabilities: null, tables: new Map(), nextTableId: 1 };
   const inbox = [];
   let running = false;
   const w = {
     onmessage: null,
     onerror: null,
     terminated: false,
+    sent: [],
     postMessage(msg) {
+      w.sent.push(msg.kind);
       inbox.push(structuredClone(msg)); // no transfer: the caller keeps its data
       void pump();
     },
@@ -146,6 +148,32 @@ test("inputs are copied: mutating them after the call changes nothing", async ()
   const out = await pending;
   assert.deepEqual([...out.column("s").data], [1, 3, 6]);
   ex.close();
+});
+
+test("a Table is registered once, reused by handle and released", async () => {
+  const ex = await started();
+  const t = new Table({
+    k: S("k", "int32", new Int32Array([2, 1, 2])),
+    v: S("v", "int32", new Int32Array([10, 20, 30])),
+  });
+  const spec = { keys: ["k"], measures: [{ name: "v", ops: ["sum"] }] };
+  for (let i = 0; i < 3; i++) await ex.group(t, spec);
+  const kinds = ex._worker.sent;
+  assert.equal(kinds.filter((k) => k === "register_table").length, 1,
+    "the table payload must cross the boundary once, not per query");
+  assert.equal(kinds.filter((k) => k === "group").length, 3);
+  ex.release(t);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(ex._worker.sent.filter((k) => k === "release_table").length, 1);
+  // a released Table can be used again: it is registered anew
+  await ex.group(t, spec);
+  assert.equal(ex._worker.sent.filter((k) => k === "register_table").length, 2);
+  // after close nothing is sent any more
+  ex.close();
+  const n = ex._worker.sent.length;
+  ex.release(t);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(ex._worker.sent.length, n);
 });
 
 test("errors cross as the same named error", async () => {

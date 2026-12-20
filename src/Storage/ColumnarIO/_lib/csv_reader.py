@@ -58,21 +58,45 @@ import numpy as np
 try:
     import pyarrow as pa
     import pyarrow.compute as pc
-    import pyarrow.csv as pacsv
     _PA_ERR = None
 except ImportError as e:  # optional dependency: import stays clean
-    pa = pc = pacsv = None
+    pa = pc = None
     _PA_ERR = e
+
+# pyarrow.csv pulls in pandas (~0.6 s of cold start) and is only needed when a
+# CSV is actually read: import it on first use, never at package boot.
+_pacsv = None
+
+
+def _csv():
+    global _pacsv
+    if _pacsv is None:
+        import pyarrow.csv as pacsv
+        _pacsv = pacsv
+    return _pacsv
+
 
 from .guards import (BOOL_TOKENS, FLOAT_LITERAL, INT_LITERAL, NA_TOKENS,
                      TIMESTAMP_LITERAL, check_columns, check_not_text,
                      check_path, check_schema, fit_int32, fit_int64,
                      require_pyarrow)
+from .ingest_plan import plan_csv
 from .provenance import (column_provenance, csv_record_slice,
                          table_provenance)
 
-#: A cell is NA when its " \t"-trimmed form is one of these.
-_NA_SET = None if pa is None else pa.array(list(NA_TOKENS))
+#: A cell is NA when its " \t"-trimmed form is one of these. Built on first
+#: use: pa.array() consults pyarrow's pandas bridge, which would import pandas
+#: at package boot for a set only the strict CSV path needs.
+_NA_SET = None
+
+
+def _na_set():
+    global _NA_SET
+    if _NA_SET is None:
+        _NA_SET = pa.array(list(NA_TOKENS))
+    return _NA_SET
+
+
 _INT_LITERAL = r"^[+-]?[0-9]+$"
 _INT32_MIN, _INT32_MAX = -(2 ** 31), 2 ** 31 - 1
 _INT64_MIN, _INT64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -242,16 +266,16 @@ def _stream_columns(raw: bytes, p, header, names, declared, row_count,
                             has_plus, has_hex, trim) for name in names}
     offset = 0
     try:
-        reader = pacsv.open_csv(
+        reader = _csv().open_csv(
             pa.BufferReader(raw),
             # 256 KiB blocks: the threaded reader buffers ahead by block, so a
             # 1 MiB block costs ~50 MB of RSS for no measurable speed-up.
-            read_options=pacsv.ReadOptions(use_threads=True,
+            read_options=_csv().ReadOptions(use_threads=True,
                                           block_size=1 << 18),
-            parse_options=pacsv.ParseOptions(delimiter=",", quote_char='"',
-                                            double_quote=True,
-                                            newlines_in_values=True),
-            convert_options=pacsv.ConvertOptions(
+            parse_options=_csv().ParseOptions(delimiter=",", quote_char='"',
+                                             double_quote=True,
+                                             newlines_in_values=True),
+            convert_options=_csv().ConvertOptions(
                 column_types=types,
                 include_columns=names,
                 strings_can_be_null=False,
@@ -327,6 +351,186 @@ class _CsvSink:
                 "timestamp": "timestamp(csv)"}.get(self.req, self.req)
 
 
+# ------------------------------------------------------- native fast path
+
+#: Rows buffered per column before the native Arrow chunks are folded into
+#: the output arrays. Bounds the extra Arrow memory to one flush.
+_NATIVE_FLUSH_ROWS = 1 << 17
+
+#: Raw bytes parsed per window. The native parser runs in parallel per
+#: window (the streaming reader does not), while peak memory stays one
+#: window instead of the whole parsed table.
+_NATIVE_WINDOW = 8 << 20
+
+_NATIVE_NUMPY = {"int32": np.int32, "int64": np.int64, "float64": np.float64}
+
+
+def _native_arrow():
+    """Arrow type per native lane (built on use: pa may be absent at boot)."""
+    return {"int32": pa.int32(), "int64": pa.int64(),
+            "float64": pa.float64()}
+
+
+class _NativeSink:
+    """One column parsed natively by Arrow CSV, folded into its final buffer."""
+
+    def __init__(self, name, req, row_count):
+        self.name = name
+        self.req = req
+        self.row_count = row_count
+        self.offset = 0
+        self.nulls = 0
+        self.bad = False
+        self.buf = []
+        self.buf_rows = 0
+        self.validity = np.ones(row_count, dtype=bool)
+        if req == "text":
+            self.values = None
+            self.text_chunks = []
+        else:
+            self.values = np.zeros(row_count,
+                                   dtype=_NATIVE_NUMPY.get(req or "int32",
+                                                          np.int32))
+
+    def feed(self, arr):
+        if isinstance(arr, pa.ChunkedArray):
+            self.buf.extend(arr.chunks)
+            self.buf_rows += len(arr)
+        else:
+            self.buf.append(arr)
+            self.buf_rows += len(arr)
+        if self.buf_rows >= _NATIVE_FLUSH_ROWS:
+            self._flush()
+
+    def _flush(self):
+        if not self.buf:
+            return
+        part = pa.chunked_array(self.buf)
+        n = len(part)
+        mask = _bool_np(pc.is_null(part))
+        self.validity[self.offset:self.offset + n] = ~mask
+        self.nulls += int(part.null_count)
+        if self.req == "text":
+            self.text_chunks.extend(part.chunks)
+        else:
+            if self.req == "float64" and not self.bad:
+                # Arrow's float parser also takes "inf"/"nan"/overflow: the
+                # contract does not, so the strict path refuses those.
+                self.bad = bool(pc.any(pc.and_(
+                    pc.invert(pc.is_finite(part)),
+                    pc.invert(pc.is_null(part)))).as_py())
+            filled = pc.fill_null(part, 0) if part.null_count else part
+            self.values[self.offset:self.offset + n] = _gather_lane(
+                filled, self.values.dtype)
+        self.offset += n
+        self.buf = []
+        self.buf_rows = 0
+
+    def finish(self):
+        self._flush()
+        if self.bad or self.offset != self.row_count:
+            return None
+        if self.req == "text":
+            values = (pa.chunked_array(self.text_chunks) if self.text_chunks
+                      else pa.chunked_array([], type=pa.string()))
+            return values, self.validity, "text", "string", self.nulls
+        if self.req is None:
+            return (self.values, self.validity, "int32",
+                    "int32" if bool(self.validity.any()) else "null",
+                    self.nulls)
+        return (self.values, self.validity, self.req, f"{self.req}(csv)",
+                self.nulls)
+
+
+def _header_end(raw: bytes) -> int:
+    """Byte offset just past the (first non-blank) header line."""
+    pos = 0
+    while pos <= len(raw):
+        end = raw.find(b"\n", pos)
+        seg = raw[pos:] if end < 0 else raw[pos:end]
+        body = seg[:-1] if seg.endswith(b"\r") else seg
+        if body:
+            return len(raw) if end < 0 else end + 1
+        pos = len(raw) + 1 if end < 0 else end + 1
+    return len(raw)
+
+
+def _window_starts(raw: bytes, first: int, window: int) -> list[int]:
+    """Record-aligned window starts after `first` (no quoted newline here)."""
+    starts = [first]
+    target = first + window
+    while target < len(raw):
+        nl = raw.find(b"\n", target)
+        if nl < 0:
+            break
+        starts.append(nl + 1)
+        target = nl + 1 + window
+    starts.append(len(raw))
+    return starts
+
+
+def _native_columns(raw, header, names, declared, row_count):
+    """Arrow-CSV native parse -> {name: column result}, or None.
+
+    Only called when the file has no space/tab (trim is a no-op), no '+' and
+    no hex prefix, and no newline inside quotes, so Arrow's own parsers
+    accept exactly the contract's literals for the lanes handled here:
+
+      * NA tokens match whole cells and become nulls -- the same validity
+        mask the sink path builds, with no per-batch is_in/if_else;
+      * integer lanes are the same Arrow integer cast (range-checked); a
+        failure returns None and the strict path reports the exact refusal;
+      * float lanes are post-checked for finiteness: "inf"/"nan"/overflow
+        are refused by the strict path, never accepted here.
+
+    bool and timestamp keep the strict sink path: their Arrow parsers are
+    more lenient than the contract's grammar. The file is parsed window by
+    window with `read_csv` (the parallel whole-buffer reader); the streaming
+    reader is ~7x slower on the same options, and a window keeps peak memory
+    at one parsed window instead of the whole parsed table.
+    """
+    if row_count == 0:
+        return None
+    types = {}
+    for name in names:
+        req = declared.get(name)
+        if req in ("bool", "timestamp"):
+            return None
+        types[name] = _native_arrow().get(req or "int32", pa.string())
+    sinks = {name: _NativeSink(name, declared.get(name), row_count)
+             for name in names}
+    convert = _csv().ConvertOptions(
+        column_types=types,
+        include_columns=names,
+        strings_can_be_null=True,
+        quoted_strings_can_be_null=True,
+        null_values=list(NA_TOKENS),
+    )
+    parse = _csv().ParseOptions(delimiter=",", quote_char='"',
+                               double_quote=True, newlines_in_values=True)
+    starts = _window_starts(raw, _header_end(raw), _NATIVE_WINDOW)
+    try:
+        for a, b in zip(starts, starts[1:]):
+            if b <= a:
+                continue
+            table = _csv().read_csv(
+                pa.BufferReader(raw[a:b]),
+                read_options=_csv().ReadOptions(column_names=header),
+                parse_options=parse,
+                convert_options=convert)
+            for name in names:
+                sinks[name].feed(table.column(name))
+    except Exception:  # noqa: BLE001 - the strict path owns the exact refusal
+        return None
+    out = {}
+    for name, sink in sinks.items():
+        res = sink.finish()
+        if res is None:
+            return None
+        out[name] = res
+    return out
+
+
 def read_csv(path, columns=None, schema=None) -> dict:
     """Read a CSV file into logical columns + validity masks + provenance."""
     require_pyarrow(_PA_ERR)
@@ -357,8 +561,16 @@ def read_csv(path, columns=None, schema=None) -> dict:
     # grammar, and a file without the byte cannot contain them.
     has_plus = b"+" in raw
     has_hex = b"0x" in raw or b"0X" in raw
-    results = _stream_columns(raw, p, header, names, declared, row_count,
-                              has_plus, has_hex)
+    results = None
+    plan = plan_csv(
+        row_count=row_count, has_plus=has_plus, has_hex=has_hex,
+        has_whitespace=b" " in raw or b"\t" in raw,
+        lanes=[declared.get(name) or "int32" for name in names])
+    if plan["path"] == "native":
+        results = _native_columns(raw, header, names, declared, row_count)
+    if results is None:
+        results = _stream_columns(raw, p, header, names, declared, row_count,
+                                  has_plus, has_hex)
     if results is None:
         return _read_csv_reference(p, raw, sha, columns, schema)
     del raw
@@ -419,6 +631,32 @@ def _to_np(arr, dtype=None) -> np.ndarray:
     return np.asarray(out, dtype=dtype) if dtype is not None else out
 
 
+def _bool_np(arr) -> np.ndarray:
+    """Arrow boolean Array/ChunkedArray -> numpy bool without pyarrow's bridge.
+
+    `to_numpy` on a boolean array goes through pyarrow's pandas compatibility
+    layer, which imports pandas on first use; unpacking the bit-packed buffer
+    is both direct and faster. Slices with a bit offset are handled.
+    """
+    chunks = arr.chunks if isinstance(arr, pa.ChunkedArray) else [arr]
+    out = np.empty(len(arr), dtype=bool)
+    off = 0
+    for c in chunks:
+        n = len(c)
+        if n:
+            buf = c.buffers()[1]
+            if buf is None:
+                out[off:off + n] = False
+            else:
+                bit = c.offset
+                bits = np.frombuffer(buf, dtype=np.uint8,
+                                     count=(bit + n + 7) // 8)
+                out[off:off + n] = np.unpackbits(
+                    bits, bitorder="little")[bit:bit + n].view(bool)
+        off += n
+    return out
+
+
 def _gather_np(arr, dtype) -> np.ndarray:
     """Chunked Arrow array -> one freshly allocated numpy array, one copy.
 
@@ -434,6 +672,30 @@ def _gather_np(arr, dtype) -> np.ndarray:
         view = chunk.to_numpy(zero_copy_only=True)
         out[off:off + len(view)] = view
         off += len(view)
+    return out
+
+
+def _gather_lane(arr, dtype) -> np.ndarray:
+    """Primitive Arrow chunks -> one numpy array, one copy, no pandas bridge.
+
+    `to_numpy` on Arrow arrays goes through pyarrow's pandas compatibility
+    layer even for zero-copy primitive conversions, importing pandas on first
+    use. Reading the values buffer directly is the same zero-copy view.
+    """
+    out = np.empty(len(arr), dtype=dtype)
+    itemsize = np.dtype(dtype).itemsize
+    off = 0
+    chunks = arr.chunks if isinstance(arr, pa.ChunkedArray) else [arr]
+    for c in chunks:
+        n = len(c)
+        if n:
+            buf = c.buffers()[1]
+            if buf is None:
+                out[off:off + n] = 0
+            else:
+                out[off:off + n] = np.frombuffer(
+                    buf, dtype=dtype, count=n, offset=c.offset * itemsize)
+        off += n
     return out
 
 
@@ -468,7 +730,7 @@ class _ColumnSource:
         # A " \t" trim is a no-op when the file holds no space or tab at all.
         self.trimmed = (pc.ascii_trim(self.arr, characters=" \t") if trim
                         else self.arr)
-        self.na = pc.is_in(self.trimmed, value_set=_NA_SET)
+        self.na = pc.is_in(self.trimmed, value_set=_na_set())
         self._na_np = None
 
     def refuse_cell(self, i, dtype):

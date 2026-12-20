@@ -1,0 +1,398 @@
+[
+ {
+  "id": "t01-group-sum-by-region",
+  "class": "tabular",
+  "request": "Sum units per region and sort the answer by region.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": "cpu",
+  "ops": [
+   "compile",
+   "dict",
+   "from_pandas",
+   "group",
+   "query",
+   "sort"
+  ],
+  "notes": []
+ },
+ {
+  "id": "t02-filter-derive-sort-limit",
+  "class": "tabular",
+  "request": "Keep rows with units > 2, add gross = units * price, sort by gross descending and take the top 10.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "filter",
+   "from_pandas",
+   "limit",
+   "query",
+   "sort"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t03-composite-group",
+  "class": "group",
+  "request": "Group by id1 and id2 together and report the total and row count of v.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "compile",
+   "dict",
+   "from_pandas",
+   "group",
+   "query"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t04-group-mean-count-null",
+  "class": "group",
+  "request": "Average and count v per key, with missing v values.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "compile",
+   "dict",
+   "from_pandas",
+   "group",
+   "query"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t05-rolling-mean",
+  "class": "series",
+  "request": "Add a 3-row rolling average of v.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "from_pandas",
+   "query",
+   "rolling"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t06-rolling-sum-min-periods",
+  "class": "window",
+  "request": "Rolling 5-row sum of v, but fill from the first row.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "from_pandas",
+   "query",
+   "rolling"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t07-ewm-no-adjust",
+  "class": "series",
+  "request": "Exponentially weighted average of v with span 10, recursive form (not adjusted).",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "ewm",
+   "from_pandas",
+   "query"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t08-shift-then-difference",
+  "class": "series",
+  "request": "Difference of consecutive v values (v minus the previous v).",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "from_pandas",
+   "query",
+   "shift"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t09-rolling-per-partition",
+  "class": "window",
+  "request": "Rolling 2-row sum of v separately for each key p, keeping the row order.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "from_pandas",
+   "query",
+   "rolling"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t10-join-inner",
+  "class": "group",
+  "request": "Join the left table's payload to the right table on k (inner join).",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "DataFrame",
+   "join",
+   "to_numpy"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t11-join-left-unmatched",
+  "class": "group",
+  "request": "Left join the payloads, keeping left rows with no match.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "DataFrame",
+   "join",
+   "to_numpy"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t12-group-nunique",
+  "class": "group",
+  "request": "Count the distinct v values per key.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": "cpu",
+  "ops": [
+   "compile",
+   "dict",
+   "from_pandas",
+   "group",
+   "query"
+  ],
+  "notes": []
+ },
+ {
+  "id": "t13-reduce-float-sum",
+  "class": "numeric",
+  "request": "Sum the column x and tell me how accurate it is.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "fsum",
+   "reduce",
+   "tolist"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t14-cast-then-mean",
+  "class": "numeric",
+  "request": "Cast v to float64 and take the mean.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "cast",
+   "derive",
+   "from_pandas",
+   "query",
+   "reduce"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t15-gpu-elementwise",
+  "class": "gpu",
+  "request": "Double every value of a large array on the GPU.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": "webgpu",
+  "ops": [
+   "download",
+   "get_kernel",
+   "kernel",
+   "run",
+   "tensor"
+  ],
+  "notes": []
+ },
+ {
+  "id": "t16-node-group",
+  "class": "node",
+  "request": "In Node, sum v per key with the WASM runtime.",
+  "runtime": "node",
+  "status": "PASS",
+  "backend": "wasm",
+  "ops": [
+   "Int32Array",
+   "Series",
+   "Table",
+   "app",
+   "await",
+   "column",
+   "from",
+   "group",
+   "log",
+   "query",
+   "stringify",
+   "toTable"
+  ],
+  "notes": []
+ },
+ {
+  "id": "t17-browser-worker-group",
+  "class": "browser",
+  "request": "In the browser, group by key without blocking the main thread.",
+  "runtime": "browser",
+  "status": "NOT_VERIFIED",
+  "reason": "NOT_VERIFIED here: needs the Chrome Worker harness (benchmarks/s19_real_workloads/w3_h2o_browser_worker.mjs); the Worker-backed runtime is what W3 measures."
+ },
+ {
+  "id": "t18-unsupported-window-verb",
+  "class": "unsupported",
+  "request": "Call the window verb on the chain.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": "n/a",
+  "ops": [
+   "from_pandas",
+   "query",
+   "window"
+  ],
+  "notes": [
+   "refused as expected: AttributeError: 'Chain' object has no attribute 'window'"
+  ]
+ },
+ {
+  "id": "t19-replace-on-chain",
+  "class": "tabular",
+  "request": "Replace 0 with 1 in the table.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "derive",
+   "from_pandas",
+   "query",
+   "replace"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t20-ambiguous-sort-null-desc",
+  "class": "ambiguous",
+  "request": "Sort by k descending - where do the missing keys go?",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "compile",
+   "from_pandas",
+   "query",
+   "sort"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ },
+ {
+  "id": "t21-ambiguous-group-null-key",
+  "class": "ambiguous",
+  "request": "Group by g and sum v (some g are missing).",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": "n/a",
+  "ops": [
+   "compile",
+   "from_pandas",
+   "group",
+   "query"
+  ],
+  "notes": [
+   "refused as expected: ValueError: group: key column 'g' has 1 NULL rows; v0 does not group NULL keys -- NULL keys are silently dropped (Drivers/CPU/_lib/cpu.py:3325), so a "
+  ]
+ },
+ {
+  "id": "t22-text-filter-contains",
+  "class": "tabular",
+  "request": "Keep the rows whose name contains 'an'.",
+  "runtime": "python",
+  "status": "PASS",
+  "backend": null,
+  "ops": [
+   "app",
+   "c",
+   "compile",
+   "filter",
+   "from_pandas",
+   "query",
+   "str_contains"
+  ],
+  "notes": [
+   "backend not reported by this path (no engine diagnostic)"
+  ]
+ }
+]

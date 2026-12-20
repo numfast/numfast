@@ -5,15 +5,84 @@
 Reuse between Extensions is ONLY via depends + kernel.alias at runtime;
 absolute Python imports of another Extension's privates are rejected loud.
 Own _lib / relative-inside-own-folder / stdlib / third-party are allowed.
+
+The guard verdict is a pure function of the source text plus the extension
+names, so successful verdicts are cached on disk by content hash: the AST
+walk over every Extension source is the dominant cold-start cost and a
+process that starts again pays it once, not every run. A cache miss, an
+unreadable cache or a changed file just means the check runs again. The
+cache is a development-speed aid, not a security boundary: like any file
+the process can write, it is trusted only as far as the local account is.
 """
 
 import ast
+import hashlib
 import importlib.util
+import os
+import re
 import sys
 from pathlib import Path
 
 from ._kernel import Kernel
 from ._manifest import load_extension_manifest
+
+#: Bumped whenever the guard's verdict logic changes: old entries miss.
+_GUARD_CACHE_VERSION = "guard-v1"
+
+#: Top-level modules imported as `from <top>._lib ...`: the guard asks
+#: whether they are installed, so their resolution state is part of the key.
+_LIB_TOP = re.compile(r"(?:^|\n)[ \t]*from[ \t]+([A-Za-z_]\w*)\._lib")
+
+
+def _guard_cache_dir() -> Path | None:
+    """Per-user cache dir, or None when the environment names no place."""
+    env = os.environ.get("NUMFAST_CACHE_DIR")
+    if env:
+        return Path(env) / "import-guard"
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP")
+    else:
+        base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "numfast" / "import-guard" if base else None
+
+
+def _guard_key(source, ext_name, own_names, known_extensions, label) -> str:
+    h = hashlib.sha256()
+    h.update(_GUARD_CACHE_VERSION.encode())
+    for part in (source, ext_name, label,
+                 ",".join(sorted(own_names)),
+                 ",".join(sorted(known_extensions or ()))):
+        h.update(b"\0")
+        h.update(part.encode("utf-8"))
+    for top in sorted(set(_LIB_TOP.findall(source))):
+        h.update(b"\0installed:")
+        h.update(top.encode("utf-8"))
+        h.update(b"=1" if _is_installed(top) else b"=0")
+    return h.hexdigest()
+
+
+def _check_source_cached(source, *, ext_name, own_names, known_extensions,
+                         label):
+    """`_check_source` with a content-addressed success cache."""
+    cache_dir = _guard_cache_dir()
+    path = None
+    if cache_dir is not None:
+        path = cache_dir / f"{_guard_key(source, ext_name, own_names, known_extensions, label)}.ok"
+        try:
+            if path.exists():
+                return
+        except OSError:
+            path = None
+    _check_source(source, ext_name=ext_name, own_names=own_names,
+                  known_extensions=known_extensions, label=label)
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+            tmp.write_text("ok\n", encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass
 
 
 def _cross_msg(ext_name, target, stmt):
@@ -94,16 +163,17 @@ def load_extension(kernel, ext_dir, override_metadata=None, known_extensions=Non
     source = py_path.read_text(encoding="utf-8")
     own = {ext_name, em["name"]}
     known = set(known_extensions or ()) | own
-    _check_source(source, ext_name=em["name"], own_names=own,
-                  known_extensions=known, label=py_path.name)
+    _check_source_cached(source, ext_name=em["name"], own_names=own,
+                         known_extensions=known, label=py_path.name)
     lib_dir = ext_dir / "_lib"
     if lib_dir.is_dir():
         for f in sorted(lib_dir.rglob("*.py")):
             if "__pycache__" in f.parts:
                 continue
-            _check_source(f.read_text(encoding="utf-8"), ext_name=em["name"],
-                          own_names=own, known_extensions=known,
-                          label=f"{ext_name}/_lib/{f.relative_to(lib_dir).as_posix()}")
+            _check_source_cached(
+                f.read_text(encoding="utf-8"), ext_name=em["name"],
+                own_names=own, known_extensions=known,
+                label=f"{ext_name}/_lib/{f.relative_to(lib_dir).as_posix()}")
     # Pre-purge _lib*: a stale `import _lib.x` from another context (dev-tree
     # test shims import Join's regular-package _lib directly) would otherwise
     # shadow this Extension's own _lib by name. Post-purge keeps it clean.

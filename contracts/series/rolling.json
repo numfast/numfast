@@ -1,0 +1,138 @@
+{
+  "id": "series.rolling",
+  "version": "1.0",
+  "family": "series",
+  "title": "Trailing rolling aggregate over the current row order",
+  "summary": "For every row, aggregate the current row and the window-1 rows before it (a trailing window), optionally restarting the window per partition key. Rows whose window holds fewer than min_periods valid values are NULL. The expression is an Expr verb used through Chain.derive; it never reorders rows.",
+  "source": {
+    "kind": "public_api",
+    "references": [
+      "docs/API.md Expression section (Window row)",
+      "KNOWN_LIMITATIONS.md 1 (window aggregates are Expr.rolling; exact integer accumulation; float dynamic-range limitation)",
+      "tests/fast/test_rolling_public.py (public behaviour pins)"
+    ],
+    "notes": "The detailed window contract lives in the dev-env spec S14_B7_WINDOW_CONTRACT.md; this contract restates the public, observable rules."
+  },
+  "signature": {
+    "call": "Expr.rolling(agg, window, min_periods=None, partition_by=None)",
+    "returns": "Expr; used as Chain.derive(name, expr)"
+  },
+  "types": {
+    "inputs": {
+      "agg": "one of 'sum', 'mean', 'min', 'max', 'stddev'",
+      "window": "int >= 1",
+      "min_periods": "int in 1..window or None (default = window)",
+      "partition_by": "optional column name; the window restarts per partition"
+    },
+    "output": "A new column in the derived Table"
+  },
+  "shape": "Same nrows as the input; one value per row.",
+  "layout": "Row order is unchanged; the value at row i depends only on rows max(0, i-window+1)..i within the partition.",
+  "preconditions": [
+    "window is an int >= 1 (bool and 0 are refused).",
+    "min_periods, when given, is an int in 1..window (0 and > window are refused).",
+    "agg is one of the five names; anything else is refused.",
+    "The source column has a numeric lane (int32/int64/float32/float64); timestamp and text are refused by name."
+  ],
+  "postconditions": [
+    "out[i] = agg(values[j] for j in max(0, i-window+1)..i) when at least min_periods values in that window are non-NULL, else NULL.",
+    "Integer sum is exact (accumulated in int64, not float64).",
+    "partition_by restarts the window at each partition boundary and keeps the input row order.",
+    "Aggregating the result again (nested rolling) reads the inner result."
+  ],
+  "null_semantics": {
+    "input": "NULL values are skipped (they do not count towards min_periods).",
+    "output": "NULL when the window has fewer than min_periods valid values; otherwise the aggregate over the valid values.",
+    "notes": [
+      "mean/stddev of an all-NULL window is NULL, never NaN.",
+      "A NaN float input is NULL (the logical null contract)."
+    ]
+  },
+  "dtype_rules": {
+    "promotion": [
+      "mean and stddev answer float64.",
+      "Integer sum answers int64; float sum stays in its float lane; min/max keep the source lane."
+    ],
+    "overflow": [
+      "int64 sum wraps two's complement at the int64 lane (not checked)."
+    ]
+  },
+  "order": {
+    "result_order": "Input row order preserved.",
+    "stability": "Deterministic: each output row depends only on its window."
+  },
+  "numeric": {
+    "applicable": true,
+    "precision": "Integer sum exact; float sum/mean use a double-double prefix accumulation. stddev is the POPULATION standard deviation (ddof=0), unlike pandas' sample default (ddof=1) - a project-internal decision recorded as an ambiguity.",
+    "tolerance": "Float sum/mean: relative 1e-12 typical; KNOWN LIMITATION: exact only within ~2^60 dynamic range of one window (pinned by test_rolling_native). stddev has a proven accuracy gate."
+  },
+  "ownership": {
+    "mutability": "Read-only source column.",
+    "aliasing": "The derived column is freshly allocated."
+  },
+  "backends": {
+    "cpu": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "tests/fast/test_rolling_public.py, test_rolling_native.py"
+    },
+    "wasm": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "conformance runner (Node) on the shared vectors"
+    },
+    "worker": {
+      "status": "PARTIAL",
+      "limits": [
+        "Same WASM core behind the Worker."
+      ],
+      "evidence": "ts-relational tests"
+    },
+    "webgpu": {
+      "status": "UNSUPPORTED",
+      "limits": [
+        "No WebGPU lowering for rolling aggregates; the CPU/WASM driver serves them (no silent GPU fallback)."
+      ],
+      "evidence": "capability registry"
+    }
+  },
+  "oracle": {
+    "method": "pandas.Series.rolling(window, min_periods).agg over the same values, with None for NULL; integer sums exact.",
+    "independent_of": [
+      "NumFast rolling kernels"
+    ]
+  },
+  "examples": [
+    {
+      "id": "rolling-mean-window3",
+      "kind": "positive",
+      "description": "Leading rows are NULL until the window is full (min_periods defaults to window).",
+      "program": "t = nf.from_numpy(np.array([[3], [1], [4], [1], [5]], dtype=np.int32), names=['v'])\no = t.query().derive('r', nf.app().c('v').rolling('mean', 3)).compile()\ngot = nf.to_numpy(o.column('r'))\nassert np.isnan(got[0]) and np.isnan(got[1])\nassert abs(got[2] - 8/3) < 1e-12 and abs(got[3] - 2.0) < 1e-12",
+      "expect": "[nan, nan, 2.666..., 2.0, 3.333...]"
+    },
+    {
+      "id": "rolling-sum-min-periods-1",
+      "kind": "positive",
+      "description": "min_periods=1 fills every row.",
+      "program": "t = nf.from_numpy(np.array([[3], [1], [4], [1], [5]], dtype=np.int32), names=['v'])\no = t.query().derive('r', nf.app().c('v').rolling('sum', 3, min_periods=1)).compile()\nassert nf.to_numpy(o.column('r')).tolist() == [3, 4, 8, 6, 10]",
+      "expect": "[3, 4, 8, 6, 10]"
+    },
+    {
+      "id": "rolling-window-0-refused",
+      "kind": "negative",
+      "description": "window must be >= 1.",
+      "program": "t = nf.from_numpy(np.array([[3]], dtype=np.int32), names=['v'])\nt.query().derive('r', nf.app().c('v').rolling('mean', 0))",
+      "expect": "ValueError: rolling window must be an int >= 1"
+    }
+  ],
+  "ambiguities": [
+    "min_periods default is window; the docs state it only implicitly.",
+    "stddev uses ddof=0 (population); pandas' rolling().std() defaults to ddof=1. The public docs do not state which; this contract records the measured ddof=0 as a project-internal decision."
+  ],
+  "assumptions": [
+    "pandas rolling is the reference for the trailing-window definition."
+  ],
+  "exclusions": [
+    "No claim about float sum outside the documented dynamic range."
+  ]
+}

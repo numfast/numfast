@@ -67,7 +67,10 @@ export type WorkerRequest =
   | { id: number; kind: "init"; wasm: ArrayBuffer }
   | { id: number; kind: "execute"; nodes: IRNode[]; outputs: OutputSpecWire;
       dictionaries: [string, string[]][] }
-  | { id: number; kind: "group"; table: TableWire; spec: GroupSpecWire }
+  | { id: number; kind: "register_table"; table: TableWire }
+  | { id: number; kind: "release_table"; tableId: number }
+  | { id: number; kind: "group"; table?: TableWire; tableId?: number;
+      spec: GroupSpecWire }
   | { id: number; kind: "join"; args: JoinWire }
   | { id: number; kind: "lookup"; args: LookupWire }
   | { id: number; kind: "unique"; args: UniqueWire };

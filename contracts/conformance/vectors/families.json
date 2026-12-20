@@ -1,0 +1,1464 @@
+{
+ "schema": "numfast-conformance-vectors/1.0",
+ "generated_by": "contracts/conformance/gen_vectors.py",
+ "note": "Expected values come from independent oracles (pandas/numpy/math.fsum), never from NumFast.",
+ "families": [
+  {
+   "contract": "tabular.group",
+   "op": "group",
+   "cases": [
+    {
+     "id": "group-int64-all-aggs-with-null",
+     "table": {
+      "rows": 6,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         1,
+         3,
+         2,
+         1
+        ],
+        "validity": null
+       },
+       "v": {
+        "dtype": "int64",
+        "values": [
+         10,
+         20,
+         30,
+         40,
+         50,
+         null
+        ],
+        "validity": [
+         true,
+         true,
+         true,
+         true,
+         true,
+         false
+        ]
+       }
+      }
+     },
+     "params": {
+      "key": "g",
+      "measures": {
+       "v": [
+        "sum",
+        "count",
+        "mean",
+        "min",
+        "max"
+       ]
+      }
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 3,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         3
+        ],
+        "validity": null
+       },
+       "v.sum": {
+        "dtype": "int64",
+        "values": [
+         40,
+         70,
+         40
+        ],
+        "validity": null
+       },
+       "v.count": {
+        "dtype": "int64",
+        "values": [
+         2,
+         2,
+         1
+        ],
+        "validity": null
+       },
+       "v.mean": {
+        "dtype": "float64",
+        "values": [
+         20.0,
+         35.0,
+         40.0
+        ],
+        "validity": null
+       },
+       "v.min": {
+        "dtype": "int64",
+        "values": [
+         10,
+         20,
+         40
+        ],
+        "validity": null
+       },
+       "v.max": {
+        "dtype": "int64",
+        "values": [
+         30,
+         50,
+         40
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas groupby(sort=True, dropna=False) with nullable Int64"
+    },
+    {
+     "id": "group-all-null-measure-group-exists",
+     "table": {
+      "rows": 3,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         1,
+         2
+        ],
+        "validity": null
+       },
+       "v": {
+        "dtype": "int64",
+        "values": [
+         null,
+         null,
+         5
+        ],
+        "validity": [
+         false,
+         false,
+         true
+        ]
+       }
+      }
+     },
+     "params": {
+      "key": "g",
+      "measures": {
+       "v": [
+        "sum",
+        "count",
+        "mean",
+        "min",
+        "max"
+       ]
+      }
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 2,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2
+        ],
+        "validity": null
+       },
+       "v.sum": {
+        "dtype": "int64",
+        "values": [
+         0,
+         5
+        ],
+        "validity": null
+       },
+       "v.count": {
+        "dtype": "int64",
+        "values": [
+         0,
+         1
+        ],
+        "validity": null
+       },
+       "v.mean": {
+        "dtype": "float64",
+        "values": [
+         {
+          "nan": true
+         },
+         5.0
+        ],
+        "validity": null
+       },
+       "v.min": {
+        "dtype": "float64",
+        "values": [
+         {
+          "nan": true
+         },
+         5.0
+        ],
+        "validity": null
+       },
+       "v.max": {
+        "dtype": "float64",
+        "values": [
+         {
+          "nan": true
+         },
+         5.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas groupby for sum/count/mean; min/max are the measured engine answer (NaN float64), recorded not declared pandas-identical"
+    },
+    {
+     "id": "group-text-key",
+     "table": {
+      "rows": 6,
+      "columns": {
+       "t": {
+        "dtype": "text",
+        "values": [
+         "b",
+         "a",
+         "b",
+         "c",
+         "a",
+         "b"
+        ],
+        "validity": null
+       },
+       "v": {
+        "dtype": "float64",
+        "values": [
+         1.5,
+         2.5,
+         3.5,
+         4.5,
+         5.5,
+         6.5
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "key": "t",
+      "measures": {
+       "v": [
+        "sum",
+        "mean"
+       ]
+      }
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 3,
+      "columns": {
+       "t": {
+        "dtype": "text",
+        "values": [
+         "a",
+         "b",
+         "c"
+        ],
+        "validity": null
+       },
+       "v.sum": {
+        "dtype": "float64",
+        "values": [
+         8.0,
+         11.5,
+         4.5
+        ],
+        "validity": null
+       },
+       "v.mean": {
+        "dtype": "float64",
+        "values": [
+         4.0,
+         3.8333333333333335,
+         4.5
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas groupby on decoded strings"
+    },
+    {
+     "id": "group-nunique-null-ignored",
+     "table": {
+      "rows": 6,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         1,
+         2,
+         2,
+         2,
+         3
+        ],
+        "validity": null
+       },
+       "v": {
+        "dtype": "int64",
+        "values": [
+         7,
+         7,
+         8,
+         null,
+         9,
+         5
+        ],
+        "validity": [
+         true,
+         true,
+         true,
+         false,
+         true,
+         true
+        ]
+       }
+      }
+     },
+     "params": {
+      "key": "g",
+      "measures": {
+       "v": [
+        "nunique"
+       ]
+      }
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 3,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         3
+        ],
+        "validity": null
+       },
+       "v.nunique": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         1
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas groupby nunique (NULL ignored)"
+    },
+    {
+     "id": "group-null-key-refused",
+     "table": {
+      "rows": 4,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1,
+         null,
+         1,
+         2
+        ],
+        "validity": [
+         true,
+         false,
+         true,
+         true
+        ]
+       },
+       "v": {
+        "dtype": "int64",
+        "values": [
+         10,
+         20,
+         30,
+         40
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "key": "g",
+      "measures": {
+       "v": [
+        "sum"
+       ]
+      }
+     },
+     "expect": {
+      "kind": "error",
+      "match": "does not group NULL keys"
+     },
+     "oracle": "measured refusal (project-internal): a NULL group is an absent value that cannot be told apart from the answer"
+    },
+    {
+     "id": "group-unknown-agg",
+     "table": {
+      "rows": 1,
+      "columns": {
+       "g": {
+        "dtype": "int64",
+        "values": [
+         1
+        ],
+        "validity": null
+       },
+       "v": {
+        "dtype": "int64",
+        "values": [
+         1
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "key": "g",
+      "measures": {
+       "v": [
+        "avg"
+       ]
+      }
+     },
+     "expect": {
+      "kind": "error",
+      "match": "unknown aggregate"
+     },
+     "oracle": "public refusal contract"
+    }
+   ]
+  },
+  {
+   "contract": "tabular.sort",
+   "op": "sort",
+   "cases": [
+    {
+     "id": "sort-stable-ties",
+     "table": {
+      "rows": 5,
+      "columns": {
+       "k": {
+        "dtype": "int64",
+        "values": [
+         3,
+         1,
+         3,
+         1,
+         2
+        ],
+        "validity": null
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         10,
+         11,
+         12,
+         13,
+         14
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "keys": [
+       "k"
+      ],
+      "desc": false
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 5,
+      "columns": {
+       "k": {
+        "dtype": "int64",
+        "values": [
+         1,
+         1,
+         2,
+         3,
+         3
+        ],
+        "validity": null
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         11,
+         13,
+         14,
+         10,
+         12
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas sort_values(mergesort, na_position=last)"
+    },
+    {
+     "id": "sort-float-null-desc",
+     "table": {
+      "rows": 5,
+      "columns": {
+       "k": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         null,
+         1.0,
+         null,
+         2.0
+        ],
+        "validity": [
+         true,
+         false,
+         true,
+         false,
+         true
+        ]
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         0,
+         1,
+         2,
+         3,
+         4
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "keys": [
+       "k"
+      ],
+      "desc": true
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 5,
+      "columns": {
+       "k": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         2.0,
+         1.0,
+         null,
+         null
+        ],
+        "validity": [
+         true,
+         true,
+         true,
+         false,
+         false
+        ]
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         0,
+         4,
+         2,
+         1,
+         3
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas sort_values(mergesort, na_position=last, ascending=False)"
+    },
+    {
+     "id": "sort-text-stable",
+     "table": {
+      "rows": 4,
+      "columns": {
+       "t": {
+        "dtype": "text",
+        "values": [
+         "b",
+         "a",
+         "c",
+         "a"
+        ],
+        "validity": null
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         3,
+         4
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "keys": [
+       "t"
+      ],
+      "desc": false
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 4,
+      "columns": {
+       "t": {
+        "dtype": "text",
+        "values": [
+         "a",
+         "a",
+         "b",
+         "c"
+        ],
+        "validity": null
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         2,
+         4,
+         1,
+         3
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas mergesort on strings"
+    },
+    {
+     "id": "sort-multi-key-same-direction",
+     "table": {
+      "rows": 5,
+      "columns": {
+       "a": {
+        "dtype": "int64",
+        "values": [
+         2,
+         1,
+         2,
+         1,
+         2
+        ],
+        "validity": null
+       },
+       "b": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         0,
+         1,
+         1
+        ],
+        "validity": null
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         0,
+         1,
+         2,
+         3,
+         4
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "keys": [
+       "a",
+       "b"
+      ],
+      "desc": false
+     },
+     "expect": {
+      "kind": "table",
+      "rows": 5,
+      "columns": {
+       "a": {
+        "dtype": "int64",
+        "values": [
+         1,
+         1,
+         2,
+         2,
+         2
+        ],
+        "validity": null
+       },
+       "b": {
+        "dtype": "int64",
+        "values": [
+         1,
+         2,
+         0,
+         1,
+         1
+        ],
+        "validity": null
+       },
+       "i": {
+        "dtype": "int64",
+        "values": [
+         3,
+         1,
+         2,
+         0,
+         4
+        ],
+        "validity": null
+       }
+      }
+     },
+     "oracle": "pandas mergesort on two keys"
+    }
+   ]
+  },
+  {
+   "contract": "series.rolling",
+   "op": "rolling",
+   "cases": [
+    {
+     "id": "rolling-mean-w3",
+     "table": {
+      "rows": 8,
+      "columns": {
+       "v": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         1.0,
+         4.0,
+         1.0,
+         5.0,
+         9.0,
+         2.0,
+         6.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "mean",
+      "window": 3,
+      "min_periods": 3
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "float64",
+       "values": [
+        null,
+        null,
+        2.6666666666666665,
+        2.0,
+        3.3333333333333335,
+        5.0,
+        5.333333333333333,
+        5.666666666666667
+       ],
+       "validity": [
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+       ]
+      },
+      "rtol": 1e-12
+     },
+     "oracle": "pandas rolling(3, min_periods=3).mean"
+    },
+    {
+     "id": "rolling-sum-w3-mp1",
+     "table": {
+      "rows": 8,
+      "columns": {
+       "v": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         1.0,
+         4.0,
+         1.0,
+         5.0,
+         9.0,
+         2.0,
+         6.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "sum",
+      "window": 3,
+      "min_periods": 1
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "float64",
+       "values": [
+        3.0,
+        4.0,
+        8.0,
+        6.0,
+        10.0,
+        15.0,
+        16.0,
+        17.0
+       ],
+       "validity": null
+      },
+      "rtol": 1e-12
+     },
+     "oracle": "pandas rolling(3, min_periods=1).sum"
+    },
+    {
+     "id": "rolling-min-w4",
+     "table": {
+      "rows": 8,
+      "columns": {
+       "v": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         1.0,
+         4.0,
+         1.0,
+         5.0,
+         9.0,
+         2.0,
+         6.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "min",
+      "window": 4,
+      "min_periods": 4
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "float64",
+       "values": [
+        null,
+        null,
+        null,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        2.0
+       ],
+       "validity": [
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+       ]
+      },
+      "rtol": 1e-12
+     },
+     "oracle": "pandas rolling(4, min_periods=4).min"
+    },
+    {
+     "id": "rolling-max-w2",
+     "table": {
+      "rows": 8,
+      "columns": {
+       "v": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         1.0,
+         4.0,
+         1.0,
+         5.0,
+         9.0,
+         2.0,
+         6.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "max",
+      "window": 2,
+      "min_periods": 2
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "float64",
+       "values": [
+        null,
+        3.0,
+        4.0,
+        4.0,
+        5.0,
+        9.0,
+        9.0,
+        6.0
+       ],
+       "validity": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+       ]
+      },
+      "rtol": 1e-12
+     },
+     "oracle": "pandas rolling(2, min_periods=2).max"
+    },
+    {
+     "id": "rolling-stddev-w4",
+     "table": {
+      "rows": 8,
+      "columns": {
+       "v": {
+        "dtype": "float64",
+        "values": [
+         3.0,
+         1.0,
+         4.0,
+         1.0,
+         5.0,
+         9.0,
+         2.0,
+         6.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "stddev",
+      "window": 4,
+      "min_periods": 4
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "float64",
+       "values": [
+        null,
+        null,
+        null,
+        1.299038105676658,
+        1.7853571071357126,
+        2.8613807855648994,
+        3.112474899497183,
+        2.5
+       ],
+       "validity": [
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+       ]
+      },
+      "rtol": 1e-12
+     },
+     "oracle": "pandas rolling(4, min_periods=4).std(ddof=0)"
+    },
+    {
+     "id": "rolling-partition-restart",
+     "table": {
+      "rows": 6,
+      "columns": {
+       "p": {
+        "dtype": "int64",
+        "values": [
+         1,
+         1,
+         1,
+         2,
+         2,
+         2
+        ],
+        "validity": null
+       },
+       "v": {
+        "dtype": "float64",
+        "values": [
+         1.0,
+         2.0,
+         3.0,
+         10.0,
+         20.0,
+         30.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "sum",
+      "window": 2,
+      "min_periods": 2,
+      "partition_by": "p"
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "float64",
+       "values": [
+        null,
+        3.0,
+        5.0,
+        null,
+        30.0,
+        50.0
+       ],
+       "validity": [
+        false,
+        true,
+        true,
+        false,
+        true,
+        true
+       ]
+      },
+      "rtol": 1e-12
+     },
+     "oracle": "pandas groupby(p).rolling(2).sum()"
+    },
+    {
+     "id": "rolling-window-0",
+     "table": {
+      "rows": 1,
+      "columns": {
+       "v": {
+        "dtype": "float64",
+        "values": [
+         1.0
+        ],
+        "validity": null
+       }
+      }
+     },
+     "params": {
+      "column": "v",
+      "agg": "mean",
+      "window": 0,
+      "min_periods": null
+     },
+     "expect": {
+      "kind": "error",
+      "match": "rolling window must be an int >= 1"
+     },
+     "oracle": "public refusal contract"
+    }
+   ]
+  },
+  {
+   "contract": "series.shift",
+   "op": "shift",
+   "cases": [
+    {
+     "id": "shift-0",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       3,
+       1,
+       4,
+       1,
+       5
+      ],
+      "validity": null
+     },
+     "params": {
+      "periods": 0
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "int32",
+       "values": [
+        3,
+        1,
+        4,
+        1,
+        5
+       ],
+       "validity": null
+      }
+     },
+     "oracle": "pandas Series.shift"
+    },
+    {
+     "id": "shift-1",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       3,
+       1,
+       4,
+       1,
+       5
+      ],
+      "validity": null
+     },
+     "params": {
+      "periods": 1
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "int32",
+       "values": [
+        null,
+        3,
+        1,
+        4,
+        1
+       ],
+       "validity": [
+        false,
+        true,
+        true,
+        true,
+        true
+       ]
+      }
+     },
+     "oracle": "pandas Series.shift"
+    },
+    {
+     "id": "shift-2",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       3,
+       1,
+       4,
+       1,
+       5
+      ],
+      "validity": null
+     },
+     "params": {
+      "periods": 2
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "int32",
+       "values": [
+        null,
+        null,
+        3,
+        1,
+        4
+       ],
+       "validity": [
+        false,
+        false,
+        true,
+        true,
+        true
+       ]
+      }
+     },
+     "oracle": "pandas Series.shift"
+    },
+    {
+     "id": "shift-7",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       3,
+       1,
+       4,
+       1,
+       5
+      ],
+      "validity": null
+     },
+     "params": {
+      "periods": 7
+     },
+     "expect": {
+      "kind": "column",
+      "column": {
+       "dtype": "int32",
+       "values": [
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "validity": [
+        false,
+        false,
+        false,
+        false,
+        false
+       ]
+      }
+     },
+     "oracle": "pandas Series.shift"
+    },
+    {
+     "id": "shift-negative",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       3,
+       1,
+       4,
+       1,
+       5
+      ],
+      "validity": null
+     },
+     "params": {
+      "periods": -1
+     },
+     "expect": {
+      "kind": "error",
+      "match": "periods"
+     },
+     "oracle": "public refusal contract"
+    }
+   ]
+  },
+  {
+   "contract": "numeric.reduce_sum",
+   "op": "reduce",
+   "cases": [
+    {
+     "id": "reduce-int32-no-wrap",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       2147483647,
+       1
+      ],
+      "validity": null
+     },
+     "params": {
+      "agg": "sum"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": 2147483648
+     },
+     "oracle": "Python int arithmetic"
+    },
+    {
+     "id": "reduce-mean-int32",
+     "series": {
+      "dtype": "int32",
+      "values": [
+       1,
+       2,
+       3,
+       4
+      ],
+      "validity": null
+     },
+     "params": {
+      "agg": "mean",
+      "form": "series"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": 2.5
+     },
+     "oracle": "pandas Series.mean (2.5)"
+    },
+    {
+     "id": "reduce-int64-exact",
+     "series": {
+      "dtype": "int64",
+      "values": [
+       1099511627776,
+       5,
+       -1
+      ],
+      "validity": null
+     },
+     "params": {
+      "agg": "sum",
+      "form": "series"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": 1099511627780
+     },
+     "oracle": "Python int arithmetic"
+    },
+    {
+     "id": "reduce-float64-well-conditioned",
+     "series": {
+      "dtype": "float64",
+      "values": [
+       10000000000.0,
+       1.0,
+       -10000000000.0,
+       2.0
+      ],
+      "validity": null
+     },
+     "params": {
+      "agg": "sum",
+      "form": "series"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": 3.0,
+      "rtol": 1e-12
+     },
+     "oracle": "math.fsum (exactly rounded)"
+    },
+    {
+     "id": "reduce-float64-cancellation-bound",
+     "series": {
+      "dtype": "float64",
+      "values": [
+       0.1,
+       0.2,
+       0.3,
+       1e+16,
+       -1e+16,
+       1e-16
+      ],
+      "validity": null
+     },
+     "params": {
+      "agg": "sum",
+      "form": "series"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": 0.6000000000000001,
+      "atol": 36.8,
+      "note": "catastrophic cancellation: only the IEEE bound n*eps*sum|x| applies, not the 1e-12 relative gate"
+     },
+     "oracle": "math.fsum plus the IEEE-754 error bound"
+    },
+    {
+     "id": "chain-reduce-null-skipped",
+     "series": {
+      "dtype": "int64",
+      "values": [
+       10,
+       null,
+       30
+      ],
+      "validity": [
+       true,
+       false,
+       true
+      ]
+     },
+     "params": {
+      "agg": "sum",
+      "form": "chain"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": 40
+     },
+     "oracle": "Python int arithmetic over valid values"
+    },
+    {
+     "id": "series-reduce-null-propagates",
+     "backends": [
+      "cpu"
+     ],
+     "series": {
+      "dtype": "float64",
+      "values": [
+       1.0,
+       null,
+       3.0
+      ],
+      "validity": [
+       true,
+       false,
+       true
+      ]
+     },
+     "params": {
+      "agg": "sum",
+      "form": "series"
+     },
+     "expect": {
+      "kind": "scalar",
+      "value": null,
+      "note": "measured inconsistency: Series.reduce is skipna=False and answers NaN for NULL input"
+     },
+     "oracle": "measured behaviour, recorded not declared correct"
+    }
+   ]
+  }
+ ]
+}

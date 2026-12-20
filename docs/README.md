@@ -14,6 +14,8 @@ the truth and the document is the bug.
 | [AGENT_GUIDE.md](AGENT_GUIDE.md) | the paradigm in one page for AI coding agents, plus task recipes and verification rules |
 | [EXAMPLES.md](EXAMPLES.md) | runnable programs with their real output |
 | [REAL_WORKLOADS.md](REAL_WORKLOADS.md) | end-to-end applied workloads (H2O groupby in Python/Node/Browser, Wigner on the GPU) with the measured results and the limits |
+| [CONTRACTS.md](CONTRACTS.md) | the operation contracts, generated from `contracts/` (machine-readable specs + backend status) |
+| [EVIDENCE_MODEL.md](EVIDENCE_MODEL.md) | the evidence vocabulary, what is proven vs tested vs trusted, and the arithmetic audit |
 | [`../showcase/README.md`](../showcase/README.md) | five executable notebooks: `Table`/`Series`, the GPU path, the WASM package, the comparative matrix, and a full task cross-checked against pandas |
 
 Agent-facing material — how to trace a public call to the real kernel, how to

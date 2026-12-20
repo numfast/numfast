@@ -16,7 +16,7 @@
 // `TOTAL_EXPORTS` are exported, so `WRAPPED.length` is checkable from a test,
 // and `TOTAL_EXPORTS` is asserted against the source-derived export set.
 
-import type { Bridge, WasmExports } from "./bridge.js";
+import { wasmBytes, type Bridge, type WasmExports } from "./bridge.js";
 import {
   NumFastError,
   callGuarded, callTrapped, checkLengths, NumFastArgumentError, requireBigInt, _setRcTable,
@@ -88,8 +88,8 @@ export function ssspCsr(
   }
   bridge.reset();
   const pInd = bridge.put(indptr), pIx = bridge.put(indices), pW = bridge.put(weights);
-  const pOut = bridge.alloc(v * 4, 8);
-  bridge.ensure(pOut + v * 4);
+  const pOut = bridge.alloc(wasmBytes(v, 4), 8);
+  bridge.ensure(pOut + wasmBytes(v, 4));
   callGuarded<number>(sym, bridge.ex.nf_sssp_csr, pInd, np, pIx, pW, indices.length, source, pOut);
   bridge.assertGuard();
   return bridge.u32(pOut, v).slice();
@@ -122,11 +122,11 @@ export function ssspCsrPred(
   }
   bridge.reset();
   const pInd = bridge.put(indptr), pIx = bridge.put(indices), pW = bridge.put(weights);
-  const pDist = bridge.alloc(v * 4, 8);
+  const pDist = bridge.alloc(wasmBytes(v, 4), 8);
   // pred is V lanes of i32, so 4*V bytes -- allocated after dist, and both
   // grown into before the call, so neither can be written past its own end.
-  const pPred = bridge.alloc(v * 4, 8);
-  bridge.ensure(pPred + v * 4);
+  const pPred = bridge.alloc(wasmBytes(v, 4), 8);
+  bridge.ensure(pPred + wasmBytes(v, 4));
   callGuarded<number>(sym, bridge.ex.nf_sssp_csr_pred,
     pInd, np, pIx, pW, indices.length, source, pDist, pPred);
   bridge.assertGuard();
@@ -145,8 +145,8 @@ export function ssspBatch(
   bridge.reset();
   const pInd = bridge.put(indptr), pIx = bridge.put(indices);
   const pW = bridge.put(weights), pSrc = bridge.put(sources);
-  const pOut = bridge.alloc(k * v * 4, 8);
-  bridge.ensure(pOut + k * v * 4);
+  const pOut = bridge.alloc(wasmBytes(k * v, 4), 8);
+  bridge.ensure(pOut + wasmBytes(k * v, 4));
   callGuarded<number>(sym, bridge.ex.nf_sssp_batch,
     pInd, indptr.length, pIx, pW, indices.length, pSrc, k, pOut, 1);
   bridge.assertGuard();
@@ -166,8 +166,8 @@ export function costTravelBatch(
   const n = dist.length;
   bridge.reset();
   const pD = bridge.put(dist), pS = bridge.put(speed), pK = bridge.put(k);
-  const pOut = bridge.alloc(n * 4, 8);
-  bridge.ensure(pOut + n * 4);
+  const pOut = bridge.alloc(wasmBytes(n, 4), 8);
+  bridge.ensure(pOut + wasmBytes(n, 4));
   callGuarded<number>(sym, bridge.ex.nf_cost_travel_batch, pD, pS, pK, n, pOut);
   bridge.assertGuard();
   return bridge.u32(pOut, n).slice();
@@ -188,9 +188,9 @@ export function costIntern(
   }
   bridge.reset();
   const pV = bridge.put(vecs);
-  const pIds = bridge.alloc(n * 4, 8);
-  const pUniq = bridge.alloc(n * width * 4, 8);
-  bridge.ensure(pUniq + n * width * 4);
+  const pIds = bridge.alloc(wasmBytes(n, 4), 8);
+  const pUniq = bridge.alloc(wasmBytes(n * width, 4), 8);
+  bridge.ensure(pUniq + wasmBytes(n * width, 4));
   // callTrapped, NOT callGuarded: this kernel answers with the group COUNT,
   // so a successful call returns 3 and the return-code check would read that
   // as a failure. Only the trap channel applies here.
@@ -233,8 +233,8 @@ export function rowwiseKwayTimeArgminGather(
   bridge.reset();
   const tOffs = tLanes.map((t) => bridge.put(t));
   const dOffs = dLanes.map((d) => bridge.put(d));
-  const pT = bridge.alloc(k * 4, 8), pD = bridge.alloc(k * 4, 8);
-  const pTB = bridge.alloc(n * 4, 8), pDB = bridge.alloc(n * 4, 8), pMB = bridge.alloc(n, 8);
+  const pT = bridge.alloc(wasmBytes(k, 4), 8), pD = bridge.alloc(wasmBytes(k, 4), 8);
+  const pTB = bridge.alloc(wasmBytes(n, 4), 8), pDB = bridge.alloc(wasmBytes(n, 4), 8), pMB = bridge.alloc(n, 8);
   bridge.ensure(pMB + n);
   const u8 = bridge.u8;
   const tw = new Uint32Array(u8.buffer as ArrayBuffer, pT, k);
@@ -258,8 +258,8 @@ export function adjacencySlice(
   const k = query.length;
   bridge.reset();
   const pInd = bridge.put(indptr), pIx = bridge.put(indices), pQ = bridge.put(query);
-  const pB = bridge.alloc(k * 4, 8), pE = bridge.alloc(k * 4, 8);
-  bridge.ensure(pE + k * 4);
+  const pB = bridge.alloc(wasmBytes(k, 4), 8), pE = bridge.alloc(wasmBytes(k, 4), 8);
+  bridge.ensure(pE + wasmBytes(k, 4));
   callGuarded<number>(sym, bridge.ex.nf_adjacency_slice,
     pInd, indptr.length, pIx, indices.length, pQ, k, pB, pE);
   bridge.assertGuard();
@@ -277,8 +277,8 @@ export function adjacencyGather(
   }
   bridge.reset();
   const pIx = bridge.put(indices), pB = bridge.put(begins), pE = bridge.put(ends);
-  const pOut = bridge.alloc(total * 4, 8);
-  bridge.ensure(pOut + total * 4);
+  const pOut = bridge.alloc(wasmBytes(total, 4), 8);
+  bridge.ensure(pOut + wasmBytes(total, 4));
   callGuarded<number>(sym, bridge.ex.nf_adjacency_gather,
     pIx, indices.length, pB, pE, begins.length, pOut, total);
   bridge.assertGuard();

@@ -1,0 +1,131 @@
+{
+  "id": "series.shift",
+  "version": "1.0",
+  "family": "series",
+  "title": "Shift a Series by a non-negative number of positions",
+  "summary": "Move values down by `periods` positions, filling the vacated leading positions with NULL and dropping the tail. Negative periods are refused in v1. The Series name is preserved; the input is unchanged.",
+  "source": {
+    "kind": "public_api",
+    "references": [
+      "docs/API.md Layer 3 (nf.shift among the kernel-level names)",
+      "docs/API.md note ': positional shift(n)' in the Expression table",
+      "src/numfast/_lib/series.py 'shift negative periods unsupported in v1' (public refusal text)"
+    ],
+    "notes": "docs/API.md's shift example now prints [None, 3, 1, 4, 1] (NULL leading row), matching the measured behaviour and this contract; the earlier 0-fill example was stale and was fixed in S20."
+  },
+  "signature": {
+    "call": "nf.shift(series, periods, name=None) or Expr.shift(n)",
+    "returns": "Series of the same dtype and length"
+  },
+  "types": {
+    "inputs": {
+      "series": "Series",
+      "periods": "int >= 0",
+      "name": "optional output name"
+    },
+    "output": "Series"
+  },
+  "shape": "Same length as the input.",
+  "layout": "Element i of the output is element i-periods of the input for i >= periods; NULL otherwise.",
+  "preconditions": [
+    "periods is an int >= 0 (bool is refused)."
+  ],
+  "postconditions": [
+    "out[periods:] == in[:len-periods] value for value, validity included.",
+    "out[:periods] is NULL.",
+    "periods == 0 returns the input values unchanged.",
+    "The dtype is preserved; no fill value is substituted."
+  ],
+  "null_semantics": {
+    "input": "NULL values move like any other value.",
+    "output": "Leading positions are NULL; shifted NULLs stay NULL.",
+    "notes": [
+      "The vacated rows are NULL, never 0: a 0 would be indistinguishable from a real zero."
+    ]
+  },
+  "dtype_rules": {
+    "promotion": [
+      "None: the lane is preserved."
+    ],
+    "overflow": [
+      "No arithmetic."
+    ]
+  },
+  "order": {
+    "result_order": "Row order preserved, shifted.",
+    "stability": "Deterministic."
+  },
+  "numeric": {
+    "applicable": false,
+    "precision": "No computation.",
+    "tolerance": "Not applicable."
+  },
+  "ownership": {
+    "mutability": "Read-only input.",
+    "aliasing": "The result is a new Series."
+  },
+  "backends": {
+    "cpu": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "conformance vectors"
+    },
+    "wasm": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "conformance runner (Node)"
+    },
+    "worker": {
+      "status": "PARTIAL",
+      "limits": [
+        "Same WASM core behind the Worker."
+      ],
+      "evidence": "ts-relational tests"
+    },
+    "webgpu": {
+      "status": "UNSUPPORTED",
+      "limits": [
+        "No WebGPU lowering for shift; served by CPU/WASM (no silent GPU fallback)."
+      ],
+      "evidence": "capability registry"
+    }
+  },
+  "oracle": {
+    "method": "pandas.Series.shift(periods) on the same values.",
+    "independent_of": [
+      "NumFast shift"
+    ]
+  },
+  "examples": [
+    {
+      "id": "shift-one",
+      "kind": "positive",
+      "description": "One row down, NULL at the top.",
+      "program": "s = nf.from_numpy(np.array([3, 1, 4, 1, 5], dtype=np.int32), name='v')\nout = nf.shift(s, 1)\nassert nf.to_numpy(out)[0] is None or np.isnan(nf.to_numpy(out)[0])\nassert nf.to_numpy(out)[1:].tolist() == [3, 1, 4, 1]",
+      "expect": "[NULL, 3, 1, 4, 1]"
+    },
+    {
+      "id": "shift-zero",
+      "kind": "positive",
+      "description": "Zero periods is the identity.",
+      "program": "s = nf.from_numpy(np.array([3, 1], dtype=np.int32), name='v')\nassert nf.to_numpy(nf.shift(s, 0)).tolist() == [3, 1]",
+      "expect": "[3, 1]"
+    },
+    {
+      "id": "shift-negative-refused",
+      "kind": "negative",
+      "description": "Negative periods are refused in v1.",
+      "program": "s = nf.from_numpy(np.array([3, 1], dtype=np.int32), name='v')\nnf.shift(s, -1)",
+      "expect": "ValueError: shift negative periods"
+    }
+  ],
+  "ambiguities": [
+    "The output name when name is omitted is not stated upstream; measured: the input Series name is preserved."
+  ],
+  "assumptions": [
+    "pandas shift defines the expected placement."
+  ],
+  "exclusions": [
+    "No negative-direction shift in v1 (refused, not emulated)."
+  ]
+}

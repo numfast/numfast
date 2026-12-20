@@ -9,12 +9,10 @@ preserved. No execution here: translation + Series/Table construction only.
 
 import numpy as np
 
-try:
-    import pandas as pd
-    _PD_ERR = None
-except ImportError as e:
-    pd = None
-    _PD_ERR = e
+# pandas is imported on first use, not at package boot: a workload that never
+# touches a DataFrame should not pay pandas' import cost.
+pd = None
+_PD_ERR = None
 
 from .._lib.series import Series
 from .._lib.table import Table
@@ -23,11 +21,18 @@ from .numpy import (_ingest_1d, _ingest_text, _text_series, _timestamp_series,
 
 
 def _require_pd():
+    global pd, _PD_ERR
+    if pd is None:
+        try:
+            import pandas as pd  # noqa: F811 - the lazy module global
+        except ImportError as e:
+            _PD_ERR = e
     if pd is None:
         raise ImportError(
             "from_pandas/to_pandas needs pandas: pip install numfast[pandas]. "
             f"Import failed: {_PD_ERR}"
         ) from None
+    return pd
 
 
 def _normalize_name(col, seen):

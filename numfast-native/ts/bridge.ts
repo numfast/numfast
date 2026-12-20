@@ -29,6 +29,50 @@ const INF = 0xffffffff;
 /** Smallest arena block reserved from the wasm allocator. */
 const GROWTH = 1 << 20;
 
+/**
+ * Largest byte count the wasm32 address space can hold.
+ *
+ * Offsets cross into the module as i32 parameters, so an offset above 2^31-1
+ * would arrive negative. The check is at the allocation, the one place every
+ * length arithmetic ends up.
+ */
+export const WASM_MAX_BYTES = 2 ** 31 - 1;
+
+/** Byte count of `elements x itemSize`, refusing what wasm32 cannot address.
+ *
+ *  A JS number is a float64: the product is exact below 2^53 and silently
+ *  wraps only when it is handed to wasm as i32. This helper is the single
+ *  checked path for element_count x item_size arithmetic. */
+export function wasmBytes(elements: number, itemSize: number,
+                          what = "wasm buffer"): number {
+  if (!Number.isSafeInteger(elements) || elements < 0) {
+    throw new RangeError(
+      `${what}: element count ${elements} is not a non-negative safe integer`);
+  }
+  const bytes = elements * itemSize;
+  if (!Number.isSafeInteger(bytes) || bytes > WASM_MAX_BYTES) {
+    throw new RangeError(
+      `${what}: ${elements} x ${itemSize} = ${bytes} bytes exceeds the ` +
+      `wasm32 address space (${WASM_MAX_BYTES}). Fix: process the input in ` +
+      "batches.");
+  }
+  return bytes;
+}
+
+export function checkWasmBytes(bytes: number, what = "wasm buffer"): number {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) {
+    throw new RangeError(
+      `${what}: byte count ${bytes} is not a non-negative safe integer`);
+  }
+  if (bytes > WASM_MAX_BYTES) {
+    throw new RangeError(
+      `${what}: ${bytes} bytes exceed the wasm32 address space ` +
+      `(${WASM_MAX_BYTES}); the offset would wrap when passed as an i32 ` +
+      "pointer. Fix: process the input in batches.");
+  }
+  return bytes;
+}
+
 const alignUp = (off: number, a: number): number => (off + a - 1) & ~(a - 1);
 
 export type WasmExports = WebAssembly.Exports & {
@@ -150,6 +194,7 @@ export class Bridge {
   }
 
   alloc(bytes: number, align = 8): number {
+    bytes = checkWasmBytes(bytes, "bridge.alloc");
     let off = alignUp(this._cur, align);
     if (off + bytes > this._blocks[this._block]!.end) {
       // An existing later block may still fit (reset reuses blocks), else

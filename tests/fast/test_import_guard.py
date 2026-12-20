@@ -38,6 +38,43 @@ def test_cross_extension_import_rejected(tmp_path, real_builder):
 
 
 @pytest.mark.fast
+def test_import_guard_cache_short_circuits_and_invalidates(tmp_path, monkeypatch):
+    """The vendored loader caches a successful guard verdict by content."""
+    from numfast._builder import _loader
+
+    monkeypatch.setenv("NUMFAST_CACHE_DIR", str(tmp_path / "cache"))
+    ext = _make_ext(
+        tmp_path, "CacheProbe",
+        'name = "CacheProbe"\nalias = ["cached_fn"]\nmods = ["cached_fn"]\n',
+        "def cached_fn():\n    return 'ok'\n\n"
+        "PUBLIC = {'cached_fn': cached_fn}\n",
+    )
+    _loader.load_extension(_loader.Kernel(name="Probe"), str(ext),
+                           known_extensions={"CacheProbe"})
+    assert list((tmp_path / "cache" / "import-guard").glob("*.ok"))
+
+    orig = _loader._check_source
+
+    def boom(*args, **kwargs):
+        raise AssertionError("guard re-ran for an unchanged source")
+
+    _loader._check_source = boom
+    try:
+        # Cached: the poisoned check must never run.
+        _loader.load_extension(_loader.Kernel(name="Probe"), str(ext),
+                               known_extensions={"CacheProbe"})
+        # A changed source must miss the cache and re-run the check.
+        (ext / "CacheProbe.py").write_text(
+            "# changed\ndef cached_fn():\n    return 'ok'\n\n"
+            "PUBLIC = {'cached_fn': cached_fn}\n", encoding="utf-8")
+        with pytest.raises(AssertionError):
+            _loader.load_extension(_loader.Kernel(name="Probe"), str(ext),
+                                   known_extensions={"CacheProbe"})
+    finally:
+        _loader._check_source = orig
+
+
+@pytest.mark.fast
 def test_relative_escape_rejected(tmp_path, real_builder):
     from builder import MAIN
 

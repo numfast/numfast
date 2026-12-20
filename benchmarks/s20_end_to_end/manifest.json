@@ -1,0 +1,46 @@
+{
+  "stage": "S20",
+  "recorded": "2026-12-20",
+  "base_commit": "caa641b",
+  "machine": {
+    "platform": "Windows-11-10.0.26100",
+    "cpu": "AMD64, 40 logical / 20 physical",
+    "ram_gb": 137.3,
+    "gpu": "NVIDIA RTX 2060 12 GB via Vulkan (WebGPU through wgpu-native)"
+  },
+  "versions": {
+    "python": "3.14.6",
+    "numpy": "2.5.1",
+    "pandas": "3.0.3",
+    "pyarrow": "25.0.1",
+    "polars": "1.42.1",
+    "duckdb": "1.5.5",
+    "node": "v26.4.0",
+    "wgpu": "0.31.1",
+    "chrome": "149.0.7827.197",
+    "@numfast/core": "0.1.0",
+    "@numfast/kernels": "0.3.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1"
+  },
+  "inputs": [
+    {
+      "name": "G1_1e6_1e2_0_0.csv",
+      "rows": 1000000,
+      "columns": 9,
+      "bytes": 50919479,
+      "sha256": "178f04d2dfc3cedcd98384d795169bc57717967f9fbd44210d617a6bcecdce17",
+      "origin": "H2O.ai db-benchmark generator (duckdblabs/db-benchmark); the file lives outside the repository"
+    },
+    {
+      "name": "h2o_1e6 fixture (Node/Browser)",
+      "sha256": "see benchmarks/s19_real_workloads/data/h2o_1e6/manifest.json",
+      "origin": "prepared once by prepare_h2o.py from the CSV above"
+    }
+  ],
+  "wasm": {
+    "path": "numfast-native/ts/dist/numfast_native.wasm",
+    "sha256": "536b341cdb9b275be2eea3149d69276cc100701a635f6e458bc92177f88a974b",
+    "note": "unchanged in S20 (the Rust crate was not rebuilt); only TS sources and their dist were updated for the wasm32 limit checks"
+  }
+}

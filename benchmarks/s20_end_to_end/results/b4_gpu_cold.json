@@ -1,0 +1,44 @@
+{
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "python": "3.14.6",
+  "python_impl": "CPython",
+  "cpu_count": 40,
+  "numfast_threads_env": "<unset>",
+  "when": "2026-12-20 06:37:05",
+  "cpu_logical": 40,
+  "cpu_physical": 20,
+  "ram_gb": 137.3,
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "polars": "1.42.1",
+  "duckdb": "1.5.5",
+  "pyarrow": "25.0.1",
+  "scipy": "1.18.0"
+ },
+ "stages_ms": {
+  "import_wgpu": 53.665599996747915,
+  "request_adapter": 1568.2200000010198,
+  "request_device": 349.1217000046163,
+  "request_adapter_again": 545.5767000021297,
+  "shader_and_pipeline": 238.64109999703942,
+  "first_dispatch_and_readback": 158.22610000032,
+  "cold_total": 2367.8744999997434
+ },
+ "available": true,
+ "adapter": "<wgpu.backends.wgpu_native.GPUAdapter object at 0x2a96a5252b0>",
+ "warm_dispatch": {
+  "median_ms": 2.224299998488277,
+  "iqr_ms": 0.27319999935571104,
+  "min_ms": 2.0948000019416213,
+  "max_ms": 3.075200002058409,
+  "repeats_ms": [
+   2.0948000019416213,
+   3.075200002058409,
+   2.224299998488277,
+   2.201499999500811,
+   2.474699998856522
+  ]
+ }
+}

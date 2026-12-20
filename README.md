@@ -487,6 +487,8 @@ build+install checks. Nothing in it needs the unpublished Builder.
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | runnable programs with their real output |
 | [showcase/](showcase/README.md) | five executable notebooks — `Table`/`Series`, the GPU path and its crossover, the WASM package, the comparative matrix, and a full task cross-checked against pandas |
 | [docs/README.md](docs/README.md) | what each document covers |
+| [docs/CONTRACTS.md](docs/CONTRACTS.md) | the operation contracts, generated from `contracts/` |
+| [docs/EVIDENCE_MODEL.md](docs/EVIDENCE_MODEL.md) | what is tested, differentially checked, proven - and what is trusted |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | what does not work, tagged by certainty |
 | [README_PYPI.md](README_PYPI.md) | the PyPI long description, verbatim |
 | [README.packaging.md](README.packaging.md) | what ships in the wheel, and what a user gets |

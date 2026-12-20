@@ -79,6 +79,78 @@ from _lib.dictionary import BODY_FORMAT, ENCODING, TEXT_DTYPE, DictionaryBody, _
 
 ORDERS = ("sorted", "first_seen")
 
+
+def _i32_np(arr) -> np.ndarray:
+    """Arrow integer Array/ChunkedArray -> numpy int32, one copy.
+
+    `to_numpy` goes through pyarrow's pandas compatibility layer, which
+    imports pandas on first use; reading the values buffer is the same
+    zero-copy view without that import. The source lane is honoured (Arrow
+    returns uint64 sort indices, for example) and narrowed like the
+    `astype(np.int32)` this replaces. Null slots keep their buffer value;
+    callers that care fill nulls first.
+    """
+    chunks = arr.chunks if isinstance(arr, pa.ChunkedArray) else [arr]
+    out = np.empty(len(arr), dtype=np.int32)
+    off = 0
+    for c in chunks:
+        n = len(c)
+        if n:
+            src = np.dtype(
+                f"{'u' if pa.types.is_unsigned_integer(c.type) else ''}"
+                f"int{c.type.bit_width}")
+            buf = c.buffers()[1]
+            if buf is None:
+                out[off:off + n] = 0
+            else:
+                out[off:off + n] = np.frombuffer(
+                    buf, dtype=src, count=n, offset=c.offset * src.itemsize)
+        off += n
+    return out
+
+
+def _i32_arrow(a: np.ndarray) -> pa.Array:
+    """numpy int32 -> Arrow int32 without pyarrow's scalar/pandas bridge."""
+    buf = pa.py_buffer(np.ascontiguousarray(a, dtype=np.int32))
+    return pa.Array.from_buffers(pa.int32(), len(a), [None, buf])
+
+
+def _i32_filled(arr) -> np.ndarray:
+    """int32 Arrow array -> numpy int32 with null slots as 0.
+
+    The numpy equivalent of fill_null(0): pc.fill_null builds a pyarrow
+    scalar, and scalar construction goes through pyarrow's pandas bridge.
+    """
+    out = _i32_np(arr)
+    if arr.null_count:
+        out[_bool_np(arr.is_null())] = 0
+    return out
+
+
+def _bool_np(arr) -> np.ndarray:
+    """Arrow boolean Array/ChunkedArray -> numpy bool, one copy.
+
+    Same reason as `_i32_np`: no pandas bridge. Arrow packs bits
+    least-significant first, hence bitorder="little".
+    """
+    chunks = arr.chunks if isinstance(arr, pa.ChunkedArray) else [arr]
+    out = np.empty(len(arr), dtype=bool)
+    off = 0
+    for c in chunks:
+        n = len(c)
+        if n:
+            buf = c.buffers()[1]
+            if buf is None:
+                out[off:off + n] = False
+            else:
+                bit = c.offset
+                bits = np.frombuffer(buf, dtype=np.uint8,
+                                     count=(bit + n + 7) // 8)
+                out[off:off + n] = np.unpackbits(
+                    bits, bitorder="little")[bit:bit + n].view(bool)
+        off += n
+    return out
+
 # Chunked parallel dictionary encode (PROFILE: T16 ingest audit /
 # T16_DICT_PROTO in the dev-env). The N-scale pc.dictionary_encode is
 # single-threaded and dominated from_pandas ingest (94-97%); chunking
@@ -158,9 +230,8 @@ def _dict_encode_parallel(arr, valid):
     # int32 throughout: Arrow dictionary indices are int32, and every use
     # below (take needs int32, numpy indexing accepts it) works in that lane.
     # The int64 copies this replaces were n- and D-scale temporaries.
-    sort_idx = np.asarray(pc.sort_indices(uniq).to_numpy(zero_copy_only=False),
-                          dtype=np.int32)
-    sorted_vals = uniq.take(pa.array(sort_idx, type=pa.int32()))
+    sort_idx = _i32_np(pc.sort_indices(uniq))
+    sorted_vals = uniq.take(_i32_arrow(sort_idx))
     rank_of_uniq = np.empty(len(uniq), dtype=np.int32)
     rank_of_uniq[sort_idx] = np.arange(len(uniq), dtype=np.int32)
     codes = np.empty(n, dtype=np.int32)
@@ -171,10 +242,8 @@ def _dict_encode_parallel(arr, valid):
             # placeholders overwritten by codes[~valid] = 0 below.
             codes[lo:hi] = 0
             continue
-        pos = np.asarray(pc.index_in(part.dictionary, value_set=uniq)
-                         .to_numpy(zero_copy_only=False), dtype=np.int32)
-        idx = np.asarray(part.indices.fill_null(0)
-                         .to_numpy(zero_copy_only=False), dtype=np.int32)
+        pos = _i32_np(pc.index_in(part.dictionary, value_set=uniq))
+        idx = _i32_filled(part.indices)
         # One fused gather (rank_of_uniq[pos[idx]]) instead of two n-scale
         # temporaries.
         codes[lo:hi] = rank_of_uniq[pos[idx]]
@@ -258,8 +327,7 @@ def _carrier(values, op, format_error=None):
 
 def _validity(arr, validity, n, op, format_error=None):
     """Arrow null mask merged with an optional validity sidecar -> bool[N]."""
-    valid = np.ascontiguousarray(
-        ~np.asarray(arr.is_null().to_numpy(zero_copy_only=False), dtype=bool))
+    valid = np.ascontiguousarray(~_bool_np(arr.is_null()))
     if validity is None:
         return valid
     vb = np.asarray(validity, dtype=bool).reshape(-1)
@@ -340,16 +408,13 @@ def dict_encode_arrow_impl(values, validity=None, order="sorted", format_error=N
         body_array = dict_array
     else:
         indices = np.ascontiguousarray(
-            np.asarray(d.indices.fill_null(0).to_numpy(zero_copy_only=False),
-                       dtype=np.int32).reshape(-1))
+            _i32_filled(d.indices).reshape(-1))
         if order == "sorted":
-            permutation = np.asarray(
-                pc.sort_indices(dict_array).to_numpy(zero_copy_only=False),
-                dtype=np.int32)
+            permutation = _i32_np(pc.sort_indices(dict_array))
             ranks = np.empty(dd, dtype=np.int32)
             ranks[permutation] = np.arange(dd, dtype=np.int32)
             codes = ranks[indices]
-            body_array = dict_array.take(pa.array(permutation, type=pa.int32()))
+            body_array = dict_array.take(_i32_arrow(permutation))
         else:
             codes = indices
             body_array = dict_array

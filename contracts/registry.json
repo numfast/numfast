@@ -1,0 +1,75 @@
+{
+  "schema": "numfast-contracts/1.0",
+  "contracts": [
+    {
+      "id": "numeric.reduce_sum",
+      "version": "1.0",
+      "family": "numeric",
+      "title": "Whole-column sum with exact integers and float64 accumulation",
+      "source": "public_api",
+      "path": "numeric/reduce_sum.json",
+      "backends": {
+        "cpu": "SUPPORTED",
+        "wasm": "SUPPORTED",
+        "worker": "PARTIAL",
+        "webgpu": "PARTIAL"
+      }
+    },
+    {
+      "id": "series.rolling",
+      "version": "1.0",
+      "family": "series",
+      "title": "Trailing rolling aggregate over the current row order",
+      "source": "public_api",
+      "path": "series/rolling.json",
+      "backends": {
+        "cpu": "SUPPORTED",
+        "wasm": "SUPPORTED",
+        "worker": "PARTIAL",
+        "webgpu": "UNSUPPORTED"
+      }
+    },
+    {
+      "id": "series.shift",
+      "version": "1.0",
+      "family": "series",
+      "title": "Shift a Series by a non-negative number of positions",
+      "source": "public_api",
+      "path": "series/shift.json",
+      "backends": {
+        "cpu": "SUPPORTED",
+        "wasm": "SUPPORTED",
+        "worker": "PARTIAL",
+        "webgpu": "UNSUPPORTED"
+      }
+    },
+    {
+      "id": "tabular.group",
+      "version": "1.0",
+      "family": "tabular",
+      "title": "Grouped aggregation over one or more key columns",
+      "source": "public_api",
+      "path": "tabular/group.json",
+      "backends": {
+        "cpu": "SUPPORTED",
+        "wasm": "SUPPORTED",
+        "worker": "PARTIAL",
+        "webgpu": "PARTIAL"
+      }
+    },
+    {
+      "id": "tabular.sort",
+      "version": "1.0",
+      "family": "tabular",
+      "title": "Multi-key stable sort of a Table",
+      "source": "public_api",
+      "path": "tabular/sort.json",
+      "backends": {
+        "cpu": "SUPPORTED",
+        "wasm": "SUPPORTED",
+        "worker": "PARTIAL",
+        "webgpu": "PARTIAL"
+      }
+    }
+  ]
+}

@@ -18,6 +18,9 @@ import {
 export interface WorkerState {
   executor: WasmExecutor | null;
   capabilities: Capabilities | null;
+  /** Resident input tables by handle (see BrowserExecutor table residency). */
+  tables: Map<number, Table>;
+  nextTableId: number;
 }
 
 /** Symbols the handshake insists on: one per capability family. */
@@ -155,9 +158,32 @@ export async function handleRequest(
         for (const [name, s] of Object.entries(result)) wire[name] = seriesToWire(s);
         return ok(req.id, wire);
       }
+      case "register_table": {
+        const id = state.nextTableId++;
+        state.tables.set(id, wireToTable(req.table));
+        return ok(req.id, { tableId: id });
+      }
+      case "release_table": {
+        state.tables.delete(req.tableId);
+        return ok(req.id, { released: req.tableId });
+      }
       case "group": {
         const ex = need(state);
-        const table = wireToTable(req.table);
+        let table: Table;
+        if (req.tableId !== undefined) {
+          const resident = state.tables.get(req.tableId);
+          if (resident === undefined) {
+            throw new ValueError(
+              `browser worker: no resident table with id ${req.tableId}. ` +
+              "Fix: it was released; send the table again.");
+          }
+          table = resident;
+        } else if (req.table !== undefined) {
+          table = wireToTable(req.table);
+        } else {
+          throw new ValueError(
+            "browser worker: group needs a table or a tableId");
+        }
         const grouped = await ex.group(table, req.spec);
         return ok(req.id, tableToWire(grouped));
       }

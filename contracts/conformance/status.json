@@ -1,0 +1,126 @@
+{
+ "schema": "numfast-conformance-status/1.0",
+ "note": "Measured by contracts/conformance runners. SUPPORTED is not a proof: it is the shared vectors passing on that backend. Unlisted backend = not run in this environment.",
+ "cases": {
+  "tabular.group|cpu": "SUPPORTED",
+  "tabular.sort|cpu": "SUPPORTED",
+  "series.rolling|cpu": "SUPPORTED",
+  "series.shift|cpu": "SUPPORTED",
+  "numeric.reduce_sum|cpu": "SUPPORTED",
+  "tabular.group|wasm": "SUPPORTED",
+  "tabular.sort|wasm": "SUPPORTED",
+  "series.rolling|wasm": "SUPPORTED",
+  "series.shift|wasm": "SUPPORTED",
+  "numeric.reduce_sum|wasm": "SUPPORTED"
+ },
+ "detail": {
+  "tabular.group|cpu": {
+   "cases": {
+    "group-int64-all-aggs-with-null": "PASS",
+    "group-all-null-measure-group-exists": "PASS",
+    "group-text-key": "PASS",
+    "group-nunique-null-ignored": "PASS",
+    "group-null-key-refused": "PASS",
+    "group-unknown-agg": "PASS"
+   },
+   "reasons": []
+  },
+  "tabular.sort|cpu": {
+   "cases": {
+    "sort-stable-ties": "PASS",
+    "sort-float-null-desc": "PASS",
+    "sort-text-stable": "PASS",
+    "sort-multi-key-same-direction": "PASS"
+   },
+   "reasons": []
+  },
+  "series.rolling|cpu": {
+   "cases": {
+    "rolling-mean-w3": "PASS",
+    "rolling-sum-w3-mp1": "PASS",
+    "rolling-min-w4": "PASS",
+    "rolling-max-w2": "PASS",
+    "rolling-stddev-w4": "PASS",
+    "rolling-partition-restart": "PASS",
+    "rolling-window-0": "PASS"
+   },
+   "reasons": []
+  },
+  "series.shift|cpu": {
+   "cases": {
+    "shift-0": "PASS",
+    "shift-1": "PASS",
+    "shift-2": "PASS",
+    "shift-7": "PASS",
+    "shift-negative": "PASS"
+   },
+   "reasons": []
+  },
+  "numeric.reduce_sum|cpu": {
+   "cases": {
+    "reduce-int32-no-wrap": "PASS",
+    "reduce-mean-int32": "PASS",
+    "reduce-int64-exact": "PASS",
+    "reduce-float64-well-conditioned": "PASS",
+    "reduce-float64-cancellation-bound": "PASS",
+    "chain-reduce-null-skipped": "PASS",
+    "series-reduce-null-propagates": "PASS"
+   },
+   "reasons": []
+  },
+  "tabular.group|wasm": {
+   "cases": {
+    "group-int64-all-aggs-with-null": "PASS",
+    "group-all-null-measure-group-exists": "PASS",
+    "group-text-key": "PASS",
+    "group-nunique-null-ignored": "PASS",
+    "group-null-key-refused": "PASS",
+    "group-unknown-agg": "PASS"
+   },
+   "reasons": []
+  },
+  "tabular.sort|wasm": {
+   "cases": {
+    "sort-stable-ties": "PASS",
+    "sort-float-null-desc": "PASS",
+    "sort-text-stable": "PASS",
+    "sort-multi-key-same-direction": "PASS"
+   },
+   "reasons": []
+  },
+  "series.rolling|wasm": {
+   "cases": {
+    "rolling-mean-w3": "PASS",
+    "rolling-sum-w3-mp1": "PASS",
+    "rolling-min-w4": "PASS",
+    "rolling-max-w2": "PASS",
+    "rolling-stddev-w4": "PASS",
+    "rolling-partition-restart": "PASS",
+    "rolling-window-0": "PASS"
+   },
+   "reasons": []
+  },
+  "series.shift|wasm": {
+   "cases": {
+    "shift-0": "PASS",
+    "shift-1": "PASS",
+    "shift-2": "PASS",
+    "shift-7": "PASS",
+    "shift-negative": "PASS"
+   },
+   "reasons": []
+  },
+  "numeric.reduce_sum|wasm": {
+   "cases": {
+    "reduce-int32-no-wrap": "PASS",
+    "reduce-mean-int32": "PASS",
+    "reduce-int64-exact": "PASS",
+    "reduce-float64-well-conditioned": "PASS",
+    "reduce-float64-cancellation-bound": "PASS",
+    "chain-reduce-null-skipped": "PASS",
+    "series-reduce-null-propagates": "SKIP"
+   },
+   "reasons": []
+  }
+ }
+}

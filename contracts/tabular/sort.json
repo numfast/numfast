@@ -1,0 +1,142 @@
+{
+  "id": "tabular.sort",
+  "version": "1.0",
+  "family": "tabular",
+  "title": "Multi-key stable sort of a Table",
+  "summary": "Reorder the rows of a Table by one or more columns, ascending or descending, with NULL keys placed last in both directions. Rows with equal keys keep their input order (stable). The input Table is unchanged.",
+  "source": {
+    "kind": "public_api",
+    "references": [
+      "docs/API.md Chain section (sort among the ten chain verbs)",
+      "KNOWN_LIMITATIONS.md 9: 'sort is stable' and 'NULL sort keys are supported and match pandas (NULL last, input order)'",
+      "KNOWN_LIMITATIONS.md 'Also true': GPU sort refuses non-power-of-two valid rows, int64 and float64 keys"
+    ]
+  },
+  "signature": {
+    "call": "Table.query().sort(*keys, desc=False)",
+    "returns": "Chain; Chain.compile() -> Table"
+  },
+  "types": {
+    "inputs": {
+      "keys": "one or more existing column names",
+      "desc": "one bool for all keys (True = every key descending)"
+    },
+    "output": "Table with the same columns and dtypes"
+  },
+  "shape": "nrows and ncols are preserved; the result is a permutation of the input rows.",
+  "layout": "Column order is preserved; only row order changes.",
+  "preconditions": [
+    "Every key exists in the Table.",
+    "desc is a bool; a per-key list is REFUSED by the public Chain ('v0 sort takes one desc flag for all keys'). The internal IR node (ir_sort) can carry a per-key list, but no public path exposes it."
+  ],
+  "postconditions": [
+    "The result is a permutation of the input rows (same multiset of rows).",
+    "Keys are non-decreasing (ascending) or non-increasing (descending) per key, with earlier keys taking precedence.",
+    "Rows with equal keys appear in input order (stable), in both directions.",
+    "NULL keys sort last in both directions.",
+    "TEXT keys sort by dictionary value order (Unicode code-unit order of the decoded string), never by code number.",
+    "The input Table is not modified."
+  ],
+  "null_semantics": {
+    "input": "A NULL key sorts after every non-NULL key (ascending and descending).",
+    "output": "NULL rows are kept, never dropped; their validity is preserved.",
+    "notes": [
+      "NaN in a float column is NULL (the logical null contract), so it sorts last like any NULL."
+    ]
+  },
+  "dtype_rules": {
+    "promotion": [
+      "No dtype changes: sort only permutes rows."
+    ],
+    "overflow": [
+      "No arithmetic is performed."
+    ]
+  },
+  "order": {
+    "result_order": "Lexicographic over the key list, all keys in the same direction.",
+    "stability": "Stable: equal keys keep input order. A tie is not broken by anything else, and the docs warn not to depend on tie order across planner paths."
+  },
+  "numeric": {
+    "applicable": false,
+    "precision": "No numeric computation; NaN is NULL.",
+    "tolerance": "Not applicable."
+  },
+  "ownership": {
+    "mutability": "Read-only input.",
+    "aliasing": "The result is a fresh Table; no buffer is shared with the input."
+  },
+  "backends": {
+    "cpu": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "tests/fast/test_consumer_sort_null_parity.py; conformance vectors"
+    },
+    "wasm": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "conformance runner (Node)"
+    },
+    "worker": {
+      "status": "PARTIAL",
+      "limits": [
+        "Same WASM core; source-table fast path bypasses the Worker only when no op was appended."
+      ],
+      "evidence": "ts-relational tests"
+    },
+    "webgpu": {
+      "status": "PARTIAL",
+      "limits": [
+        "Bitonic permutation: single int32/finite-f32 key, power-of-two valid-row count; multi-key, non-pow2, NaN, int64 keys are refused (explicit CPU-only error, no silent fallback)."
+      ],
+      "evidence": "KNOWN_LIMITATIONS 9 and the GPU sort tests"
+    }
+  },
+  "oracle": {
+    "method": "pandas.DataFrame.sort_values(kind='mergesort', na_position='last', ascending=...) on the same frame.",
+    "independent_of": [
+      "NumFast sort implementation",
+      "NumFast dictionary encoding"
+    ]
+  },
+  "examples": [
+    {
+      "id": "sort-stable-ties",
+      "kind": "positive",
+      "description": "Ties keep input order.",
+      "program": "t = nf.from_numpy(np.array([[3, 1], [1, 2], [3, 3], [0, 4]], dtype=np.int64), names=['k', 'i'])\no = t.query().sort('k').compile()\nassert nf.to_numpy(o.column('i')).tolist() == [4, 2, 1, 3]",
+      "expect": "i == [4, 2, 1, 3]"
+    },
+    {
+      "id": "sort-null-last-both-directions",
+      "kind": "positive",
+      "description": "NULL keys sort last ascending and descending.",
+      "program": "t = nf.from_numpy(np.array([[3.0], [np.nan], [1.0]], dtype=np.float64), names=['k'])\nassert np.isnan(nf.to_numpy(t.query().sort('k').compile().column('k'))[-1])\nassert np.isnan(nf.to_numpy(t.query().sort('k', desc=True).compile().column('k'))[-1])",
+      "expect": "last row NULL in both directions"
+    },
+    {
+      "id": "sort-text-by-value",
+      "kind": "positive",
+      "description": "TEXT sorts by decoded string, not by dictionary code.",
+      "program": "t = nf.from_numpy(np.array([['b', 1], ['a', 2], ['c', 3]]), names=['t', 'i'])\no = t.query().sort('t').compile()\nassert nf.to_numpy(o.column('t')).tolist() == ['a', 'b', 'c']",
+      "expect": "['a', 'b', 'c']"
+    },
+    {
+      "id": "sort-unknown-key-refused",
+      "kind": "negative",
+      "description": "A key that does not exist is refused.",
+      "program": "t = nf.from_numpy(np.array([[1, 2]], dtype=np.int64), names=['a', 'b'])\nt.query().sort('zzz')",
+      "expect": "ValueError: sort: no column 'zzz'"
+    }
+  ],
+  "ambiguities": [
+    "Multi-key sort with a NULL in the first key: the engine keeps those rows in input order instead of ordering them by the later keys (pandas orders them by the later keys). Pinned in tests/fast/test_interaction_matrix.py; this matches KNOWN_LIMITATIONS 'NULL last, input order'.",
+    "The internal IR supports a per-key descending list (ir_sort(..., descending=[...])); the public Chain does not. This contract describes the public API, where desc is one bool for every key."
+  ],
+  "assumptions": [
+    "pandas mergesort with na_position='last' is the reference for stability and NULL placement."
+  ],
+  "exclusions": [
+    "No ordering guarantee among tied rows across different planner paths (the docs say so explicitly).",
+    "Per-key sort direction is not supported by the public API in v1 (refused, not emulated); the internal IR can express it but is not a public contract."
+  ]
+}

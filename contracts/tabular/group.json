@@ -1,0 +1,140 @@
+{
+  "id": "tabular.group",
+  "version": "1.0",
+  "family": "tabular",
+  "title": "Grouped aggregation over one or more key columns",
+  "summary": "Partition rows by the values of one key column or a tuple of key columns, compute the requested aggregates per partition, and return one row per group with the key first. The result is a new Table; the input Table is unchanged.",
+  "source": {
+    "kind": "public_api",
+    "references": [
+      "docs/API.md 'The group contract, stated so you do not have to guess it'",
+      "docs/API.md Chain section (group among the ten chain verbs)",
+      "KNOWN_LIMITATIONS.md (composite-key limits, TEXT keys)"
+    ],
+    "notes": "The aggregate vocabulary and the refusal rules are stated publicly. The all-NULL-group answer is measured and stated below (KNOWN_LIMITATIONS 8), not documented upstream."
+  },
+  "signature": {
+    "call": "Table.query().group(key, measures)",
+    "returns": "Chain; Chain.compile() -> Table with columns [key, <measure>.<agg> ...]"
+  },
+  "types": {
+    "inputs": {
+      "key": "column name (str) or list[str] for a composite key",
+      "measures": "dict[str, str | tuple[str, ...] | list[str]]: measure column -> aggregate name(s)"
+    },
+    "output": "Table"
+  },
+  "shape": "One output row per group. nrows(out) = number of distinct key tuples (NULL keys are refused, so every output key is non-NULL); ncols(out) = 1 + sum(len(ops) for ops in measures.values()).",
+  "layout": "Key column first, then one column per (measure, aggregate) in the order the measures dictionary lists them and the aggregate tuple lists them. Output column name is '<measure>.<agg>'.",
+  "preconditions": [
+    "Every key and measure name exists in the input Table.",
+    "Aggregate names are exactly sum/count/mean/min/max/nunique ('avg' and 'average' are refused).",
+    "A composite key is a list of columns; min/max/nunique over a composite key are refused; float composite keys are refused; a row with a NULL in any composite key column is refused.",
+    "nunique needs an integer column; over a float column it is refused.",
+    "A TEXT measure is refused for aggregates (dictionary codes are ranks, not values). A timestamp measure supports count only."
+  ],
+  "postconditions": [
+    "Output rows are lexicographically ascending by the key tuple (single key: ascending by the key value).",
+    "sum/count/nunique answer int64; mean answers float64; min/max answer the input column's lane unless some group is all-NULL for that measure, in which case the whole output column is float64.",
+    "A group that exists but has no valid value for a measure is still one output row: sum=0, count=0, mean=NaN, min=NaN, max=NaN (measured; never a missing row). For an integer measure the empty min/max make that output column float64.",
+    "count counts non-NULL values; sum skips NULL values.",
+    "The input Table is not modified."
+  ],
+  "null_semantics": {
+    "input": "A NULL measure value is skipped by sum/mean/min/max and not counted by count; nunique ignores it. A NULL KEY row is REFUSED (single and composite): a NULL key is an absent value that cannot be told apart from the answer.",
+    "output": "Aggregate columns of existing groups carry no NULL validity bits: an all-NULL group answers sum=0, count=0, mean=NaN, min=NaN, max=NaN, and min/max on an integer measure promote that column to float64. The key column is never NULL (NULL keys are refused).",
+    "notes": [
+      "This is the measured answer and the rule KNOWN_LIMITATIONS 8 states; pandas answers <NA> for min/max where the engine answers NaN, and the engine's min/max lane promotion is measured, not documented upstream."
+    ]
+  },
+  "dtype_rules": {
+    "promotion": [
+      "The key column keeps its logical dtype (text keys come back as decoded strings).",
+      "sum/count/nunique answer int64 for integer inputs; mean answers float64; min/max answer the input lane, except that any all-NULL group makes that whole min/max column NaN in float64."
+    ],
+    "overflow": [
+      "sum accumulates exactly in int64; an int64 overflow wraps two's complement like every integer lane (not checked by the group)."
+    ]
+  },
+  "order": {
+    "result_order": "Ascending by key (there is no NULL group: NULL keys are refused).",
+    "stability": "Each group is one output row: no tie order exists."
+  },
+  "numeric": {
+    "applicable": true,
+    "precision": "mean is float64 sum/count; sum of integers is exact in int64.",
+    "tolerance": "mean: relative 1e-12 against a float64 oracle for the recorded workloads; exact for integer aggregates."
+  },
+  "ownership": {
+    "mutability": "Read-only input; the result is a freshly allocated Table.",
+    "aliasing": "The result shares no column buffer with the input."
+  },
+  "backends": {
+    "cpu": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "contracts/conformance vectors, tests/fast/test_group_parity.py, test_group_composite.py"
+    },
+    "wasm": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "contracts/conformance/wasm runner on the shared vectors"
+    },
+    "worker": {
+      "status": "PARTIAL",
+      "limits": [
+        "The Worker executes the same WASM core; table residency (S20) snapshots the Table at first use."
+      ],
+      "evidence": "benchmarks/s20_end_to_end + ts-relational test/browser-executor.test.mjs"
+    },
+    "webgpu": {
+      "status": "PARTIAL",
+      "limits": [
+        "Dense hybrid only (WGSL partial histograms + host merge); composite keys and text keys are not served on the GPU path."
+      ],
+      "evidence": "tests/fast/test_ops_gpu_groupby.py (pinned CPU/GPU parity)"
+    }
+  },
+  "oracle": {
+    "method": "pandas.DataFrame.groupby(sort=True).agg over the same input, computed after the engine's cold pass; integer aggregates compared exactly, means by relative tolerance.",
+    "independent_of": [
+      "NumFast group implementation",
+      "NumFast dictionary encoding"
+    ]
+  },
+  "examples": [
+    {
+      "id": "group-single-sum-count",
+      "kind": "positive",
+      "description": "Two groups, sum and count of an integer measure.",
+      "program": "t = nf.from_numpy(np.array([[1, 10], [2, 20], [1, 30]], dtype=np.int64), names=['g', 'v'])\nout = t.query().group('g', {'v': ('sum', 'count')}).compile()\nassert out.names == ['g', 'v.sum', 'v.count']\nassert nf.to_numpy(out.column('v.sum')).tolist() == [40, 20]\nassert nf.to_numpy(out.column('v.count')).tolist() == [2, 1]",
+      "expect": "key ascending; sum and count exact"
+    },
+    {
+      "id": "group-null-measure-skipped",
+      "kind": "positive",
+      "description": "A NULL measure is skipped, not treated as 0.",
+      "program": "t = nf.from_pandas(pd.DataFrame({'g': pd.array([1, 1, 1], dtype='Int64'), 'v': pd.array([10, None, 30], dtype='Int64')}))\nout = t.query().group('g', {'v': ('sum', 'count')}).compile()\nassert nf.to_numpy(out.column('v.sum')).tolist() == [40]\nassert nf.to_numpy(out.column('v.count')).tolist() == [2]",
+      "expect": "sum 40, count 2"
+    },
+    {
+      "id": "group-unknown-agg-refused",
+      "kind": "negative",
+      "description": "An aggregate outside the vocabulary is refused by name.",
+      "program": "t = nf.from_numpy(np.array([[1, 10]], dtype=np.int64), names=['g', 'v'])\nt.query().group('g', {'v': 'avg'})",
+      "expect": "ValueError: group: unknown aggregate 'avg'"
+    }
+  ],
+  "ambiguities": [
+    "The exact output dtype of min/max is not documented; measured: the input lane (int32 stays int32), except an all-NULL group, which answers NaN and promotes the column to float64.",
+    "nf.from_pandas narrows an Int64 column whose values all fit int32 to the int32 lane; this is the package lane policy, recorded here because it changes what 'input lane' means.",
+    "docs/API.md says the aggregate vocabulary is exactly sum/count/mean/min/max/nunique; the implementation also accepts var/std (measured). The contract keeps the documented six and records the extension."
+  ],
+  "assumptions": [
+    "The pandas groupby oracle is the reference for integer exactness and mean tolerance, as the S19 workload uses."
+  ],
+  "exclusions": [
+    "No claim about parallel-execution determinism beyond identical answers.",
+    "GPU details beyond the dense-hybrid limits are out of scope of this contract."
+  ]
+}

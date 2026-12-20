@@ -1,0 +1,14 @@
+{
+ "what": "nf.get_kernel() cold start on the S19 baseline tree (the '1875 ms before' row)",
+ "source_tree": "git worktree at caa641bc456dd062d7975bab84b522162b9cd816",
+ "command": "PYTHONPATH=<worktree>/src;C:/App/numfast/app-builder NUMFAST_CACHE_DIR=<fresh dir per run> python -c 'import time; t0=time.perf_counter(); import numfast as nf; t1=time.perf_counter(); nf.get_kernel(); t2=time.perf_counter(); ...'",
+ "reproduced_on": "2026-12-20",
+ "runs": [
+  {"import_ms": 218.20339999976568, "get_kernel_ms": 3029.5774999976857, "total_ms": 3247.7808999974513},
+  {"import_ms": 155.5487000005087, "get_kernel_ms": 1809.804599994095, "total_ms": 1965.3532999946037},
+  {"import_ms": 149.1812000022037, "get_kernel_ms": 1926.251400000183, "total_ms": 2075.4326000023866}
+ ],
+ "median_get_kernel_ms": 1926.251400000183,
+ "recorded_before_ms": 1875,
+ "note": "The original 1875 ms figure had no saved artifact. The reproduction lands at 1810-1926 ms for runs 2-3 (median 1926); run 1 (3030 ms) is a cold-file-cache outlier. 1875 is inside the reproduced range, so the before-number is reproducible, not invented."
+}

@@ -1,0 +1,320 @@
+{
+ "runtime": "@numfast/core 0.1.0 on @numfast/kernels 0.3.0",
+ "versions": {
+  "node": "v26.4.0",
+  "core": "0.1.0",
+  "kernels": "0.3.0",
+  "wasm_sha256": "536b341cdb9b275be2eea3149d69276cc100701a635f6e458bc92177f88a974b"
+ },
+ "fixture": "data/h2o_1e6",
+ "source_csv_sha256": "178f04d2dfc3cedcd98384d795169bc57717967f9fbd44210d617a6bcecdce17",
+ "rows": 1000000,
+ "load_ms": 34.73250000178814,
+ "build_table_ms": 16.179199993610382,
+ "queries": {
+  "Q1": {
+   "key": "id1",
+   "aggs": {
+    "v1": [
+     "sum",
+     "count"
+    ]
+   },
+   "engine_ms": 25.546399995684624,
+   "engine_repeats": [
+    25.546399995684624,
+    26.682000003755093,
+    25.673799999058247,
+    24.53599999845028,
+    23.90650000423193
+   ],
+   "materialize_ms": 0.012699998915195465,
+   "baseline_ms": 29.45150000602007,
+   "baseline_repeats": [
+    29.45150000602007,
+    21.21179999411106,
+    20.586599998176098,
+    39.85980000346899,
+    41.87950000166893
+   ],
+   "rows": 100,
+   "check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.sum": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v1.count": {
+      "maxRel": 0,
+      "exact": true
+     }
+    }
+   },
+   "baseline_check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.sum": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v1.count": {
+      "maxRel": 0,
+      "exact": true
+     }
+    }
+   },
+   "speedup": 1.152863026140478
+  },
+  "Q2": {
+   "key": "id2",
+   "aggs": {
+    "v2": [
+     "mean",
+     "min",
+     "max"
+    ]
+   },
+   "engine_ms": 27.37619999796152,
+   "engine_repeats": [
+    27.37619999796152,
+    25.30690000206232,
+    26.848300002515316,
+    28.234499998390675,
+    28.225000001490116
+   ],
+   "materialize_ms": 0.03519999980926514,
+   "baseline_ms": 96.35710000246763,
+   "baseline_repeats": [
+    96.35710000246763,
+    109.77690000087023,
+    105.14699999988079,
+    79.99840000271797,
+    80.67970000207424
+   ],
+   "rows": 100,
+   "check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v2.mean": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v2.min": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v2.max": {
+      "maxRel": 0,
+      "exact": true
+     }
+    }
+   },
+   "baseline_check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v2.mean": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v2.min": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v2.max": {
+      "maxRel": 0,
+      "exact": true
+     }
+    }
+   },
+   "speedup": 3.51973977431647
+  },
+  "Q3": {
+   "key": "id3",
+   "aggs": {
+    "v1": [
+     "sum"
+    ],
+    "v3": [
+     "mean"
+    ]
+   },
+   "engine_ms": 34.09529999643564,
+   "engine_repeats": [
+    34.09529999643564,
+    32.925899997353554,
+    34.45039999485016,
+    32.90469999611378,
+    42.459100000560284
+   ],
+   "materialize_ms": 0.011299997568130493,
+   "baseline_ms": 231.45210000127554,
+   "baseline_repeats": [
+    231.45210000127554,
+    224.48849999904633,
+    267.6001999974251,
+    275.87359999865294,
+    218.9472999945283
+   ],
+   "rows": 10000,
+   "check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.sum": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v3.mean": {
+      "maxRel": 1.044465183833022e-15,
+      "exact": false
+     }
+    }
+   },
+   "baseline_check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.sum": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v3.mean": {
+      "maxRel": 1.044465183833022e-15,
+      "exact": false
+     }
+    }
+   },
+   "speedup": 6.788387256468539
+  },
+  "Q4": {
+   "key": "id4",
+   "aggs": {
+    "v1": [
+     "mean"
+    ],
+    "v3": [
+     "mean"
+    ]
+   },
+   "engine_ms": 20.13919999450445,
+   "engine_repeats": [
+    20.13919999450445,
+    19.891199998557568,
+    20.952399998903275,
+    19.569699995219707,
+    20.914099998772144
+   ],
+   "materialize_ms": 0.016200006008148193,
+   "baseline_ms": 155.47409999370575,
+   "baseline_repeats": [
+    149.4252000004053,
+    157.13520000129938,
+    151.6203999966383,
+    155.47409999370575,
+    155.94480000436306
+   ],
+   "rows": 100,
+   "check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.mean": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v3.mean": {
+      "maxRel": 6.307558936070479e-15,
+      "exact": false
+     }
+    }
+   },
+   "baseline_check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.mean": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v3.mean": {
+      "maxRel": 6.307558936070479e-15,
+      "exact": false
+     }
+    }
+   },
+   "speedup": 7.719973982885677
+  },
+  "Q5": {
+   "key": "id6",
+   "aggs": {
+    "v1": [
+     "sum"
+    ],
+    "v3": [
+     "mean"
+    ]
+   },
+   "engine_ms": 35.258799999952316,
+   "engine_repeats": [
+    34.343100003898144,
+    35.4455000013113,
+    35.10649999976158,
+    35.258799999952316,
+    37.95929999649525
+   ],
+   "materialize_ms": 0.012400001287460327,
+   "baseline_ms": 223.57060000300407,
+   "baseline_repeats": [
+    228.18930000066757,
+    215.00389999896288,
+    224.40169999748468,
+    216.03599999845028,
+    223.57060000300407
+   ],
+   "rows": 10000,
+   "check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.sum": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v3.mean": {
+      "maxRel": 1.0280502237600069e-15,
+      "exact": false
+     }
+    }
+   },
+   "baseline_check": {
+    "ok": true,
+    "problems": [],
+    "details": {
+     "v1.sum": {
+      "maxRel": 0,
+      "exact": true
+     },
+     "v3.mean": {
+      "maxRel": 1.0280502237600069e-15,
+      "exact": false
+     }
+    }
+   },
+   "speedup": 6.34084540606335
+  }
+ },
+ "queries_total_ms": 142.50369998812675,
+ "sum_of_stage_medians_ms": 193.41539998352528,
+ "e2e_cold_wall_ms": 259.6436000019312,
+ "warm_query_pass_wall_ms": 139.57549999654293,
+ "rss_mb": 173.06640625,
+ "peak_rss_mb": 179.54296875,
+ "node": "v26.4.0",
+ "correct": true,
+ "baseline_correct": true
+}

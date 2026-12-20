@@ -292,6 +292,7 @@ print(nf.from_numpy([1.5, 2.5]).reduce("sum"))       # 4.0
 |---|---|
 | `NUMFAST_NATIVE_DISABLE=1` | force the NumPy CPU path, even with the library present |
 | `NUMFAST_NATIVE_DLL=<path>` | load a specific binary instead of the packaged one |
+| `NUMFAST_CACHE_DIR=<path>` | where the import-guard verdict cache lives (default: `%LOCALAPPDATA%/numfast` on Windows, `~/.cache/numfast` elsewhere) |
 
 ---
 

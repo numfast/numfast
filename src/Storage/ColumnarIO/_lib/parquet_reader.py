@@ -48,11 +48,22 @@ import numpy as np
 
 try:
     import pyarrow as pa
-    import pyarrow.parquet as pq
     _PA_ERR = None
 except ImportError as e:  # optional dependency: import stays clean
-    pa = pq = None
+    pa = None
     _PA_ERR = e
+
+# pyarrow.parquet pulls in pandas (~0.5 s of cold start) and is only needed
+# when a Parquet file is actually read: import it on first use.
+_pq = None
+
+
+def _parquet():
+    global _pq
+    if _pq is None:
+        import pyarrow.parquet as pq
+        _pq = pq
+    return _pq
 
 from .guards import (INT32_MAX, INT32_MIN, INT64_MAX, INT64_MIN,
                      check_columns, check_path, require_pyarrow)
@@ -471,7 +482,7 @@ def read_parquet(path, columns=None) -> dict:
 
 def _read_parquet_impl(p, columns) -> dict:
     try:
-        pf = pq.ParquetFile(p)
+        pf = _parquet().ParquetFile(p)
     except Exception as exc:  # noqa: BLE001 - shaped, not a raw pyarrow error
         raise ValueError(
             f"ColumnarIO: {p} could not be opened as Parquet ({type(exc).__name__}: "

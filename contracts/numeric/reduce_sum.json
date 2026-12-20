@@ -1,0 +1,135 @@
+{
+  "id": "numeric.reduce_sum",
+  "version": "1.0",
+  "family": "numeric",
+  "title": "Whole-column sum with exact integers and float64 accumulation",
+  "summary": "Reduce one Series to a scalar sum. Integer lanes accumulate exactly (int64 for int32 input, int64 for int64 input) and answer a Python int; float lanes answer a Python float. The result is a scalar, never a Series. GPU execution, when the planner selects it, computes partial sums on the device and finishes the merge on the host.",
+  "source": {
+    "kind": "public_api",
+    "references": [
+      "docs/API.md Chain section (reduce among the ten chain verbs)",
+      "docs/API.md Layer 3 (kernel-level Series reductions)",
+      "Drivers/GPU module docstring: 'reduce (GPU partials + CPU int64/float64 final)'"
+    ]
+  },
+  "signature": {
+    "call": "Series.reduce('sum') or Chain.reduce('sum')",
+    "returns": "Python int for integer lanes, Python float for float lanes"
+  },
+  "types": {
+    "inputs": {
+      "series": "Series of int32/int64/float32/float64/bool"
+    },
+    "output": "int | float"
+  },
+  "shape": "Scalar (rank 0).",
+  "layout": "Not applicable: a scalar has no layout.",
+  "preconditions": [
+    "The reduction name is 'sum' (the vocabulary also has count/mean/min/max/var/std/median for a Chain)."
+  ],
+  "postconditions": [
+    "Integer lanes: the mathematical sum of the valid values, exact, as a Python int (int32 input is accumulated in int64 and never wraps at 2^31).",
+    "int64 input: exact while the mathematical sum fits int64; the lane wraps two's complement beyond that (documented, not checked).",
+    "Float lanes: the sum of the valid values in the lane's precision, as a Python float.",
+    "The two public reduce forms differ today: Chain.reduce('sum', col) SKIPS NULLs; Series.reduce('sum') PROPAGATES NULL as NaN (kernel skipna=False default). This inconsistency is recorded, not declared correct.",
+    "NULL values are skipped.",
+    "An empty or all-NULL column answers 0 for sum."
+  ],
+  "null_semantics": {
+    "input": "NULL values are skipped (skipna is the default for sum).",
+    "output": "No NULL scalar exists for sum: an empty input answers 0.",
+    "notes": [
+      "median with NA and skipna=False is NaN by design and warns; sum has no such case."
+    ]
+  },
+  "dtype_rules": {
+    "promotion": [
+      "int32/bool input accumulates in int64 and answers a Python int.",
+      "float32 input accumulates in float64 and answers a Python float.",
+      "float64 input answers a Python float."
+    ],
+    "overflow": [
+      "int32 values cannot overflow the int64 accumulator for any realistic n; the int64 lane wraps two's complement at 2^63."
+    ]
+  },
+  "order": {
+    "result_order": "A scalar.",
+    "stability": "Deterministic."
+  },
+  "numeric": {
+    "applicable": true,
+    "precision": "Integers exact. Float64: IEEE-754 double accumulation; error is bounded by the classic n*eps*sum|x| and measured 8.5e-15 relative on 1e6 lognormal values.",
+    "tolerance": "Integer: exact. Float64: relative 1e-12 for n <= 1e6 (measured 8.5e-15); float32: relative 1e-5."
+  },
+  "ownership": {
+    "mutability": "Read-only input.",
+    "aliasing": "The result is a Python scalar; nothing aliases the column."
+  },
+  "backends": {
+    "cpu": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "conformance vectors; S19 warm passes"
+    },
+    "wasm": {
+      "status": "SUPPORTED",
+      "limits": [],
+      "evidence": "conformance runner (Node)"
+    },
+    "worker": {
+      "status": "PARTIAL",
+      "limits": [
+        "Same WASM core behind the Worker."
+      ],
+      "evidence": "ts-relational tests"
+    },
+    "webgpu": {
+      "status": "PARTIAL",
+      "limits": [
+        "GPU partials then a host merge; unscaled float64 is rejected on the GPU path (MapF64 guard) and the planner keeps it on CPU; scaled float64 runs as exact int32 ticks with a host unscale."
+      ],
+      "evidence": "tests/fast GPU reduce parity tests"
+    }
+  },
+  "oracle": {
+    "method": "math.fsum (exactly rounded) for floats; Python ints for integers.",
+    "independent_of": [
+      "NumFast reduce kernels",
+      "NumPy pairwise summation"
+    ]
+  },
+  "examples": [
+    {
+      "id": "sum-int32-no-wrap",
+      "kind": "positive",
+      "description": "int32 max + 1 answers 2^31, not a wrapped negative.",
+      "program": "n = nf.from_numpy(np.array([2**31 - 1, 1], dtype=np.int32), name='n')\nassert n.reduce('sum') == 2**31",
+      "expect": "2147483648"
+    },
+    {
+      "id": "sum-int64-exact",
+      "kind": "positive",
+      "description": "2^40 + 5 is exact.",
+      "program": "i = nf.from_numpy(np.array([2**40, 5], dtype=np.int64), name='i')\nassert i.reduce('sum') == 2**40 + 5",
+      "expect": "1099511627781"
+    },
+    {
+      "id": "sum-float64-against-fsum",
+      "kind": "positive",
+      "description": "1e6 values agree with the exactly rounded oracle to 1e-12 relative.",
+      "program": "rng = np.random.default_rng(42)\nx = rng.standard_normal(1_000_000) * rng.lognormal(0, 4, 1_000_000)\ngot = nf.from_numpy(x, name='x').reduce('sum')\nexact = math.fsum(x.tolist())\nassert abs(got - exact) / abs(exact) < 1e-12",
+      "expect": "within 1e-12 relative of math.fsum"
+    }
+  ],
+  "ambiguities": [
+    "The exact float summation order (sequential vs pairwise vs compensated) is not documented; the contract bounds the error instead of prescribing an algorithm.",
+    "Series.reduce defaults to skipna=False while Chain.reduce is skipna: an open inconsistency (measured)."
+  ],
+  "assumptions": [
+    "IEEE-754 binary64 arithmetic with round-to-nearest for the float lane.",
+    "The contract's postconditions describe Chain.reduce; Series.reduce's NULL propagation is an exception listed above."
+  ],
+  "exclusions": [
+    "No claim about NaN inputs: a NaN value propagates by IEEE-754 and is outside the sum contract (NaN is NULL in the logical contract)."
+  ]
+}

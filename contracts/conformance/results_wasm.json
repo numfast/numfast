@@ -1,0 +1,205 @@
+[
+ {
+  "contract": "tabular.group",
+  "case": "group-int64-all-aggs-with-null",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.group",
+  "case": "group-all-null-measure-group-exists",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.group",
+  "case": "group-text-key",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.group",
+  "case": "group-nunique-null-ignored",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.group",
+  "case": "group-null-key-refused",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": "refused as specified"
+ },
+ {
+  "contract": "tabular.group",
+  "case": "group-unknown-agg",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": "refused as specified"
+ },
+ {
+  "contract": "tabular.sort",
+  "case": "sort-stable-ties",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.sort",
+  "case": "sort-float-null-desc",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.sort",
+  "case": "sort-text-stable",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "tabular.sort",
+  "case": "sort-multi-key-same-direction",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-mean-w3",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-sum-w3-mp1",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-min-w4",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-max-w2",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-stddev-w4",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-partition-restart",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.rolling",
+  "case": "rolling-window-0",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": "refused as specified"
+ },
+ {
+  "contract": "series.shift",
+  "case": "shift-0",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.shift",
+  "case": "shift-1",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.shift",
+  "case": "shift-2",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.shift",
+  "case": "shift-7",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "series.shift",
+  "case": "shift-negative",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": "refused as specified"
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "reduce-int32-no-wrap",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "reduce-mean-int32",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "reduce-int64-exact",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "reduce-float64-well-conditioned",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "reduce-float64-cancellation-bound",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "chain-reduce-null-skipped",
+  "backend": "wasm",
+  "status": "PASS",
+  "detail": ""
+ },
+ {
+  "contract": "numeric.reduce_sum",
+  "case": "series-reduce-null-propagates",
+  "backend": "wasm",
+  "status": "SKIP",
+  "detail": "case is not applicable to this backend"
+ }
+]

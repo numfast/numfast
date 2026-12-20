@@ -335,7 +335,7 @@ s = nf.from_numpy(np.array([3, 1, 4, 1, 5], dtype=np.int32), name="v")
 
 nf.to_numpy(s).tolist()                  # [3, 1, 4, 1, 5]
 nf.to_numpy(nf.cumsum(s)).tolist()        # [3, 4, 8, 9, 14]
-nf.to_numpy(nf.shift(s, 1)).tolist()      # [0, 3, 1, 4, 1]
+nf.to_numpy(nf.shift(s, 1)).tolist()      # [None, 3, 1, 4, 1] - NULL, not 0
 
 u = nf.unique(s)                         # -> dict
 u["ng"]                                   # 4

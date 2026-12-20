@@ -7,6 +7,15 @@
  * the caller's Table keeps its snapshot/alias semantics. Outputs are fresh
  * buffers and the Worker transfers them back. Requests are FIFO (one message
  * queue), responses are matched by id.
+ *
+ * Table residency: a Table sent to `group` is registered in the Worker once
+ * and referenced by handle afterwards, so repeating a query over the same
+ * Table does not re-copy its columns per call. The Worker keeps its own copy
+ * (the snapshot taken at first use); the caller's Table is never detached and
+ * must not be mutated in place after it is first used, exactly like any other
+ * value crossing this boundary. Handles are released explicitly with
+ * `release(table)`, automatically when the Table is garbage-collected, or all
+ * at once when the executor closes.
  */
 import type { ExecContext, Executor, GroupSpec } from "./chain.js";
 import { RuntimeError } from "./chain.js";
@@ -49,6 +58,11 @@ export class BrowserExecutor implements Executor {
   private readonly _pending = new Map<number, Pending>();
   private _capabilities: Capabilities | null = null;
   private _closed = false;
+  /** Table identity -> Worker handle (the Worker holds its own snapshot). */
+  private readonly _tableIds = new WeakMap<Table, Promise<number>>();
+  private readonly _releaseOnCollect =
+    new FinalizationRegistry<{ exec: WeakRef<BrowserExecutor>; id: number }>(
+      (held) => { held.exec.deref()?._release(held.id); });
 
   private constructor(worker: Worker, timeoutMs: number) {
     this._worker = worker;
@@ -160,10 +174,42 @@ export class BrowserExecutor implements Executor {
   }
 
   async group(table: Table, spec: GroupSpec): Promise<Table> {
+    const tableId = await this._tableIdOf(table);
     const wire = await this._send({
-      kind: "group", table: tableToWire(table), spec,
+      kind: "group", tableId, spec,
     }) as TableWire;
     return wireToTable(wire);
+  }
+
+  /** Worker handle of `table`, registering its snapshot on first use. */
+  private _tableIdOf(table: Table): Promise<number> {
+    let id = this._tableIds.get(table);
+    if (id === undefined) {
+      id = this._send({ kind: "register_table", table: tableToWire(table) })
+        .then((r) => {
+          const got = (r as { tableId: number }).tableId;
+          this._releaseOnCollect.register(
+            table, { exec: new WeakRef(this), id: got });
+          return got;
+        });
+      this._tableIds.set(table, id);
+    }
+    return id;
+  }
+
+  /** Drop a resident Worker snapshot now (also happens on GC/close). */
+  release(table: Table): void {
+    const id = this._tableIds.get(table);
+    if (id === undefined) return;
+    // Forget the handle first: a later group() on the same Table registers a
+    // fresh snapshot instead of reusing a released id.
+    this._tableIds.delete(table);
+    id.then((got) => this._release(got)).catch(() => {});
+  }
+
+  private _release(id: number): void {
+    if (this._closed) return;
+    this._send({ kind: "release_table", tableId: id }).catch(() => {});
   }
 
   async join(

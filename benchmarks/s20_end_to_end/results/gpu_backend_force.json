@@ -1,0 +1,82 @@
+{
+ "env_var": "WGPU_BACKEND_TYPE",
+ "note": "forcing a backend is only evidence if the adapter changes",
+ "probes": [
+  {
+   "requested_backend": null,
+   "runs": [
+    {
+     "adapter_ms": 1507.2848000054364,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    },
+    {
+     "adapter_ms": 1542.0665999990888,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    },
+    {
+     "adapter_ms": 1534.6044999969308,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    }
+   ],
+   "median_adapter_ms": 1534.6044999969308
+  },
+  {
+   "requested_backend": "vulkan",
+   "runs": [
+    {
+     "adapter_ms": 1593.6548999961815,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    },
+    {
+     "adapter_ms": 1598.1831999961287,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    },
+    {
+     "adapter_ms": 1521.921299994574,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    }
+   ],
+   "median_adapter_ms": 1593.6548999961815
+  },
+  {
+   "requested_backend": "d3d12",
+   "runs": [
+    {
+     "adapter_ms": 1551.5711000043666,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    },
+    {
+     "adapter_ms": 1514.4083999985014,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    },
+    {
+     "adapter_ms": 1536.0842000009143,
+     "adapter": true,
+     "backend_type": "Vulkan",
+     "device": "NVIDIA GeForce RTX 2060"
+    }
+   ],
+   "median_adapter_ms": 1536.0842000009143
+  }
+ ],
+ "versions": {
+  "python": "3.14.6",
+  "wgpu": "0.31.1"
+ }
+}

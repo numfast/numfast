@@ -15,7 +15,9 @@ interface WorkerScope {
 }
 
 const scope = self as unknown as WorkerScope;
-const state: WorkerState = { executor: null, capabilities: null };
+const state: WorkerState = {
+  executor: null, capabilities: null, tables: new Map(), nextTableId: 1,
+};
 let queue: Promise<void> = Promise.resolve();
 
 scope.onmessage = (event: MessageEvent<WorkerRequest>) => {

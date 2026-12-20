@@ -1,0 +1,205 @@
+{
+ "processes": 3,
+ "rounds": 5,
+ "runs_per_round": 30,
+ "rss_baseline_spread_mb": 8.16,
+ "per_process": [
+  {
+   "process_pid": 61552,
+   "csv_name": "G1_1e6_1e2_0_0.csv",
+   "rows": 1000000,
+   "read_conv_ms": 613.5819999981322,
+   "rounds": 5,
+   "runs_per_round": 30,
+   "samples": [
+    {
+     "rss_mb": 377.01,
+     "private_mb": 1568.61,
+     "py_current_mb": 0.002,
+     "py_peak_mb": 0.003
+    },
+    {
+     "rss_mb": 378.97,
+     "private_mb": 1570.57,
+     "py_current_mb": 0.009,
+     "py_peak_mb": 49.258
+    },
+    {
+     "rss_mb": 378.67,
+     "private_mb": 1569.99,
+     "py_current_mb": 0.012,
+     "py_peak_mb": 49.26
+    },
+    {
+     "rss_mb": 279.4,
+     "private_mb": 1446.73,
+     "py_current_mb": 0.014,
+     "py_peak_mb": 49.262
+    },
+    {
+     "rss_mb": 279.4,
+     "private_mb": 1446.73,
+     "py_current_mb": 0.017,
+     "py_peak_mb": 49.265
+    },
+    {
+     "rss_mb": 279.46,
+     "private_mb": 1446.79,
+     "py_current_mb": 0.019,
+     "py_peak_mb": 49.267
+    }
+   ],
+   "private_first_delta_mb": 1.96,
+   "private_later_deltas_mb": [
+    -0.58,
+    -123.26,
+    0.0,
+    0.06
+   ],
+   "private_net_after_first_mb": -123.78,
+   "py_current_growth_mb": 0.017,
+   "rss_minus_private_mb": [
+    -1191.6,
+    -1191.6,
+    -1191.32,
+    -1167.33,
+    -1167.33,
+    -1167.33
+   ],
+   "verdict": "no net growth after the first round (plateau or decline)"
+  },
+  {
+   "process_pid": 70560,
+   "csv_name": "G1_1e6_1e2_0_0.csv",
+   "rows": 1000000,
+   "read_conv_ms": 592.8915999975288,
+   "rounds": 5,
+   "runs_per_round": 30,
+   "samples": [
+    {
+     "rss_mb": 384.38,
+     "private_mb": 1655.6,
+     "py_current_mb": 0.002,
+     "py_peak_mb": 0.003
+    },
+    {
+     "rss_mb": 386.74,
+     "private_mb": 1657.98,
+     "py_current_mb": 0.009,
+     "py_peak_mb": 49.257
+    },
+    {
+     "rss_mb": 386.09,
+     "private_mb": 1657.6,
+     "py_current_mb": 0.013,
+     "py_peak_mb": 49.262
+    },
+    {
+     "rss_mb": 285.77,
+     "private_mb": 1532.2,
+     "py_current_mb": 0.016,
+     "py_peak_mb": 49.265
+    },
+    {
+     "rss_mb": 285.8,
+     "private_mb": 1532.23,
+     "py_current_mb": 0.018,
+     "py_peak_mb": 49.266
+    },
+    {
+     "rss_mb": 285.8,
+     "private_mb": 1532.23,
+     "py_current_mb": 0.02,
+     "py_peak_mb": 49.268
+    }
+   ],
+   "private_first_delta_mb": 2.38,
+   "private_later_deltas_mb": [
+    -0.38,
+    -125.4,
+    0.03,
+    0.0
+   ],
+   "private_net_after_first_mb": -125.75,
+   "py_current_growth_mb": 0.018,
+   "rss_minus_private_mb": [
+    -1271.22,
+    -1271.24,
+    -1271.51,
+    -1246.43,
+    -1246.43,
+    -1246.43
+   ],
+   "verdict": "no net growth after the first round (plateau or decline)"
+  },
+  {
+   "process_pid": 74956,
+   "csv_name": "G1_1e6_1e2_0_0.csv",
+   "rows": 1000000,
+   "read_conv_ms": 578.585799994471,
+   "rounds": 5,
+   "runs_per_round": 30,
+   "samples": [
+    {
+     "rss_mb": 385.17,
+     "private_mb": 1661.02,
+     "py_current_mb": 0.002,
+     "py_peak_mb": 0.003
+    },
+    {
+     "rss_mb": 386.96,
+     "private_mb": 1662.67,
+     "py_current_mb": 0.008,
+     "py_peak_mb": 49.256
+    },
+    {
+     "rss_mb": 386.95,
+     "private_mb": 1662.67,
+     "py_current_mb": 0.012,
+     "py_peak_mb": 49.261
+    },
+    {
+     "rss_mb": 291.54,
+     "private_mb": 1542.68,
+     "py_current_mb": 0.015,
+     "py_peak_mb": 49.263
+    },
+    {
+     "rss_mb": 293.04,
+     "private_mb": 1543.78,
+     "py_current_mb": 0.017,
+     "py_peak_mb": 49.266
+    },
+    {
+     "rss_mb": 292.88,
+     "private_mb": 1543.75,
+     "py_current_mb": 0.019,
+     "py_peak_mb": 49.267
+    }
+   ],
+   "private_first_delta_mb": 1.65,
+   "private_later_deltas_mb": [
+    0.0,
+    -119.99,
+    1.1,
+    -0.03
+   ],
+   "private_net_after_first_mb": -118.92,
+   "py_current_growth_mb": 0.017,
+   "rss_minus_private_mb": [
+    -1275.85,
+    -1275.71,
+    -1275.72,
+    -1251.14,
+    -1250.74,
+    -1250.87
+   ],
+   "verdict": "no net growth after the first round (plateau or decline)"
+  }
+ ],
+ "verdicts": [
+  "no net growth after the first round (plateau or decline)",
+  "no net growth after the first round (plateau or decline)",
+  "no net growth after the first round (plateau or decline)"
+ ]
+}

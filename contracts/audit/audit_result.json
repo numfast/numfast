@@ -1,0 +1,117 @@
+{
+ "tabular.group": {
+  "path": "tabular\\group.json",
+  "verdict": "ACCEPTED",
+  "source": "public_api",
+  "examples": {
+   "group-single-sum-count": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "group-null-measure-skipped": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "group-unknown-agg-refused": {
+    "ok": true,
+    "detail": "refused as specified",
+    "kind": "negative"
+   }
+  }
+ },
+ "tabular.sort": {
+  "path": "tabular\\sort.json",
+  "verdict": "ACCEPTED",
+  "source": "public_api",
+  "examples": {
+   "sort-stable-ties": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "sort-null-last-both-directions": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "sort-text-by-value": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "sort-unknown-key-refused": {
+    "ok": true,
+    "detail": "refused as specified",
+    "kind": "negative"
+   }
+  }
+ },
+ "series.rolling": {
+  "path": "series\\rolling.json",
+  "verdict": "ACCEPTED",
+  "source": "public_api",
+  "examples": {
+   "rolling-mean-window3": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "rolling-sum-min-periods-1": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "rolling-window-0-refused": {
+    "ok": true,
+    "detail": "refused as specified",
+    "kind": "negative"
+   }
+  }
+ },
+ "series.shift": {
+  "path": "series\\shift.json",
+  "verdict": "ACCEPTED",
+  "source": "public_api",
+  "examples": {
+   "shift-one": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "shift-zero": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "shift-negative-refused": {
+    "ok": true,
+    "detail": "refused as specified",
+    "kind": "negative"
+   }
+  }
+ },
+ "numeric.reduce_sum": {
+  "path": "numeric\\reduce_sum.json",
+  "verdict": "ACCEPTED",
+  "source": "public_api",
+  "examples": {
+   "sum-int32-no-wrap": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "sum-int64-exact": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   },
+   "sum-float64-against-fsum": {
+    "ok": true,
+    "detail": "",
+    "kind": "positive"
+   }
+  }
+ }
+}

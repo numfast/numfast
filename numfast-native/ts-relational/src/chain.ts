@@ -1054,11 +1054,43 @@ export class Chain {
   // ---------------------------------------------------------------- terminal
 
   /**
+   * The source Table when this chain is a pure carrier of it, else null.
+   *
+   * Pure = every job is a source `series` node and every output column is
+   * still bound to its own source node with the original Series attached.
+   * Ops that emit series nodes (literal, text codes, datetime, rolling,
+   * shift) rebind the column node, so they never qualify.
+   */
+  private _sourceTable(): Table | null {
+    if (this._jobs.some((j) => j.op !== "series")) return null;
+    const cols: Record<string, Series> = {};
+    for (const name of this._order) {
+      const col = this._cols.get(name);
+      if (col === undefined || col.seriesNode === undefined
+          || col.seriesNode !== col.node || col.series === undefined
+          || col.series.name !== name) {
+        return null;
+      }
+      cols[name] = col.series;
+    }
+    return new Table(cols);
+  }
+
+  /**
    * Async terminal (owner decision 3): ALWAYS a Promise, whatever the backend.
    * Never throws synchronously - validation failures reject too.
    */
   toTable(): Promise<Table> {
     try {
+      // A chain that only carries its source table (no op appended and no
+      // column rebound) needs no execution: the Worker round trip would copy
+      // every column out and back unchanged. The no-executor contract is
+      // kept (it still rejects). The Table shares the source Series, which
+      // is consistent with their immutable contract.
+      const source = this._sourceTable();
+      if (this._executor !== null && source !== null) {
+        return Promise.resolve(source);
+      }
       const outputs: Record<string, { node: string; dtype: LogicalDType | null }> = {};
       for (const name of this._order) {
         const col = this._cols.get(name)!;
