@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from _lib.arrow_dense import dict_encode_arrow_impl as _arrow_encode_impl
 from _lib.arrow_dense import dict_encode_arrow_metadata_impl as _arrow_meta_impl
+from _lib.dictionary import DictionaryBody as _DictionaryBody
 from _lib.dictionary import dictionary_decode_impl as _decode_impl
 from _lib.dictionary import dictionary_encode_impl as _encode_impl
 from _lib.dictionary import dictionary_metadata_impl as _metadata_impl
@@ -33,6 +34,16 @@ def dictionary_decode(codes, values, validity=None):
 def dictionary_metadata(values):
     a = _box["kernel"].alias
     return _metadata_impl(values, a["format_error"])
+
+
+def dictionary_body(data, offsets):
+    """Native TEXT body: utf8 bytes + int32[D+1] offsets, no D strings built.
+
+    The zero-copy carrier for a dictionary that already exists as
+    offsets+data (an NFS page, an Arrow buffer): the same shape the Arrow
+    ingest path keeps resident.
+    """
+    return _DictionaryBody(data, offsets)
 
 
 def dict_encode_arrow(values, validity=None, order="sorted",
@@ -84,6 +95,7 @@ PUBLIC = {
     "dictionary_encode": dictionary_encode,
     "dictionary_decode": dictionary_decode,
     "dictionary_metadata": dictionary_metadata,
+    "dictionary_body": dictionary_body,
     "dict_lookup": dict_lookup,
     "dict_equal_codes": dict_equal_codes,
     "dict_not_empty_codes": dict_not_empty_codes,

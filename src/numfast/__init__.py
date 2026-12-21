@@ -579,6 +579,209 @@ def open_stream(path: str, budget_frac: float = 0.25,
               force_lazy=force_lazy)
 
 
+def prepare(source, *, format: str | None = None,
+            import_params: dict | None = None, cache_dir: str | None = None,
+            profile: str = "fast", block_rows: int | None = None,
+            page_bytes: int | None = None, page_rows: int | None = None,
+            codecs: list[str] | None = None, metadata: dict | None = None,
+            verify: str = "content", force: bool = False,
+            max_bytes: int | None = None,
+            identity: str | None = None,
+            incremental: bool = False) -> dict:
+    """Prepare a source dataset into the managed persistent cache.
+
+    The source is read once, converted to its optimal NumFast representation
+    and saved as an NFS v1 entry keyed by a SHA-256 over the source content,
+    the import parameters, the conversion settings, the NFS format version
+    and the NumFast logic identity. A later call with the same source and
+    parameters reuses the entry without importing or converting again --
+    across processes and restarts.
+
+    The cache is separate from user files: it lives under its own root
+    (``.numfast-cache`` marker) and clearing it never touches data saved
+    with ``nf.save``.
+
+    Parameters
+    ----------
+    source : str | pathlib.Path | Series | Table | numpy.ndarray | callable
+        A file path (CSV/Parquet/Arrow IPC/NFS, by extension or ``format``),
+        an in-memory object, or a loader callable (then ``identity`` is
+        required and the loader runs only on a miss).
+    format : str | None, optional
+        "csv", "parquet", "arrow-ipc" or "nfs"; inferred from the extension
+        when omitted.
+    import_params : dict | None, optional
+        Parameters of the importer: CSV ``columns``/``schema``; Parquet
+        ``columns``; Arrow IPC ``columns``; NFS ``columns``/``rows``/
+        ``mmap``/``cache_bytes``/``verify``.
+    cache_dir : str | None, optional
+        Cache root; default ``NUMFAST_CACHE_DIR`` or the per-user cache dir.
+    profile : str, optional
+        NFS profile of the prepared entry: "fast" (default) or "compact".
+    block_rows, page_bytes, page_rows : int | None, optional
+        NFS layout settings; part of the cache key.
+    codecs : list[str] | None, optional
+        Compact-profile codec candidates; part of the cache key.
+    metadata : dict | None, optional
+        User metadata stored in the NFS footer (not part of the key: it
+        does not affect results).
+    verify : str, optional
+        "content" (default): the source is hashed to prove it did not
+        change. "stat": opt-in fast path that trusts size+mtime for an
+        entry recorded from the same path -- it can miss a same-stat
+        change, so it is not the default.
+    force : bool, optional
+        Rebuild even when a valid entry exists.
+    max_bytes : int | None, optional
+        Size bound of the managed cache, enforced after the call (hit or
+        publication): ``None`` (the default) is unlimited, ``0`` is a zero
+        budget that keeps only the entry just used and clears the rest, a
+        positive value evicts least-recently-used entries until the cache
+        fits. The entry just used is never evicted, even if it alone
+        exceeds the bound.
+    identity : str | None, optional
+        Confirmed content identity for remote/very large sources (an ETag,
+        version id or precomputed SHA-256). Skips local hashing; freshness
+        is then exactly that identity's equality.
+    incremental : bool, optional
+        Append-only optimisation: when the source is a CSV that only grew
+        since a cached version (proved by hashing the old prefix), import
+        only the new rows and reuse the prepared ones. The published entry
+        is still a complete immutable snapshot under the new content key;
+        it never changes the result, only the build cost.
+
+    Returns
+    -------
+    dict
+        Entry summary: ``hit`` (reused?), ``key``, ``payload`` path, rows,
+        columns, bytes, source record, timestamps and writer stats.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import cache as _c
+    return _c.prepare(
+        get_kernel(), source, format=format, import_params=import_params,
+        cache_dir=cache_dir, profile=profile, block_rows=block_rows,
+        page_bytes=page_bytes, page_rows=page_rows, codecs=codecs,
+        metadata=metadata, verify=verify, force=force, max_bytes=max_bytes,
+        identity=identity, incremental=incremental)
+
+
+def cache_open(source, *, format: str | None = None,
+               import_params: dict | None = None, cache_dir: str | None = None,
+               profile: str = "fast", block_rows: int | None = None,
+               page_bytes: int | None = None, page_rows: int | None = None,
+               codecs: list[str] | None = None, metadata: dict | None = None,
+               verify: str = "content", force: bool = False,
+               max_bytes: int | None = None, identity: str | None = None,
+               columns: list[str] | None = None,
+               rows: tuple[int, int] | None = None, mmap: bool = True,
+               cache_bytes: int | None = None, nfs_verify: bool = True,
+               repair: bool = True, incremental: bool = False):
+    """Open a source through the managed cache: prepare once, open after.
+
+    Same key parameters as :func:`prepare`; the extra parameters select how
+    the prepared NFS entry is opened (``columns``, ``rows``, ``mmap``,
+    ``cache_bytes``, ``nfs_verify``). When the cached payload turns out
+    unreadable, ``repair=True`` (default) invalidates it and rebuilds from
+    the source exactly once.
+
+    Returns
+    -------
+    Series | Table | numpy.ndarray
+    """
+    with _IMPORT_LOCK:
+        from .adapters import cache as _c
+    return _c.open_cached(
+        get_kernel(), source, format=format, import_params=import_params,
+        cache_dir=cache_dir, profile=profile, block_rows=block_rows,
+        page_bytes=page_bytes, page_rows=page_rows, codecs=codecs,
+        metadata=metadata, verify=verify, force=force, max_bytes=max_bytes,
+        identity=identity, columns=columns, rows=rows, mmap=mmap,
+        cache_bytes=cache_bytes, nfs_verify=nfs_verify, repair=repair,
+        incremental=incremental)
+
+
+def cache_check(source, *, format: str | None = None,
+                import_params: dict | None = None,
+                cache_dir: str | None = None, profile: str = "fast",
+                block_rows: int | None = None, page_bytes: int | None = None,
+                page_rows: int | None = None, codecs: list[str] | None = None,
+                verify: str = "content", identity: str | None = None,
+                verify_data: bool = False, probe: bool = True) -> dict:
+    """Check whether the prepared entry for a source is current (read-only).
+
+    Hashes the source under ``verify="content"`` (the default), looks the
+    entry up, and optionally validates the payload's footer against its
+    manifest. Never writes to the cache.
+
+    Returns
+    -------
+    dict
+        ``hit``, ``key``, ``reason``, the source record and, on a hit, the
+        entry summary.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import cache as _c
+    return _c.check(
+        get_kernel(), source, format=format, import_params=import_params,
+        cache_dir=cache_dir, profile=profile, block_rows=block_rows,
+        page_bytes=page_bytes, page_rows=page_rows, codecs=codecs,
+        verify=verify, identity=identity, verify_data=verify_data,
+        probe=probe)
+
+
+def cache_info(cache_dir: str | None = None, entries: bool = True,
+               limit: int = 0) -> dict:
+    """Metadata and usage stats of the managed cache (read-only).
+
+    Parameters
+    ----------
+    cache_dir : str | None, optional
+        Cache root; default is the per-user cache dir.
+    entries : bool, optional
+        Include the per-entry list (sorted by last access).
+    limit : int, optional
+        Keep only the first N entries (0 = all).
+
+    Returns
+    -------
+    dict
+        Root, versions, entry counts, total bytes and the entry rows.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import cache as _c
+    return _c.info(get_kernel(), cache_dir=cache_dir, entries=entries,
+                   limit=limit)
+
+
+def cache_clear(cache_dir: str | None = None, key: str | None = None,
+                older_than: float | None = None) -> dict:
+    """Delete cache-owned entries; never user NFS files.
+
+    Only directories carrying the cache marker are touched, entries locked
+    by another process are skipped, and a directory that is not a cache
+    root is refused.
+
+    Parameters
+    ----------
+    cache_dir : str | None, optional
+        Cache root; default is the per-user cache dir.
+    key : str | None, optional
+        Remove only this entry key.
+    older_than : float | None, optional
+        Remove only entries not accessed for this many seconds.
+
+    Returns
+    -------
+    dict
+        Removed entries, skipped entries, freed bytes, staging cleanup.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import cache as _c
+    return _c.clear(get_kernel(), cache_dir=cache_dir, key=key,
+                    older_than=older_than)
+
+
 def rng_seed(seed: int) -> int:
     """Validate and return a uint64 seed (bool rejected).
 
@@ -979,6 +1182,11 @@ __all__ = [
     "save",
     "open",
     "open_stream",
+    "prepare",
+    "cache_open",
+    "cache_check",
+    "cache_info",
+    "cache_clear",
     "rng_seed",
     "rng_fill_i32",
     "rng_fill_f64",

@@ -8,7 +8,7 @@ never a file descriptor number or a pointer.
 """
 
 from . import codec
-from .format import FORMAT_NAME, fail
+from .format import FORMAT_NAME, MAJOR, METADATA_VERSION, MINOR, fail
 from .reader import DEFAULT_CACHE_BYTES, Reader
 from .writer import (COMPACT_PAGE_BYTES, FAST_PAGE_BYTES, PROFILES, Writer,
                      schema_from_records, write_snapshot)
@@ -96,6 +96,10 @@ def info(handle):
         "footer_bytes": int(handle.header["footer_stored"]),
         "metadata": handle.meta.get("metadata") or {},
         "extensions": handle.meta.get("extensions") or {},
+        "dictionaries": [
+            {"id": int(d.get("id", i)), "column": d.get("column"),
+             "value_type": d.get("value_type"), "d": int(d.get("d", 0))}
+            for i, d in enumerate(handle.meta.get("dictionaries") or [])],
         "stats": handle.stats,
     }
 
@@ -118,3 +122,16 @@ def codec_info():
             "profiles": list(PROFILES),
             "page_bytes": {"fast": FAST_PAGE_BYTES,
                            "compact": COMPACT_PAGE_BYTES}}
+
+
+def format_info():
+    """Identity of the NFS format this build reads and writes.
+
+    Result-affecting for any prepared representation, so a cache key must
+    include it: the same logical table written under a different format
+    version is a different prepared artifact.
+    """
+    return {"name": FORMAT_NAME, "version": [MAJOR, MINOR],
+            "min_reader": [MAJOR, MINOR],
+            "metadata_version": METADATA_VERSION,
+            "endianness": "little"}

@@ -1,0 +1,313 @@
+{
+ "benchmark": "w5_incremental",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "input": {
+  "base_rows": 1000000,
+  "final_rows": 2000000,
+  "schema": {
+   "tag": "text",
+   "ts": "int64",
+   "value": "float64"
+  },
+  "seed": 42,
+  "step_rows": 200000,
+  "steps": 5
+ },
+ "stage": "S22",
+ "steps": [
+  {
+   "appended_rows": null,
+   "full_ms": 770.1996999967378,
+   "incremental_ms": 823.0862999917008,
+   "incremental_used": false,
+   "key": "10947f7bffa0b916dcaceadaa81e96db13a013611be963b8e66ad4a0f1c70a1d",
+   "readback": {
+    "full": {
+     "groups": 16,
+     "ms": 40.250800011563115,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 20000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 22
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 22,
+      "cache_used": 0
+     }
+    },
+    "incremental": {
+     "groups": 16,
+     "ms": 43.8064000045415,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 20000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 22
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 22,
+      "cache_used": 0
+     }
+    }
+   },
+   "rows": 1000000
+  },
+  {
+   "appended_rows": 200000,
+   "full_ms": 975.2479000017047,
+   "incremental_ms": 670.8857999910833,
+   "incremental_used": true,
+   "key": "9b374798bfb23bdd1f0bec65f8ca83c176e1fed7d662ef56eb0628a78b76cb94",
+   "readback": {
+    "full": {
+     "groups": 16,
+     "ms": 51.25350000162143,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 24000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 27
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 27,
+      "cache_used": 0
+     }
+    },
+    "incremental": {
+     "groups": 16,
+     "ms": 48.534399989875965,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 24000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 27
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 27,
+      "cache_used": 0
+     }
+    }
+   },
+   "rows": 1200000
+  },
+  {
+   "appended_rows": 200000,
+   "full_ms": 1127.2135000035632,
+   "incremental_ms": 771.6114000068046,
+   "incremental_used": true,
+   "key": "7ccc230e0a7395cd9569253050c950bc53f0c1f56384a183ee37499259641362",
+   "readback": {
+    "full": {
+     "groups": 16,
+     "ms": 60.05379999987781,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 28000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 30
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 30,
+      "cache_used": 0
+     }
+    },
+    "incremental": {
+     "groups": 16,
+     "ms": 55.54159999883268,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 28000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 30
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 30,
+      "cache_used": 0
+     }
+    }
+   },
+   "rows": 1400000
+  },
+  {
+   "appended_rows": 200000,
+   "full_ms": 1279.0033999917796,
+   "incremental_ms": 897.2904000111157,
+   "incremental_used": true,
+   "key": "013f36dd73348297e3a028eef868e3a31495e0110980690022a56c1efc17db96",
+   "readback": {
+    "full": {
+     "groups": 16,
+     "ms": 70.70440000097733,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 32000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 35
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 35,
+      "cache_used": 0
+     }
+    },
+    "incremental": {
+     "groups": 16,
+     "ms": 64.62789999204688,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 32000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 35
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 35,
+      "cache_used": 0
+     }
+    }
+   },
+   "rows": 1600000
+  },
+  {
+   "appended_rows": 200000,
+   "full_ms": 1515.7933000009507,
+   "incremental_ms": 978.3529999986058,
+   "incremental_used": true,
+   "key": "bf2b39e059e77936d70b3fb1eef89db0a94cd33665a5bae626f7254158dd8f09",
+   "readback": {
+    "full": {
+     "groups": 16,
+     "ms": 73.31779999367427,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 36000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 37
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 37,
+      "cache_used": 0
+     }
+    },
+    "incremental": {
+     "groups": 16,
+     "ms": 74.46180000260938,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 36000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 37
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 37,
+      "cache_used": 0
+     }
+    }
+   },
+   "rows": 1800000
+  },
+  {
+   "appended_rows": 200000,
+   "full_ms": 1531.306000004406,
+   "incremental_ms": 1030.4564999969443,
+   "incremental_used": true,
+   "key": "0d2c95b7880c672eb2ff66a14d677cbcd3508f89a36b4ba6e74c34ffc46dfb35",
+   "readback": {
+    "full": {
+     "groups": 16,
+     "ms": 77.00030000705738,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 40000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 42
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 42,
+      "cache_used": 0
+     }
+    },
+    "incremental": {
+     "groups": 16,
+     "ms": 80.06970000860747,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 40000106,
+      "materialized_pages": 0,
+      "zero_copy_pages": 42
+     },
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 42,
+      "cache_used": 0
+     }
+    }
+   },
+   "rows": 2000000
+  }
+ ],
+ "totals": {
+  "full_ms": 7198.763799999142,
+  "incremental_ms": 5171.683399996255,
+  "saved_frac": 0.28158729141844174,
+  "saved_ms": 2027.0804000028875
+ }
+}

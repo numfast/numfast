@@ -156,7 +156,7 @@ def _saved_schema(rec):
     return sch if isinstance(sch, dict) else None
 
 
-def _text_values(rec):
+def _text_values(kernel, rec):
     d = rec["dictionary"]
     dd = int(d["d"])
     if dd == 0:
@@ -169,8 +169,8 @@ def _text_values(rec):
         raise ValueError(
             "open: dictionary offsets do not match their data. Fix: the file "
             "is corrupt; regenerate it.")
-    return [data[int(offs[i]):int(offs[i + 1])].decode("utf-8")
-            for i in range(dd)]
+    # The native body carrier: offsets + UTF-8 data, no D Python strings.
+    return kernel.alias["dictionary_body"](data, offs.astype(np.int32))
 
 
 def _series_from_record(kernel, rec):
@@ -180,7 +180,7 @@ def _series_from_record(kernel, rec):
     schema = _saved_schema(rec)
     if logical == "text":
         if rec.get("dictionary") is not None:
-            values = _text_values(rec)
+            values = _text_values(kernel, rec)
             return Series(kernel, name, rec["values"], "text",
                           validity=validity, sidecar={"values": values},
                           schema=schema)
@@ -318,6 +318,7 @@ class NfsStream:
         self._budget_frac = float(budget_frac)
         self._selected = None if selected is None else list(selected)
         self._closed = False
+        self._last_stats = {}
 
     @property
     def path(self):
@@ -351,9 +352,17 @@ class NfsStream:
     def read_block(self, idx):
         a = self._kernel.alias
         recs = a["nfs_snapshot_read_block"](self._handle, int(idx))
+        self._last_stats = a["nfs_snapshot_info"](self._handle)["stats"]
         order = [c["name"] for c in self._info["columns"]
                  if c["name"] in recs]
         return _table_from_records(self._kernel, [recs[n] for n in order])
+
+    @property
+    def stats(self):
+        """Live page/copy counters of this stream (last snapshot if closed)."""
+        if self._closed:
+            return dict(self._last_stats)
+        return self._kernel.alias["nfs_snapshot_info"](self._handle)["stats"]
 
     def read_all(self):
         """Merge every block into one Table (materializes the whole file)."""
@@ -383,6 +392,11 @@ class NfsStream:
 
     def close(self):
         if not self._closed:
+            try:
+                self._last_stats = self._kernel.alias[
+                    "nfs_snapshot_info"](self._handle)["stats"]
+            except Exception:  # noqa: BLE001 - closing must never fail on stats
+                self._last_stats = {}
             self._closed = True
             self._kernel.alias["nfs_snapshot_close"](self._handle)
 

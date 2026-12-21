@@ -96,6 +96,10 @@ name = "NfsSnapshot"
 path = "src/Storage/NfsSnapshot"
 
 [[extensions]]
+name = "NfsCache"
+path = "src/Storage/NfsCache"
+
+[[extensions]]
 name = "ColumnarIO"
 path = "src/Storage/ColumnarIO"
 

@@ -87,6 +87,10 @@ def check_no_internal_leak():
 #: - NfsSnapshot's fourteen (S21 native storage: nfs_snapshot_write,
 #:   writer_open/block/close/abort, open, read, read_block, select_columns,
 #:   columns, info, block_info, close, codec_info).
+#: - NfsCache's thirteen (S22 persistent dataset cache: nfs_cache_key,
+#:   canonical_json, check, open_entry, publish, entry_dir, info, clear,
+#:   evict, version, default_root, ensure_root, file_digest) and NfsSnapshot's
+#:   format_info (S22: the NFS format identity is part of every cache key).
 #: - minus the five removed legacy stream aliases (NfsStream's four:
 #:   nfs_stream_build/open/read_block/plan; NfsZview's one:
 #:   nfs_zview_read_block) after the NFS v1 rebaseline.
@@ -95,7 +99,7 @@ def check_no_internal_leak():
 #: delta" - that was wrong: the three were Join's i64 aliases, a real
 #: public-surface change, not environment drift. The count is
 #: deterministic; do not re-introduce an "environment" excuse.
-ALIASES_ADDED = 37 + 14 - 5  # S21: +NfsSnapshot (14), -NfsStream/NfsZview (5)
+ALIASES_ADDED = 37 + 14 - 5 + 15  # S21: +NfsSnapshot(14), -legacy(5); S22: +NfsCache(13) +format_info(1) +dictionary_body(1)
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

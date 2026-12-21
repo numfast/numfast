@@ -1,0 +1,117 @@
+{
+ "benchmark": "w2_time_series",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "formats": [
+  {
+   "breakeven_runs_vs_csv": 1,
+   "build_ms": 0.0,
+   "bytes": null,
+   "first_result_ms": 2152.338800020516,
+   "format": "csv",
+   "nfs": null,
+   "peak_rss_mb": 595.8,
+   "per_algo_ms": {
+    "A": 1137.5341000093613,
+    "B": 182.83340000198223,
+    "C": 222.65489998972043,
+    "D": 303.11429999710526
+   },
+   "repeats": 3,
+   "separate_nfs": null,
+   "separate_total_ms": 5914.113799997722,
+   "shared_total_ms": 2860.9825000021374,
+   "source_ms": 998.0739000020549,
+   "warm_pass_ms": 1379.0297000086866
+  },
+  {
+   "breakeven_runs_vs_csv": 2,
+   "build_ms": 1057.6341000123648,
+   "bytes": 40014693,
+   "first_result_ms": 1183.0217999959132,
+   "format": "nfs-fast",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 40000416,
+    "materialized_pages": 0,
+    "zero_copy_pages": 56
+   },
+   "peak_rss_mb": 553.3,
+   "per_algo_ms": {
+    "A": 1110.5741000064882,
+    "B": 182.76399999740534,
+    "C": 229.40979999839328,
+    "D": 310.20019999414217
+   },
+   "repeats": 3,
+   "separate_nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 160001664,
+    "materialized_pages": 0,
+    "zero_copy_pages": 224
+   },
+   "separate_total_ms": 2124.6533000085037,
+   "shared_total_ms": 1920.8263999898918,
+   "source_ms": 65.44749999011401,
+   "warm_pass_ms": 1391.5157000010367
+  },
+  {
+   "breakeven_runs_vs_csv": 3,
+   "build_ms": 1665.0316000013845,
+   "bytes": 40010972,
+   "first_result_ms": 1464.990200009197,
+   "format": "cache-fast",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 40000052,
+    "materialized_pages": 0,
+    "zero_copy_pages": 42
+   },
+   "peak_rss_mb": 553.3,
+   "per_algo_ms": {
+    "A": 1102.5810999999521,
+    "B": 180.38269999669865,
+    "C": 244.0539999952307,
+    "D": 306.5634999948088
+   },
+   "repeats": 3,
+   "separate_nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 160000208,
+    "materialized_pages": 0,
+    "zero_copy_pages": 168
+   },
+   "separate_total_ms": 3252.002299996093,
+   "shared_total_ms": 2208.826800007955,
+   "source_ms": 342.00659999623895,
+   "warm_pass_ms": 1440.1484999980312
+  }
+ ],
+ "input": {
+  "csv_sha256": "2abfe026166bd62bdf41fe086acb0a90f6e93bba55edfa0288aac5720978def0",
+  "rows": 2000000,
+  "schema": {
+   "tag": "text",
+   "ts": "int64",
+   "value": "float64"
+  },
+  "seed": 42
+ },
+ "note": "shared = one open for all four algorithms; separate = a fresh open per algorithm. Both do the same work. Every row is a median over --repeats fresh-process runs; nfs counters come from the handles that served each pass.",
+ "stage": "S22"
+}

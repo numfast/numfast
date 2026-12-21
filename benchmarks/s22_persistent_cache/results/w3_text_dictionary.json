@@ -1,0 +1,110 @@
+{
+ "benchmark": "w3_text_dictionary",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "formats": [
+  {
+   "breakeven_runs_vs_csv": 1,
+   "build_ms": 0.0,
+   "bytes": null,
+   "dictionary": {
+    "codes_dtype": "int32",
+    "codes_rows": 2000000,
+    "dictionary_values": 50000,
+    "sidecar_kind": "DictionaryBody",
+    "text_dtype": "text"
+   },
+   "first_result_ms": 1232.5896999973338,
+   "format": "csv",
+   "nfs": null,
+   "peak_rss_mb": 323.0,
+   "per_algo_ms": {
+    "F": 76.40779999201186,
+    "G": 59.772499997052364,
+    "J": 297.0073000033153
+   },
+   "source_ms": 1173.1129999971017,
+   "total_ms": 1613.9182999904733,
+   "warm_pass_ms": 446.3312000007136
+  },
+  {
+   "breakeven_runs_vs_csv": 2,
+   "build_ms": 1287.100300003658,
+   "bytes": 40517243,
+   "dictionary": {
+    "codes_dtype": "int32",
+    "codes_rows": 2000000,
+    "dictionary_values": 50000,
+    "sidecar_kind": "DictionaryBody",
+    "text_dtype": "text"
+   },
+   "first_result_ms": 142.33340001374017,
+   "format": "nfs-fast",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 44006464,
+    "materialized_pages": 0,
+    "zero_copy_pages": 72
+   },
+   "peak_rss_mb": 228.2,
+   "per_algo_ms": {
+    "F": 78.83959999890067,
+    "G": 63.53680000756867,
+    "J": 308.5556000005454
+   },
+   "source_ms": 79.4610000011744,
+   "total_ms": 534.0839999989839,
+   "warm_pass_ms": 462.48659999400843
+  },
+  {
+   "breakeven_runs_vs_csv": 3,
+   "build_ms": 1852.6796999940416,
+   "bytes": 40512738,
+   "dictionary": {
+    "codes_dtype": "int32",
+    "codes_rows": 2000000,
+    "dictionary_values": 50000,
+    "sidecar_kind": "DictionaryBody",
+    "text_dtype": "text"
+   },
+   "first_result_ms": 379.056199992192,
+   "format": "cache-fast",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 40500808,
+    "materialized_pages": 0,
+    "zero_copy_pages": 44
+   },
+   "peak_rss_mb": 228.3,
+   "per_algo_ms": {
+    "F": 78.45879999513272,
+    "G": 59.69929999264423,
+    "J": 301.3282000028994
+   },
+   "source_ms": 319.35689999954775,
+   "total_ms": 758.9093999995384,
+   "warm_pass_ms": 436.34590000147
+  }
+ ],
+ "input": {
+  "csv_sha256": "b15eda719b2990c45c1cef7fd0343c17efb1b587cc7b159e92f4812964f42ecf",
+  "d_cat": 100,
+  "d_key": 50000,
+  "rows": 2000000,
+  "seed": 42
+ },
+ "stage": "S22"
+}

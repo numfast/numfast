@@ -1,0 +1,108 @@
+{
+ "stage": "S22",
+ "feature": "persistent dataset cache and reusable compute pipelines",
+ "seed": 42,
+ "fixture": "benchmarks/s19_real_workloads/data/h2o_1e6",
+ "fixture_source_csv_sha256": "178f04d2dfc3cedcd98384d795169bc57717967f9fbd44210d617a6bcecdce17",
+ "generated_csv_sha256": {
+  "w1_h2o_1000000.json": "6dfb331546bb4a4d9d34f581fdca73523433d932b11b6acae8d01f15488bbaa4",
+  "w1_h2o_10000000.json": "ec0258a619ad4f088e38f16a9992d19e3f677db97343b15b3b44d37bbaf2e728",
+  "w2_time_series.json": "2abfe026166bd62bdf41fe086acb0a90f6e93bba55edfa0288aac5720978def0",
+  "w3_text_dictionary.json": "b15eda719b2990c45c1cef7fd0343c17efb1b587cc7b159e92f4812964f42ecf",
+  "w4_streaming.json": "fd2a75ad3c34166b4af4fb26ef18ed0090ac3672bc09e02805564b85c2b95912"
+ },
+ "w5_source": {
+  "dataset": "synthetic time series CSV, grown snapshot by snapshot",
+  "stored_in_repo": false,
+  "provenance": "generated deterministically by w5_incremental.py::_frame from numpy default_rng(seed=42); never committed, it lives only under the S22 temp dir",
+  "generator": "w5_incremental.py::_frame -> pandas.DataFrame.to_csv(index=False)",
+  "generator_env": {
+   "python": "3.14.6",
+   "pandas": "3.0.3",
+   "numpy": "2.5.1"
+  },
+  "scenario": {
+   "base_rows": 1000000,
+   "step_rows": 200000,
+   "steps": 5,
+   "final_rows": 2000000,
+   "seed": 42,
+   "schema": {
+    "ts": "int64",
+    "value": "float64",
+    "tag": "text"
+   },
+   "columns": "ts = 1700000000000000 + arange(rows); value = standard_normal(rows); tag = t<i mod 16>",
+   "snapshots": "the same prefix for every row count (only rows are appended)"
+  },
+  "snapshots": [
+   {
+    "rows": 1000000,
+    "csv_bytes": 41007256,
+    "csv_sha256": "561fc631f4e10dc6899d60285852e4fef593d8e14cf25636c55f163536904566"
+   },
+   {
+    "rows": 1200000,
+    "csv_bytes": 49208839,
+    "csv_sha256": "ed8659a88f00b74d8ce30e35fc928eaf94a6380ff659973e56f65ff897147f82"
+   },
+   {
+    "rows": 1400000,
+    "csv_bytes": 57409599,
+    "csv_sha256": "e384584cfa84bfc9803e78257fd5464cc93d568f9f7a08c864cdd7ba9ebf2280"
+   },
+   {
+    "rows": 1600000,
+    "csv_bytes": 65610301,
+    "csv_sha256": "848ec9495ed43e8c217f46448a7d6b609f1b109baaaa0fcb49866f277114f517"
+   },
+   {
+    "rows": 1800000,
+    "csv_bytes": 73811340,
+    "csv_sha256": "0e0bb7dbd435951d394c3ada564692e988c01d42b298f57a371dc8e602b655ce"
+   },
+   {
+    "rows": 2000000,
+    "csv_bytes": 82012301,
+    "csv_sha256": "868a8919b970051954faf9d89ae225cc75557228042afa594590defa3a92f19c"
+   }
+  ],
+  "reproduce": "python benchmarks/s22_persistent_cache/w5_incremental.py"
+ },
+ "scripts": [
+  "common.py",
+  "check.py",
+  "run_all.py",
+  "w1_h2o_reuse.py",
+  "w2_time_series.py",
+  "w3_text_dictionary.py",
+  "w4_streaming.py",
+  "w5_incremental.py"
+ ],
+ "workloads": {
+  "w1": "H2O groupby: CSV vs Parquet vs Arrow IPC vs prepared NFS vs managed cache, repeated runs and break-even",
+  "w2": "time series: repeated rolling/expanding/EWM/filter/aggregate, shared vs separate opens",
+  "w3": "TEXT/dictionary: group/filter/join with the dictionary preserved",
+  "w4": "streaming: monolithic vs block stream vs cached stream, peak RSS and first result",
+  "w5": "incremental append: a growing CSV source, full rebuild vs prefix-verified append"
+ },
+ "public_api": [
+  "prepare",
+  "cache_open",
+  "cache_check",
+  "cache_info",
+  "cache_clear"
+ ],
+ "tests": [
+  "tests/fast/test_nfs_cache.py"
+ ],
+ "environment": {
+  "python": "CPython 3.14.6",
+  "pythonpath": "C:/App/numfast/numfast/src;C:/App/numfast/app-builder",
+  "tmp": "<system temp>/s22_persistent_cache (S22_TMP env overrides)"
+ },
+ "run": [
+  "python benchmarks/s22_persistent_cache/run_all.py",
+  "python benchmarks/s22_persistent_cache/check.py"
+ ]
+}

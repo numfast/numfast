@@ -29,6 +29,7 @@ nfs_snapshot_info = _api.info
 nfs_snapshot_block_info = _api.block_info
 nfs_snapshot_close = _api.close
 nfs_snapshot_codec_info = _api.codec_info
+nfs_snapshot_format_info = _api.format_info
 
 _box = {}
 
@@ -58,4 +59,5 @@ PUBLIC = {
     "nfs_snapshot_block_info": nfs_snapshot_block_info,
     "nfs_snapshot_close": nfs_snapshot_close,
     "nfs_snapshot_codec_info": nfs_snapshot_codec_info,
+    "nfs_snapshot_format_info": nfs_snapshot_format_info,
 }

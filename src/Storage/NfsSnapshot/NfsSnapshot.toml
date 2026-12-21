@@ -3,8 +3,8 @@
 name = "NfsSnapshot"
 version = "0.1.0"
 depends = ["Core", "Schema"]
-alias = ["nfs_snapshot_write", "nfs_snapshot_writer_open", "nfs_snapshot_writer_block", "nfs_snapshot_writer_close", "nfs_snapshot_writer_abort", "nfs_snapshot_open", "nfs_snapshot_read", "nfs_snapshot_read_block", "nfs_snapshot_select_columns", "nfs_snapshot_columns", "nfs_snapshot_info", "nfs_snapshot_block_info", "nfs_snapshot_close", "nfs_snapshot_codec_info"]
-mods = ["nfs_snapshot_write", "nfs_snapshot_writer_open", "nfs_snapshot_writer_block", "nfs_snapshot_writer_close", "nfs_snapshot_writer_abort", "nfs_snapshot_open", "nfs_snapshot_read", "nfs_snapshot_read_block", "nfs_snapshot_select_columns", "nfs_snapshot_columns", "nfs_snapshot_info", "nfs_snapshot_block_info", "nfs_snapshot_close", "nfs_snapshot_codec_info"]
+alias = ["nfs_snapshot_write", "nfs_snapshot_writer_open", "nfs_snapshot_writer_block", "nfs_snapshot_writer_close", "nfs_snapshot_writer_abort", "nfs_snapshot_open", "nfs_snapshot_read", "nfs_snapshot_read_block", "nfs_snapshot_select_columns", "nfs_snapshot_columns", "nfs_snapshot_info", "nfs_snapshot_block_info", "nfs_snapshot_close", "nfs_snapshot_codec_info", "nfs_snapshot_format_info"]
+mods = ["nfs_snapshot_write", "nfs_snapshot_writer_open", "nfs_snapshot_writer_block", "nfs_snapshot_writer_close", "nfs_snapshot_writer_abort", "nfs_snapshot_open", "nfs_snapshot_read", "nfs_snapshot_read_block", "nfs_snapshot_select_columns", "nfs_snapshot_columns", "nfs_snapshot_info", "nfs_snapshot_block_info", "nfs_snapshot_close", "nfs_snapshot_codec_info", "nfs_snapshot_format_info"]
 
 [metadata]
 description = "NFS - NumFast Storage v1: versioned page container, lazy access, fast/compact profiles, integrity checksums"

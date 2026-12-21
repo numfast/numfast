@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "NfsCache"
+version = "0.1.0"
+depends = ["Core"]
+alias = ["nfs_cache_key", "nfs_cache_canonical_json", "nfs_cache_check", "nfs_cache_open_entry", "nfs_cache_publish", "nfs_cache_entry_dir", "nfs_cache_info", "nfs_cache_clear", "nfs_cache_evict", "nfs_cache_version", "nfs_cache_default_root", "nfs_cache_ensure_root", "nfs_cache_file_digest"]
+mods = ["nfs_cache_key", "nfs_cache_canonical_json", "nfs_cache_check", "nfs_cache_open_entry", "nfs_cache_publish", "nfs_cache_entry_dir", "nfs_cache_info", "nfs_cache_clear", "nfs_cache_evict", "nfs_cache_version", "nfs_cache_default_root", "nfs_cache_ensure_root", "nfs_cache_file_digest"]
+
+[metadata]
+description = "Managed persistent cache of prepared NumFast datasets: content-addressed keys, atomic entries, cross-process locking, LRU eviction, safe cleanup"
+level = "storage"

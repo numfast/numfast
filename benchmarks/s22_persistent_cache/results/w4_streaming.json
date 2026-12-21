@@ -1,0 +1,160 @@
+{
+ "benchmark": "w4_streaming",
+ "builds": {
+  "cache": {
+   "build_ms": 596.4234999992186,
+   "bytes": 80030099,
+   "case": "cache:build"
+  },
+  "stream": {
+   "build_ms": 964.3795000010869,
+   "bytes": 80029975,
+   "case": "stream:build"
+  }
+ },
+ "bytes": {
+  "stream": 80029975
+ },
+ "cases": [
+  {
+   "blocks": 1,
+   "case": "mono",
+   "first_block_ms": 744.3768000084674,
+   "full_pass_ms": 744.3768000084674,
+   "groups": 100,
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 80016080,
+    "materialized_pages": 0,
+    "zero_copy_pages": 120
+   },
+   "open_ms": 127.87489999027457,
+   "page_cache": {
+    "cache_bytes": 67108864,
+    "cache_entries": 0,
+    "cache_hits": 0,
+    "cache_misses": 120,
+    "cache_used": 0
+   },
+   "peak_rss_mb": 251.1,
+   "rows": 5000000
+  },
+  {
+   "blocks": 20,
+   "case": "stream",
+   "first_block_ms": 483.98929998802487,
+   "full_pass_ms": 872.6797999988776,
+   "groups": 100,
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 80016080,
+    "materialized_pages": 0,
+    "zero_copy_pages": 120
+   },
+   "open_ms": 5.638300004648045,
+   "page_cache": {
+    "cache_bytes": 67108864,
+    "cache_entries": 0,
+    "cache_hits": 0,
+    "cache_misses": 120,
+    "cache_used": 0
+   },
+   "peak_rss_mb": 188.4,
+   "rows": 5000000
+  },
+  {
+   "blocks": 1,
+   "case": "cache-mono",
+   "first_block_ms": 754.9662000092212,
+   "full_pass_ms": 754.9662000092212,
+   "groups": 100,
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 80016080,
+    "materialized_pages": 0,
+    "zero_copy_pages": 120
+   },
+   "open_ms": 756.4986999932444,
+   "page_cache": {
+    "cache_bytes": 67108864,
+    "cache_entries": 0,
+    "cache_hits": 0,
+    "cache_misses": 120,
+    "cache_used": 0
+   },
+   "peak_rss_mb": 251.2,
+   "rows": 5000000
+  },
+  {
+   "blocks": 1,
+   "case": "cache-ram",
+   "first_block_ms": 765.6430000060936,
+   "full_pass_ms": 765.6430000060936,
+   "groups": 100,
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 80016080,
+    "materialized_pages": 0,
+    "zero_copy_pages": 120
+   },
+   "open_ms": 735.234899999341,
+   "page_cache": {
+    "cache_bytes": 1048576,
+    "cache_entries": 0,
+    "cache_hits": 0,
+    "cache_misses": 120,
+    "cache_used": 0
+   },
+   "peak_rss_mb": 251.2,
+   "rows": 5000000
+  },
+  {
+   "blocks": 20,
+   "case": "cache",
+   "first_block_ms": 488.89650001365226,
+   "full_pass_ms": 868.2576000137487,
+   "groups": 100,
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 80016080,
+    "materialized_pages": 0,
+    "zero_copy_pages": 120
+   },
+   "open_ms": 590.3001999977278,
+   "page_cache": {
+    "cache_bytes": 67108864,
+    "cache_entries": 0,
+    "cache_hits": 0,
+    "cache_misses": 120,
+    "cache_used": 0
+   },
+   "peak_rss_mb": 188.6,
+   "rows": 5000000
+  }
+ ],
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "input": {
+  "block_rows": 250000,
+  "csv_sha256": "fd2a75ad3c34166b4af4fb26ef18ed0090ac3672bc09e02805564b85c2b95912",
+  "rows": 5000000,
+  "seed": 42
+ },
+ "stage": "S22"
+}

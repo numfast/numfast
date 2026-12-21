@@ -94,6 +94,22 @@ compression). Specification:
 `_specs/numfast/S21_NFS_SNAPSHOT_FORMAT.md`; decision:
 `_specs/numfast/S21_STORAGE_ADR.md`.
 
+`nf.prepare(source, ...)` / `nf.cache_open(source, ...)` / `nf.cache_check` /
+`nf.cache_info` / `nf.cache_clear` are the managed persistent dataset
+cache built on NFS: a source (CSV/Parquet/Arrow IPC/NFS file, an in-memory
+Series/Table/array, or a loader with a confirmed identity) is imported and
+converted once, saved as an NFS entry keyed by a SHA-256 over the source
+content, the import parameters, the conversion settings, the NFS format
+version and the NumFast logic identity, and reopened without re-import or
+conversion in later runs. The cache is separate from user NFS files: it
+lives under its own root (`.numfast-cache` marker) and clearing it never
+deletes data saved with `nf.save`. A changed source, parameter or logic
+version is never reused. `max_bytes` bounds the cache after the call
+(hit or publication): `None` is unlimited, `0` keeps only the entry just
+used (zero budget), a positive value evicts LRU entries until the total
+fits. `nf.cache_check` is read-only in both `verify` modes. Design and
+lifecycle: `benchmarks/s22_persistent_cache/README.md` and `ADR.md`.
+
 ### App (5)
 
 | Name | What it does |

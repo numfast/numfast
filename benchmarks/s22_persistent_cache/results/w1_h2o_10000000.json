@@ -1,0 +1,4034 @@
+{
+ "benchmark": "w1_h2o_reuse",
+ "cold_start": {
+  "cache-payload": {
+   "answer_rows": 100,
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "case": "cache-payload:cold",
+   "cold_disk_read": false,
+   "first_query_pass_ms": 803.9732000033837,
+   "label": "first-read-fresh-process: a fresh process opens a path never opened in this session (hardlink). The OS file cache was NOT dropped (no admin tools), so this is NOT a cold disk read; it only excludes per-process and per-path state.",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 600161812,
+    "materialized_pages": 0,
+    "zero_copy_pages": 585
+   },
+   "os_cache": "not-dropped",
+   "path_kind": "hardlink (new name, same bytes)",
+   "peak_rss_mb": 1258.2,
+   "rows": 10000000,
+   "source_ms": 727.7453999995487,
+   "total_ms": 1531.7186000029324
+  },
+  "nfs-fast": {
+   "answer_rows": 100,
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "case": "nfs-fast:cold",
+   "cold_disk_read": false,
+   "first_query_pass_ms": 803.403600002639,
+   "label": "first-read-fresh-process: a fresh process opens a path never opened in this session (hardlink). The OS file cache was NOT dropped (no admin tools), so this is NOT a cold disk read; it only excludes per-process and per-path state.",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 606310668,
+    "materialized_pages": 0,
+    "zero_copy_pages": 813
+   },
+   "os_cache": "not-dropped",
+   "path_kind": "hardlink (new name, same bytes)",
+   "peak_rss_mb": 1338.3,
+   "rows": 10000000,
+   "source_ms": 970.9633000020403,
+   "total_ms": 1774.3669000046793
+  }
+ },
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42,
+  "zstandard": "0.25.0"
+ },
+ "formats": [
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 1,
+   "build_ms": 0.0,
+   "bytes": null,
+   "first_query_pass_ms": 790.5811500022537,
+   "first_result_ms": 9169.499450006697,
+   "format": "csv",
+   "nfs": null,
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1852.65,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 801.6408999974374,
+     "first_result_ms": 9342.062999989139,
+     "peak_rss_mb": 1849.9,
+     "source_ms": 8540.430599998217,
+     "total_ms": 9342.071499995654,
+     "warm_query_pass_ms": 318.94219999958295
+    },
+    "10": {
+     "first_query_pass_ms": 799.4019999969169,
+     "first_result_ms": 9289.369299993268,
+     "peak_rss_mb": 1851.9,
+     "source_ms": 8488.596799994411,
+     "total_ms": 9289.377049994073,
+     "warm_query_pass_ms": 314.99975000770064
+    },
+    "2": {
+     "first_query_pass_ms": 802.8564999985974,
+     "first_result_ms": 9364.794849992904,
+     "peak_rss_mb": 1851.0,
+     "source_ms": 8561.946800000442,
+     "total_ms": 9364.80329999904,
+     "warm_query_pass_ms": 318.72000000294065
+    },
+    "20": {
+     "first_query_pass_ms": 790.5811500022537,
+     "first_result_ms": 9169.499450006697,
+     "peak_rss_mb": 1852.65,
+     "source_ms": 8378.723300003912,
+     "total_ms": 9169.50750000251,
+     "warm_query_pass_ms": 313.57165000372333
+    },
+    "5": {
+     "first_query_pass_ms": 801.6408999974374,
+     "first_result_ms": 9387.52669999667,
+     "peak_rss_mb": 1852.1,
+     "source_ms": 8583.463000002666,
+     "total_ms": 9387.535100002424,
+     "warm_query_pass_ms": 318.49780000629835
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 801.6408999974374,
+     "first_result_ms": 9342.062999989139,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1849.9,
+     "per_query_ms": {
+      "Q1": 801.6323999909218
+     },
+     "rows": 10000000,
+     "source_ms": 8540.430599998217,
+     "total_ms": 9342.071499995654,
+     "warm_query_pass_ms": 318.94219999958295
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 804.0720999997575,
+     "first_result_ms": 9387.52669999667,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1852.1,
+     "per_query_ms": {
+      "Q1": 804.0636999940034
+     },
+     "rows": 10000000,
+     "source_ms": 8583.463000002666,
+     "total_ms": 9387.535100002424,
+     "warm_query_pass_ms": 318.49780000629835
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 798.8843999919482,
+     "first_result_ms": 9210.036499993294,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1849.0,
+     "per_query_ms": {
+      "Q1": 798.8768999930471
+     },
+     "rows": 10000000,
+     "source_ms": 8411.159600000246,
+     "total_ms": 9210.043999992195,
+     "warm_query_pass_ms": 304.1698000015458
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 816.1116999981459,
+     "first_result_ms": 9431.495800017728,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1853.2,
+     "per_query_ms": {
+      "Q1": 816.1031000054209
+     },
+     "rows": 10000000,
+     "source_ms": 8615.392700012308,
+     "total_ms": 9431.504400010454,
+     "warm_query_pass_ms": 321.09749999654014
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 785.5066000047373,
+     "first_result_ms": 9398.046799993608,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1856.9,
+     "per_query_ms": {
+      "Q1": 785.4989000043133
+     },
+     "rows": 10000000,
+     "source_ms": 8612.547899989295,
+     "total_ms": 9398.054499994032,
+     "warm_query_pass_ms": 306.24959999113344
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 802.9040999972494,
+     "first_result_ms": 9392.854400008218,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1851.4,
+     "per_query_ms": {
+      "Q1": 802.89520000224
+     },
+     "rows": 10000000,
+     "source_ms": 8589.959200005978,
+     "total_ms": 9392.863300003228,
+     "warm_query_pass_ms": 330.3712000051746
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 795.6556999997701,
+     "first_result_ms": 9125.68939999619,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1868.0,
+     "per_query_ms": {
+      "Q1": 795.6490999931702
+     },
+     "rows": 10000000,
+     "source_ms": 8330.04030000302,
+     "total_ms": 9125.69600000279,
+     "warm_query_pass_ms": 305.06440000317525
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 798.1183999945642,
+     "first_result_ms": 9216.058600010001,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1851.7,
+     "per_query_ms": {
+      "Q1": 798.1100000033621
+     },
+     "rows": 10000000,
+     "source_ms": 8417.948600006639,
+     "total_ms": 9216.067000001203,
+     "warm_query_pass_ms": 323.74130000243895
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 799.9196000018856,
+     "first_result_ms": 9236.675599997398,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1881.0,
+     "per_query_ms": {
+      "Q1": 799.9126000067918
+     },
+     "rows": 10000000,
+     "source_ms": 8436.762999990606,
+     "total_ms": 9236.682599992491,
+     "warm_query_pass_ms": 311.4456000039354
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 779.3932999920798,
+     "first_result_ms": 9057.227999990573,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1845.7,
+     "per_query_ms": {
+      "Q1": 779.3863999977475
+     },
+     "rows": 10000000,
+     "source_ms": 8277.841599992826,
+     "total_ms": 9057.234899984905,
+     "warm_query_pass_ms": 311.50170000910293
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 775.2017000020714,
+     "first_result_ms": 9107.827000014368,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1854.2,
+     "per_query_ms": {
+      "Q1": 775.1946000062162
+     },
+     "rows": 10000000,
+     "source_ms": 8332.632400008151,
+     "total_ms": 9107.834100010223,
+     "warm_query_pass_ms": 315.64159999834374
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 784.7992000024533,
+     "first_result_ms": 9155.511800010572,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1849.2,
+     "per_query_ms": {
+      "Q1": 784.791199999745
+     },
+     "rows": 10000000,
+     "source_ms": 8370.720600010827,
+     "total_ms": 9155.51980001328,
+     "warm_query_pass_ms": 321.3401000102749
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 770.2322999975877,
+     "first_result_ms": 9081.787600007374,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1859.5,
+     "per_query_ms": {
+      "Q1": 770.2256000047782
+     },
+     "rows": 10000000,
+     "source_ms": 8311.562000002596,
+     "total_ms": 9081.794300000183,
+     "warm_query_pass_ms": 309.68140000186395
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 763.2175999897299,
+     "first_result_ms": 9335.42389998911,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1851.3,
+     "per_query_ms": {
+      "Q1": 763.2090999977663
+     },
+     "rows": 10000000,
+     "source_ms": 8572.214799991343,
+     "total_ms": 9335.432399981073,
+     "warm_query_pass_ms": 321.0226999945007
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 796.7691999947419,
+     "first_result_ms": 9183.487100002822,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1850.9,
+     "per_query_ms": {
+      "Q1": 796.7611000058241
+     },
+     "rows": 10000000,
+     "source_ms": 8386.725999996997,
+     "total_ms": 9183.49519999174,
+     "warm_query_pass_ms": 324.36799998686183
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 783.5804999922402,
+     "first_result_ms": 8997.256400005426,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1849.2,
+     "per_query_ms": {
+      "Q1": 783.5726000048453
+     },
+     "rows": 10000000,
+     "source_ms": 8213.683800000581,
+     "total_ms": 8997.264299992821,
+     "warm_query_pass_ms": 308.45310000586323
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 817.7743999985978,
+     "first_result_ms": 9010.234100016532,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1855.1,
+     "per_query_ms": {
+      "Q1": 817.76630000968
+     },
+     "rows": 10000000,
+     "source_ms": 8192.467800006852,
+     "total_ms": 9010.24220000545,
+     "warm_query_pass_ms": 319.17580000299495
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 757.5232000090182,
+     "first_result_ms": 9090.52410001459,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1859.5,
+     "per_query_ms": {
+      "Q1": 757.499800005462
+     },
+     "rows": 10000000,
+     "source_ms": 8333.024300009129,
+     "total_ms": 9090.547500018147,
+     "warm_query_pass_ms": 305.97129999659956
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 758.073199991486,
+     "first_result_ms": 9097.058700004709,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1864.6,
+     "per_query_ms": {
+      "Q1": 758.0667000001995
+     },
+     "rows": 10000000,
+     "source_ms": 8338.99200000451,
+     "total_ms": 9097.065199995995,
+     "warm_query_pass_ms": 301.84809998900164
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "csv:run",
+     "first_query_pass_ms": 763.967999999295,
+     "first_result_ms": 8966.492199993809,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1858.7,
+     "per_query_ms": {
+      "Q1": 763.9600999973482
+     },
+     "rows": 10000000,
+     "source_ms": 8202.53209999646,
+     "total_ms": 8966.500099995756,
+     "warm_query_pass_ms": 310.8534999919357
+    }
+   ],
+   "source_ms": 8378.723300003912,
+   "total_ms": 9169.50750000251,
+   "warm_query_pass_ms": 313.57165000372333
+  },
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 3,
+   "build_ms": 15234.48169999756,
+   "bytes": 155985068,
+   "first_query_pass_ms": 279.8648499956471,
+   "first_result_ms": 3349.0718999964884,
+   "format": "parquet",
+   "nfs": null,
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1584.15,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 272.7948999963701,
+     "first_result_ms": 3237.4333999905502,
+     "peak_rss_mb": 1594.7,
+     "source_ms": 2964.647499989951,
+     "total_ms": 3237.442399986321,
+     "warm_query_pass_ms": 269.1915000032168
+    },
+    "10": {
+     "first_query_pass_ms": 277.1975499999826,
+     "first_result_ms": 3337.497449989314,
+     "peak_rss_mb": 1589.6,
+     "source_ms": 3055.5020499959937,
+     "total_ms": 3337.5142500008224,
+     "warm_query_pass_ms": 269.8248499946203
+    },
+    "2": {
+     "first_query_pass_ms": 271.15889999549836,
+     "first_result_ms": 3233.569849988271,
+     "peak_rss_mb": 1590.45,
+     "source_ms": 2962.419349991251,
+     "total_ms": 3233.578249986749,
+     "warm_query_pass_ms": 266.6030500040506
+    },
+    "20": {
+     "first_query_pass_ms": 279.8648499956471,
+     "first_result_ms": 3349.0718999964884,
+     "peak_rss_mb": 1584.15,
+     "source_ms": 3066.093899993575,
+     "total_ms": 3349.0884999919217,
+     "warm_query_pass_ms": 274.8926999993273
+    },
+    "5": {
+     "first_query_pass_ms": 272.7948999963701,
+     "first_result_ms": 3237.4333999905502,
+     "peak_rss_mb": 1594.7,
+     "source_ms": 2964.73479999986,
+     "total_ms": 3237.442399986321,
+     "warm_query_pass_ms": 268.3194999990519
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 272.7948999963701,
+     "first_result_ms": 3237.4333999905502,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1594.7,
+     "per_query_ms": {
+      "Q1": 272.7859000005992
+     },
+     "rows": 10000000,
+     "source_ms": 2964.647499989951,
+     "total_ms": 3237.442399986321,
+     "warm_query_pass_ms": 269.1915000032168
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 269.52289999462664,
+     "first_result_ms": 3229.706299985992,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1586.2,
+     "per_query_ms": {
+      "Q1": 269.51509999344125
+     },
+     "rows": 10000000,
+     "source_ms": 2960.1911999925505,
+     "total_ms": 3229.714099987177,
+     "warm_query_pass_ms": 264.0146000048844
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 280.8653000101913,
+     "first_result_ms": 3277.882900001714,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1578.7,
+     "per_query_ms": {
+      "Q1": 280.85640000062995
+     },
+     "rows": 10000000,
+     "source_ms": 2997.026500001084,
+     "total_ms": 3277.8918000112753,
+     "warm_query_pass_ms": 280.57130001252517
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 270.54350000980776,
+     "first_result_ms": 3235.2552999946056,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1599.7,
+     "per_query_ms": {
+      "Q1": 270.5204999947455
+     },
+     "rows": 10000000,
+     "source_ms": 2964.73479999986,
+     "total_ms": 3235.278300009668,
+     "warm_query_pass_ms": 268.3194999990519
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 280.11909998895135,
+     "first_result_ms": 3382.422900001984,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1595.4,
+     "per_query_ms": {
+      "Q1": 280.111100000795
+     },
+     "rows": 10000000,
+     "source_ms": 3102.311800001189,
+     "total_ms": 3382.4308999901405,
+     "warm_query_pass_ms": 264.9661000032211
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 282.16729999985546,
+     "first_result_ms": 3527.196700000786,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1593.8,
+     "per_query_ms": {
+      "Q1": 282.15470000577625
+     },
+     "rows": 10000000,
+     "source_ms": 3245.04199999501,
+     "total_ms": 3527.2092999948654,
+     "warm_query_pass_ms": 263.24480000766926
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 274.78449999762233,
+     "first_result_ms": 3348.3296999911545,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1579.4,
+     "per_query_ms": {
+      "Q1": 274.75959999719635
+     },
+     "rows": 10000000,
+     "source_ms": 3073.570099993958,
+     "total_ms": 3348.3545999915805,
+     "warm_query_pass_ms": 275.0906000001123
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 279.61060000234284,
+     "first_result_ms": 3384.4238000019686,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1560.9,
+     "per_query_ms": {
+      "Q1": 279.60239999811165
+     },
+     "rows": 10000000,
+     "source_ms": 3104.821400003857,
+     "total_ms": 3384.4320000062,
+     "warm_query_pass_ms": 273.2328999991296
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 274.287500011269,
+     "first_result_ms": 3326.665199987474,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1565.2,
+     "per_query_ms": {
+      "Q1": 274.27879998867866
+     },
+     "rows": 10000000,
+     "source_ms": 3052.3863999987952,
+     "total_ms": 3326.6739000100642,
+     "warm_query_pass_ms": 270.4581999860238
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 291.2046999990707,
+     "first_result_ms": 3349.814100001822,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1593.0,
+     "per_query_ms": {
+      "Q1": 291.19640000863
+     },
+     "rows": 10000000,
+     "source_ms": 3058.617699993192,
+     "total_ms": 3349.822399992263,
+     "warm_query_pass_ms": 281.48520000104327
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 279.4501000025775,
+     "first_result_ms": 3282.4490000057267,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1577.9,
+     "per_query_ms": {
+      "Q1": 279.441599996062
+     },
+     "rows": 10000000,
+     "source_ms": 3003.0074000096647,
+     "total_ms": 3282.4575000122422,
+     "warm_query_pass_ms": 280.26140001020394
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 274.4264000066323,
+     "first_result_ms": 3277.9822000011336,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1589.2,
+     "per_query_ms": {
+      "Q1": 274.4172999955481
+     },
+     "rows": 10000000,
+     "source_ms": 3003.5649000055855,
+     "total_ms": 3277.991300012218,
+     "warm_query_pass_ms": 278.3540999953402
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 277.9412000090815,
+     "first_result_ms": 3367.061400000239,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1588.4,
+     "per_query_ms": {
+      "Q1": 277.93219999875873
+     },
+     "rows": 10000000,
+     "source_ms": 3089.12920000148,
+     "total_ms": 3367.0704000105616,
+     "warm_query_pass_ms": 274.6947999985423
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 281.8804000125965,
+     "first_result_ms": 3248.935800002073,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1575.6,
+     "per_query_ms": {
+      "Q1": 281.8720000068424
+     },
+     "rows": 10000000,
+     "source_ms": 2967.0637999952305,
+     "total_ms": 3248.944200007827,
+     "warm_query_pass_ms": 273.0327000026591
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 280.725300006452,
+     "first_result_ms": 3417.30329998245,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1577.1,
+     "per_query_ms": {
+      "Q1": 280.71739998995326
+     },
+     "rows": 10000000,
+     "source_ms": 3136.5858999924967,
+     "total_ms": 3417.3111999989487,
+     "warm_query_pass_ms": 283.349499994074
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 281.2883000005968,
+     "first_result_ms": 3424.884199994267,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1591.3,
+     "per_query_ms": {
+      "Q1": 281.27999999560416
+     },
+     "rows": 10000000,
+     "source_ms": 3143.604199998663,
+     "total_ms": 3424.8924999992596,
+     "warm_query_pass_ms": 270.19880000443663
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 282.61720000591595,
+     "first_result_ms": 3396.2088999978732,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1577.2,
+     "per_query_ms": {
+      "Q1": 282.60859999863897
+     },
+     "rows": 10000000,
+     "source_ms": 3113.6002999992343,
+     "total_ms": 3396.21750000515,
+     "warm_query_pass_ms": 276.0205000085989
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 275.67740000085905,
+     "first_result_ms": 3268.0271999852266,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1583.1,
+     "per_query_ms": {
+      "Q1": 275.670099988929
+     },
+     "rows": 10000000,
+     "source_ms": 2992.3570999962976,
+     "total_ms": 3268.0344999971567,
+     "warm_query_pass_ms": 276.0266999976011
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 284.92029999324586,
+     "first_result_ms": 3429.561700002523,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1585.2,
+     "per_query_ms": {
+      "Q1": 284.9121000035666
+     },
+     "rows": 10000000,
+     "source_ms": 3144.6495999989565,
+     "total_ms": 3429.5698999922024,
+     "warm_query_pass_ms": 283.8324000040302
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "parquet:run",
+     "first_query_pass_ms": 283.7948999949731,
+     "first_result_ms": 3410.0513000012143,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1583.1,
+     "per_query_ms": {
+      "Q1": 283.7870999937877
+     },
+     "rows": 10000000,
+     "source_ms": 3126.2642000074266,
+     "total_ms": 3410.0591000023996,
+     "warm_query_pass_ms": 278.0258999991929
+    }
+   ],
+   "source_ms": 3066.093899993575,
+   "total_ms": 3349.0884999919217,
+   "warm_query_pass_ms": 274.8926999993273
+  },
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 2,
+   "build_ms": 10741.545400000177,
+   "bytes": 820001634,
+   "first_query_pass_ms": 735.1142000043183,
+   "first_result_ms": 3135.4096500072046,
+   "format": "arrow-ipc",
+   "nfs": null,
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1384.9,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 765.1244000007864,
+     "first_result_ms": 3316.739400004735,
+     "peak_rss_mb": 1384.9,
+     "source_ms": 2551.62250000285,
+     "total_ms": 3316.7469000036363,
+     "warm_query_pass_ms": 271.59519999986514
+    },
+    "10": {
+     "first_query_pass_ms": 744.8332999992999,
+     "first_result_ms": 3141.4068500016583,
+     "peak_rss_mb": 1384.9,
+     "source_ms": 2387.5659000041196,
+     "total_ms": 3141.4141499990365,
+     "warm_query_pass_ms": 270.4378499984159
+    },
+    "2": {
+     "first_query_pass_ms": 746.5792500006501,
+     "first_result_ms": 3210.9660000060103,
+     "peak_rss_mb": 1384.85,
+     "source_ms": 2464.394100003119,
+     "total_ms": 3210.973350003769,
+     "warm_query_pass_ms": 271.4047999979812
+    },
+    "20": {
+     "first_query_pass_ms": 735.1142000043183,
+     "first_result_ms": 3135.4096500072046,
+     "peak_rss_mb": 1384.9,
+     "source_ms": 2391.3950500063947,
+     "total_ms": 3135.4168000034406,
+     "warm_query_pass_ms": 270.73224999185186
+    },
+    "5": {
+     "first_query_pass_ms": 729.4161000027088,
+     "first_result_ms": 3105.1926000072854,
+     "peak_rss_mb": 1384.9,
+     "source_ms": 2377.1657000033883,
+     "total_ms": 3105.199800003902,
+     "warm_query_pass_ms": 266.1043999978574
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 765.1244000007864,
+     "first_result_ms": 3316.739400004735,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.9,
+     "per_query_ms": {
+      "Q1": 765.1169000018854
+     },
+     "rows": 10000000,
+     "source_ms": 2551.62250000285,
+     "total_ms": 3316.7469000036363,
+     "warm_query_pass_ms": 271.59519999986514
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 728.0341000005137,
+     "first_result_ms": 3105.1926000072854,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.8,
+     "per_query_ms": {
+      "Q1": 728.026900003897
+     },
+     "rows": 10000000,
+     "source_ms": 2377.1657000033883,
+     "total_ms": 3105.199800003902,
+     "warm_query_pass_ms": 271.2143999960972
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 744.4138999999268,
+     "first_result_ms": 3143.238000004203,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.8,
+     "per_query_ms": {
+      "Q1": 744.4066000025487
+     },
+     "rows": 10000000,
+     "source_ms": 2398.8314000016544,
+     "total_ms": 3143.245300001581,
+     "warm_query_pass_ms": 261.6844000003766
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 714.8450999957277,
+     "first_result_ms": 3024.848999993992,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.9,
+     "per_query_ms": {
+      "Q1": 714.8205999983475
+     },
+     "rows": 10000000,
+     "source_ms": 2310.0283999956446,
+     "total_ms": 3024.8734999913722,
+     "warm_query_pass_ms": 264.25490000110585
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 729.4161000027088,
+     "first_result_ms": 3083.1083000230137,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.9,
+     "per_query_ms": {
+      "Q1": 729.4078000122681
+     },
+     "rows": 10000000,
+     "source_ms": 2353.7005000107456,
+     "total_ms": 3083.1166000134544,
+     "warm_query_pass_ms": 266.1043999978574
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 765.2264999924228,
+     "first_result_ms": 3158.7911999959033,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.1,
+     "per_query_ms": {
+      "Q1": 765.218399988953
+     },
+     "rows": 10000000,
+     "source_ms": 2393.5728000069503,
+     "total_ms": 3158.799299999373,
+     "warm_query_pass_ms": 264.5678999979282
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 746.8040999956429,
+     "first_result_ms": 3140.6903000024613,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.9,
+     "per_query_ms": {
+      "Q1": 746.797300002072
+     },
+     "rows": 10000000,
+     "source_ms": 2393.8930000003893,
+     "total_ms": 3140.697099996032,
+     "warm_query_pass_ms": 282.1536000119522
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 745.252699998673,
+     "first_result_ms": 3110.7527000131086,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.8,
+     "per_query_ms": {
+      "Q1": 745.2459000051022
+     },
+     "rows": 10000000,
+     "source_ms": 2365.5068000080064,
+     "total_ms": 3110.7595000066794,
+     "warm_query_pass_ms": 271.33750000211876
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 760.5722000007518,
+     "first_result_ms": 3142.1234000008553,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.0,
+     "per_query_ms": {
+      "Q1": 760.5643999995664
+     },
+     "rows": 10000000,
+     "source_ms": 2381.559000001289,
+     "total_ms": 3142.1312000020407,
+     "warm_query_pass_ms": 269.7807000076864
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 722.6278000016464,
+     "first_result_ms": 3164.354500011541,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.0,
+     "per_query_ms": {
+      "Q1": 722.6208000065526
+     },
+     "rows": 10000000,
+     "source_ms": 2441.7337000049883,
+     "total_ms": 3164.3615000066347,
+     "warm_query_pass_ms": 271.09499998914544
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 729.9357000010787,
+     "first_result_ms": 3104.7405999997864,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.1,
+     "per_query_ms": {
+      "Q1": 729.9287000059849
+     },
+     "rows": 10000000,
+     "source_ms": 2374.8118999938015,
+     "total_ms": 3104.74759999488,
+     "warm_query_pass_ms": 264.796599993133
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 714.0539000101853,
+     "first_result_ms": 3144.9205000099028,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.0,
+     "per_query_ms": {
+      "Q1": 714.0470000013011
+     },
+     "rows": 10000000,
+     "source_ms": 2430.8735000086017,
+     "total_ms": 3144.927400018787,
+     "warm_query_pass_ms": 270.3694999945583
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 740.2927000075579,
+     "first_result_ms": 3130.129000011948,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.1,
+     "per_query_ms": {
+      "Q1": 740.2852000086568
+     },
+     "rows": 10000000,
+     "source_ms": 2389.843800003291,
+     "total_ms": 3130.136500010849,
+     "warm_query_pass_ms": 271.97950000118
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 721.3341000024229,
+     "first_result_ms": 3128.109900004347,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.1,
+     "per_query_ms": {
+      "Q1": 721.3272000080906
+     },
+     "rows": 10000000,
+     "source_ms": 2406.7826999962563,
+     "total_ms": 3128.116799998679,
+     "warm_query_pass_ms": 272.84800000779796
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 713.1179999996675,
+     "first_result_ms": 3068.5470000025816,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.8,
+     "per_query_ms": {
+      "Q1": 713.1114000076195
+     },
+     "rows": 10000000,
+     "source_ms": 2355.435599994962,
+     "total_ms": 3068.5535999946296,
+     "warm_query_pass_ms": 265.9821999986889
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 761.3133000122616,
+     "first_result_ms": 3153.4445000143023,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.8,
+     "per_query_ms": {
+      "Q1": 761.3056000118377
+     },
+     "rows": 10000000,
+     "source_ms": 2392.1389000024647,
+     "total_ms": 3153.4522000147263,
+     "warm_query_pass_ms": 274.13679999881424
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 751.3848999951733,
+     "first_result_ms": 3142.028600021149,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.1,
+     "per_query_ms": {
+      "Q1": 751.3774000108242
+     },
+     "rows": 10000000,
+     "source_ms": 2390.651200010325,
+     "total_ms": 3142.036100005498,
+     "warm_query_pass_ms": 317.8903999942122
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 719.6855999936815,
+     "first_result_ms": 3123.7862999987556,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1385.0,
+     "per_query_ms": {
+      "Q1": 719.6785999985877
+     },
+     "rows": 10000000,
+     "source_ms": 2404.107700000168,
+     "total_ms": 3123.7932999938494,
+     "warm_query_pass_ms": 258.65129999874625
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 714.1781000100309,
+     "first_result_ms": 3074.192399988533,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.6,
+     "per_query_ms": {
+      "Q1": 714.1713000019081
+     },
+     "rows": 10000000,
+     "source_ms": 2360.021099986625,
+     "total_ms": 3074.199199996656,
+     "warm_query_pass_ms": 266.73719999962486
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "arrow-ipc:run",
+     "first_query_pass_ms": 746.8573000078322,
+     "first_result_ms": 3165.753699999186,
+     "nfs": null,
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": null,
+     "peak_rss_mb": 1384.8,
+     "per_query_ms": {
+      "Q1": 746.8496999936178
+     },
+     "rows": 10000000,
+     "source_ms": 2418.9040000055684,
+     "total_ms": 3165.7613000134006,
+     "warm_query_pass_ms": 272.1707000018796
+    }
+   ],
+   "source_ms": 2391.3950500063947,
+   "total_ms": 3135.4168000034406,
+   "warm_query_pass_ms": 270.73224999185186
+  },
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 2,
+   "build_ms": 9491.223000004538,
+   "bytes": 600339844,
+   "first_query_pass_ms": 796.2169499951415,
+   "first_result_ms": 1783.197349999682,
+   "format": "nfs-fast",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 606310668,
+    "materialized_pages": 0,
+    "zero_copy_pages": 813
+   },
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1338.3,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 828.4651000140002,
+     "first_result_ms": 1865.7978999981424,
+     "peak_rss_mb": 1338.2,
+     "source_ms": 1037.340499999118,
+     "total_ms": 1865.8056000131182,
+     "warm_query_pass_ms": 322.4564999982249
+    },
+    "10": {
+     "first_query_pass_ms": 802.3114999959944,
+     "first_result_ms": 1789.1094500082545,
+     "peak_rss_mb": 1338.3,
+     "source_ms": 987.59710000013,
+     "total_ms": 1789.1167500056326,
+     "warm_query_pass_ms": 318.56545000482583
+    },
+    "2": {
+     "first_query_pass_ms": 817.114200006472,
+     "first_result_ms": 1856.321499995829,
+     "peak_rss_mb": 1338.2,
+     "source_ms": 1039.21519999858,
+     "total_ms": 1856.3294000050519,
+     "warm_query_pass_ms": 314.0856999962125
+    },
+    "20": {
+     "first_query_pass_ms": 796.2169499951415,
+     "first_result_ms": 1783.197349999682,
+     "peak_rss_mb": 1338.3,
+     "source_ms": 990.028500003973,
+     "total_ms": 1783.2051000077627,
+     "warm_query_pass_ms": 321.42000000021653
+    },
+    "5": {
+     "first_query_pass_ms": 805.7632999989437,
+     "first_result_ms": 1791.6652000130853,
+     "peak_rss_mb": 1338.3,
+     "source_ms": 988.8305000058608,
+     "total_ms": 1791.672200008179,
+     "warm_query_pass_ms": 320.1009000040358
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 828.4651000140002,
+     "first_result_ms": 1865.7978999981424,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.2,
+     "per_query_ms": {
+      "Q1": 828.4573999990243
+     },
+     "rows": 10000000,
+     "source_ms": 1037.340499999118,
+     "total_ms": 1865.8056000131182,
+     "warm_query_pass_ms": 322.4564999982249
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 805.7632999989437,
+     "first_result_ms": 1846.8450999935158,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.2,
+     "per_query_ms": {
+      "Q1": 805.755199995474
+     },
+     "rows": 10000000,
+     "source_ms": 1041.0898999980418,
+     "total_ms": 1846.8531999969855,
+     "warm_query_pass_ms": 305.7148999942001
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 776.1470999976154,
+     "first_result_ms": 1764.9708000099054,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 776.1403000040445
+     },
+     "rows": 10000000,
+     "source_ms": 988.8305000058608,
+     "total_ms": 1764.9776000034763,
+     "warm_query_pass_ms": 317.0300000056159
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 786.9034000032116,
+     "first_result_ms": 1770.9406000067247,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.6,
+     "per_query_ms": {
+      "Q1": 786.8956000020262
+     },
+     "rows": 10000000,
+     "source_ms": 984.0450000046985,
+     "total_ms": 1770.94840000791,
+     "warm_query_pass_ms": 326.0328999895137
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 810.8109000022523,
+     "first_result_ms": 1791.6652000130853,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 810.8039000071585
+     },
+     "rows": 10000000,
+     "source_ms": 980.8613000059268,
+     "total_ms": 1791.672200008179,
+     "warm_query_pass_ms": 320.1009000040358
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 775.6519999966258,
+     "first_result_ms": 1762.0085999951698,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.4,
+     "per_query_ms": {
+      "Q1": 775.6449000007706
+     },
+     "rows": 10000000,
+     "source_ms": 986.3636999943992,
+     "total_ms": 1762.015699991025,
+     "warm_query_pass_ms": 307.1064999967348
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 798.8596999930451,
+     "first_result_ms": 1803.357299984782,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 798.8516999903368
+     },
+     "rows": 10000000,
+     "source_ms": 1004.5055999944452,
+     "total_ms": 1803.3652999874903,
+     "warm_query_pass_ms": 309.9599999986822
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 807.2006000002148,
+     "first_result_ms": 1786.5537000034237,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 807.1930000005523
+     },
+     "rows": 10000000,
+     "source_ms": 979.3607000028715,
+     "total_ms": 1786.5613000030862,
+     "warm_query_pass_ms": 324.53239998721983
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 814.4961000070907,
+     "first_result_ms": 1953.0897999939043,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 814.4879999890691
+     },
+     "rows": 10000000,
+     "source_ms": 1138.6018000048352,
+     "total_ms": 1953.097900011926,
+     "warm_query_pass_ms": 323.11750001099426
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 793.5741999972379,
+     "first_result_ms": 1769.9888999923132,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 793.5670000006212
+     },
+     "rows": 10000000,
+     "source_ms": 976.421899991692,
+     "total_ms": 1769.99609998893,
+     "warm_query_pass_ms": 310.4304000007687
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 781.8331000016769,
+     "first_result_ms": 1767.0389999984764,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 781.8248999974458
+     },
+     "rows": 10000000,
+     "source_ms": 985.2141000010306,
+     "total_ms": 1767.0472000027075,
+     "warm_query_pass_ms": 311.97949999477714
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 779.4596999883652,
+     "first_result_ms": 1774.771199998213,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 779.452200004016
+     },
+     "rows": 10000000,
+     "source_ms": 995.3189999941969,
+     "total_ms": 1774.778699982562,
+     "warm_query_pass_ms": 315.2324000111548
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 802.83369999961,
+     "first_result_ms": 1902.606999996351,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.4,
+     "per_query_ms": {
+      "Q1": 802.8263000014704
+     },
+     "rows": 10000000,
+     "source_ms": 1099.7806999948807,
+     "total_ms": 1902.6143999944907,
+     "warm_query_pass_ms": 315.26540000049863
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 764.8862000060035,
+     "first_result_ms": 1750.7486999966204,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 764.8775999987265
+     },
+     "rows": 10000000,
+     "source_ms": 985.8710999978939,
+     "total_ms": 1750.7573000038974,
+     "warm_query_pass_ms": 320.38350000220817
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 813.2536000048276,
+     "first_result_ms": 1779.8409999959404,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.7,
+     "per_query_ms": {
+      "Q1": 813.2456999883289
+     },
+     "rows": 10000000,
+     "source_ms": 966.5953000076115,
+     "total_ms": 1779.8489000124391,
+     "warm_query_pass_ms": 327.1571000077529
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 787.4564999947324,
+     "first_result_ms": 1778.6754999979166,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.6,
+     "per_query_ms": {
+      "Q1": 787.4489999958314
+     },
+     "rows": 10000000,
+     "source_ms": 991.2265000020852,
+     "total_ms": 1778.6829999968177,
+     "warm_query_pass_ms": 324.47449999745004
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 784.3313999910606,
+     "first_result_ms": 1797.9546999995364,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.5,
+     "per_query_ms": {
+      "Q1": 784.3232000013813
+     },
+     "rows": 10000000,
+     "source_ms": 1013.631499998155,
+     "total_ms": 1797.9628999892157,
+     "warm_query_pass_ms": 324.41849999304395
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 799.3598000030033,
+     "first_result_ms": 1863.0916000111029,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.3,
+     "per_query_ms": {
+      "Q1": 799.3362999986857
+     },
+     "rows": 10000000,
+     "source_ms": 1063.7553000124171,
+     "total_ms": 1863.1151000154205,
+     "warm_query_pass_ms": 346.43920000235084
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 820.2954000007594,
+     "first_result_ms": 1840.8686000184389,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.6,
+     "per_query_ms": {
+      "Q1": 820.2876000141259
+     },
+     "rows": 10000000,
+     "source_ms": 1020.581000004313,
+     "total_ms": 1840.8764000050724,
+     "warm_query_pass_ms": 326.68050000211224
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-fast:run",
+     "first_query_pass_ms": 783.7725999997929,
+     "first_result_ms": 1771.2500999914482,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 606310668,
+      "materialized_pages": 0,
+      "zero_copy_pages": 813
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 813,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1338.1,
+     "per_query_ms": {
+      "Q1": 783.7645999970846
+     },
+     "rows": 10000000,
+     "source_ms": 987.4854999943636,
+     "total_ms": 1771.2580999941565,
+     "warm_query_pass_ms": 322.4772999965353
+    }
+   ],
+   "source_ms": 990.028500003973,
+   "total_ms": 1783.2051000077627,
+   "warm_query_pass_ms": 321.42000000021653
+  },
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 3,
+   "build_ms": 12368.448799999896,
+   "bytes": 145991533,
+   "first_query_pass_ms": 774.1849000012735,
+   "first_result_ms": 3455.672649994085,
+   "format": "nfs-compact",
+   "nfs": {
+    "bytes_decompressed": 600160908,
+    "bytes_materialized": 1200160908,
+    "bytes_read": 145956908,
+    "materialized_pages": 1162,
+    "zero_copy_pages": 0
+   },
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1210.1,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 809.7921000007773,
+     "first_result_ms": 3615.321799996309,
+     "peak_rss_mb": 1209.9,
+     "source_ms": 2805.536799991387,
+     "total_ms": 3615.328899992164,
+     "warm_query_pass_ms": 315.1699999871198
+    },
+    "10": {
+     "first_query_pass_ms": 791.8915999980527,
+     "first_result_ms": 3534.8289999965345,
+     "peak_rss_mb": 1210.0,
+     "source_ms": 2732.1335499946144,
+     "total_ms": 3534.836449995055,
+     "warm_query_pass_ms": 316.9955499979551
+    },
+    "2": {
+     "first_query_pass_ms": 803.9186499954667,
+     "first_result_ms": 3649.3661999920732,
+     "peak_rss_mb": 1210.0,
+     "source_ms": 2845.4548999943654,
+     "total_ms": 3649.373549989832,
+     "warm_query_pass_ms": 314.2514999926789
+    },
+    "20": {
+     "first_query_pass_ms": 774.1849000012735,
+     "first_result_ms": 3455.672649994085,
+     "peak_rss_mb": 1210.1,
+     "source_ms": 2695.097549993079,
+     "total_ms": 3455.6877499999246,
+     "warm_query_pass_ms": 314.27104999602307
+    },
+    "5": {
+     "first_query_pass_ms": 809.7921000007773,
+     "first_result_ms": 3620.1557999884244,
+     "peak_rss_mb": 1210.0,
+     "source_ms": 2797.2693000047,
+     "total_ms": 3620.165199987241,
+     "warm_query_pass_ms": 315.1699999871198
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 809.7921000007773,
+     "first_result_ms": 3615.321799996309,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1209.9,
+     "per_query_ms": {
+      "Q1": 809.785000004922
+     },
+     "rows": 10000000,
+     "source_ms": 2805.536799991387,
+     "total_ms": 3615.328899992164,
+     "warm_query_pass_ms": 315.1699999871198
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 798.0451999901561,
+     "first_result_ms": 3683.4105999878375,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 798.0375999904936
+     },
+     "rows": 10000000,
+     "source_ms": 2885.372999997344,
+     "total_ms": 3683.4181999875,
+     "warm_query_pass_ms": 313.33299999823794
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 779.5811999967555,
+     "first_result_ms": 3454.33619999676,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1209.9,
+     "per_query_ms": {
+      "Q1": 779.5733999955701
+     },
+     "rows": 10000000,
+     "source_ms": 2674.76280000119,
+     "total_ms": 3454.3439999979455,
+     "warm_query_pass_ms": 313.07180000294466
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 830.6608999992022,
+     "first_result_ms": 3620.1557999884244,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.0,
+     "per_query_ms": {
+      "Q1": 830.6515000003856
+     },
+     "rows": 10000000,
+     "source_ms": 2789.504299988039,
+     "total_ms": 3620.165199987241,
+     "warm_query_pass_ms": 326.6377999971155
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 826.0780000127852,
+     "first_result_ms": 3623.339300000225,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.2,
+     "per_query_ms": {
+      "Q1": 826.069999995525
+     },
+     "rows": 10000000,
+     "source_ms": 2797.2693000047,
+     "total_ms": 3623.3473000174854,
+     "warm_query_pass_ms": 322.50460000068415
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 825.2500999951735,
+     "first_result_ms": 3681.1518000176875,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 825.2421000070171
+     },
+     "rows": 10000000,
+     "source_ms": 2855.9097000106703,
+     "total_ms": 3681.159800005844,
+     "warm_query_pass_ms": 317.4047999928007
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 770.413299993379,
+     "first_result_ms": 3429.1073999920627,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.0,
+     "per_query_ms": {
+      "Q1": 770.4064999998081
+     },
+     "rows": 10000000,
+     "source_ms": 2658.7008999922546,
+     "total_ms": 3429.1141999856336,
+     "warm_query_pass_ms": 316.5863000031095
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 771.1137000005692,
+     "first_result_ms": 3444.200700003421,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.0,
+     "per_query_ms": {
+      "Q1": 771.1065000039525
+     },
+     "rows": 10000000,
+     "source_ms": 2673.0941999994684,
+     "total_ms": 3444.2079000000376,
+     "warm_query_pass_ms": 324.8637999931816
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 785.7380000059493,
+     "first_result_ms": 3403.8188999838894,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1209.9,
+     "per_query_ms": {
+      "Q1": 785.7298999879276
+     },
+     "rows": 10000000,
+     "source_ms": 2618.088999995962,
+     "total_ms": 3403.827000001911,
+     "warm_query_pass_ms": 311.94410000171047
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 777.2561000019778,
+     "first_result_ms": 3419.754400019883,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.0,
+     "per_query_ms": {
+      "Q1": 777.2479000122985
+     },
+     "rows": 10000000,
+     "source_ms": 2642.5065000075847,
+     "total_ms": 3419.7626000095624,
+     "warm_query_pass_ms": 318.3175000012852
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 753.4154000022681,
+     "first_result_ms": 3476.8322000163607,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 753.4087000094587
+     },
+     "rows": 10000000,
+     "source_ms": 2723.423500006902,
+     "total_ms": 3476.83890000917,
+     "warm_query_pass_ms": 310.2173000079347
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 767.114300004323,
+     "first_result_ms": 3429.115399994771,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.0,
+     "per_query_ms": {
+      "Q1": 767.1070999931544
+     },
+     "rows": 10000000,
+     "source_ms": 2662.0083000016166,
+     "total_ms": 3429.1226000059396,
+     "warm_query_pass_ms": 309.23230000189506
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 754.4798000017181,
+     "first_result_ms": 3451.4219999837223,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.2,
+     "per_query_ms": {
+      "Q1": 754.4731999951182
+     },
+     "rows": 10000000,
+     "source_ms": 2696.948799988604,
+     "total_ms": 3451.4285999903223,
+     "warm_query_pass_ms": 308.16429998958483
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 757.9974999971455,
+     "first_result_ms": 3433.8269000145374,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.3,
+     "per_query_ms": {
+      "Q1": 757.9907000035746
+     },
+     "rows": 10000000,
+     "source_ms": 2675.836200010963,
+     "total_ms": 3433.8337000081083,
+     "warm_query_pass_ms": 303.1465000094613
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 804.716600003303,
+     "first_result_ms": 3446.8442000070354,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.2,
+     "per_query_ms": {
+      "Q1": 804.709100004402
+     },
+     "rows": 10000000,
+     "source_ms": 2642.1351000026334,
+     "total_ms": 3446.8517000059364,
+     "warm_query_pass_ms": 315.3809000068577
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 761.8211999943014,
+     "first_result_ms": 3390.268900009687,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 761.8140999984462
+     },
+     "rows": 10000000,
+     "source_ms": 2628.454800011241,
+     "total_ms": 3390.2760000055423,
+     "warm_query_pass_ms": 310.79510001291055
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 760.5621000111569,
+     "first_result_ms": 3457.00909999141,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 760.5397000006633
+     },
+     "rows": 10000000,
+     "source_ms": 2696.4693999907468,
+     "total_ms": 3457.0315000019036,
+     "warm_query_pass_ms": 316.11070000508334
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 759.5787000027485,
+     "first_result_ms": 3527.990200003842,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 759.5708000008017
+     },
+     "rows": 10000000,
+     "source_ms": 2768.41940000304,
+     "total_ms": 3527.9981000057887,
+     "warm_query_pass_ms": 313.3721000049263
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 896.8413999973563,
+     "first_result_ms": 3628.830499990727,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.2,
+     "per_query_ms": {
+      "Q1": 896.8174999899929
+     },
+     "rows": 10000000,
+     "source_ms": 2732.013000000734,
+     "total_ms": 3628.8543999980902,
+     "warm_query_pass_ms": 321.3844000129029
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "nfs-compact:run",
+     "first_query_pass_ms": 768.5417000029702,
+     "first_result_ms": 3462.2597999987192,
+     "nfs": {
+      "bytes_decompressed": 600160908,
+      "bytes_materialized": 1200160908,
+      "bytes_read": 145956908,
+      "materialized_pages": 1162,
+      "zero_copy_pages": 0
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 64,
+      "cache_hits": 230,
+      "cache_misses": 583,
+      "cache_used": 66368512
+     },
+     "peak_rss_mb": 1210.1,
+     "per_query_ms": {
+      "Q1": 768.5341000033077
+     },
+     "rows": 10000000,
+     "source_ms": 2693.7256999954116,
+     "total_ms": 3462.2673999983817,
+     "warm_query_pass_ms": 312.04930000239983
+    }
+   ],
+   "source_ms": 2695.097549993079,
+   "total_ms": 3455.6877499999246,
+   "warm_query_pass_ms": 314.27104999602307
+  },
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 3,
+   "build_ms": 16181.892099994002,
+   "bytes": 600287857,
+   "first_query_pass_ms": 776.148650002142,
+   "first_result_ms": 3431.4525500085438,
+   "format": "cache-fast",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 600161812,
+    "materialized_pages": 0,
+    "zero_copy_pages": 585
+   },
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1258.3,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 806.4634000038495,
+     "first_result_ms": 3521.7779999948107,
+     "peak_rss_mb": 1258.3,
+     "source_ms": 2715.3225999936694,
+     "total_ms": 3521.785999997519,
+     "warm_query_pass_ms": 338.88509999087546
+    },
+    "10": {
+     "first_query_pass_ms": 781.3434500058065,
+     "first_result_ms": 3451.074950011389,
+     "peak_rss_mb": 1258.3,
+     "source_ms": 2683.6340999943786,
+     "total_ms": 3451.081850005721,
+     "warm_query_pass_ms": 314.75589999899967
+    },
+    "2": {
+     "first_query_pass_ms": 780.4590500018094,
+     "first_result_ms": 3487.6270000095246,
+     "peak_rss_mb": 1258.25,
+     "source_ms": 2707.1750500035705,
+     "total_ms": 3487.63410000538,
+     "warm_query_pass_ms": 325.0549499935005
+    },
+    "20": {
+     "first_query_pass_ms": 776.148650002142,
+     "first_result_ms": 3431.4525500085438,
+     "peak_rss_mb": 1258.3,
+     "source_ms": 2657.950550004898,
+     "total_ms": 3431.459850005922,
+     "warm_query_pass_ms": 313.34434999735095
+    },
+    "5": {
+     "first_query_pass_ms": 777.0120000059251,
+     "first_result_ms": 3453.4760000242386,
+     "peak_rss_mb": 1258.3,
+     "source_ms": 2699.0275000134716,
+     "total_ms": 3453.482200013241,
+     "warm_query_pass_ms": 313.4789999894565
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 806.4634000038495,
+     "first_result_ms": 3521.7779999948107,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 806.4554000011412
+     },
+     "rows": 10000000,
+     "source_ms": 2715.3225999936694,
+     "total_ms": 3521.785999997519,
+     "warm_query_pass_ms": 338.88509999087546
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 754.4546999997692,
+     "first_result_ms": 3453.4760000242386,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.2,
+     "per_query_ms": {
+      "Q1": 754.448500010767
+     },
+     "rows": 10000000,
+     "source_ms": 2699.0275000134716,
+     "total_ms": 3453.482200013241,
+     "warm_query_pass_ms": 311.2247999961255
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 771.4791000034893,
+     "first_result_ms": 3448.673899998539,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.6,
+     "per_query_ms": {
+      "Q1": 771.4715000038268
+     },
+     "rows": 10000000,
+     "source_ms": 2677.2023999947123,
+     "total_ms": 3448.6814999982016,
+     "warm_query_pass_ms": 313.2097000052454
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 777.0120000059251,
+     "first_result_ms": 3429.113200007123,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 777.0048999955179
+     },
+     "rows": 10000000,
+     "source_ms": 2652.108300011605,
+     "total_ms": 3429.12030001753,
+     "warm_query_pass_ms": 316.04169998900034
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 799.4510999997146,
+     "first_result_ms": 3540.649199989275,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 799.4440999900689
+     },
+     "rows": 10000000,
+     "source_ms": 2741.205099999206,
+     "total_ms": 3540.656199998921,
+     "warm_query_pass_ms": 313.4789999894565
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 793.7795000034384,
+     "first_result_ms": 3504.2294999875594,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.1,
+     "per_query_ms": {
+      "Q1": 793.7717999884626
+     },
+     "rows": 10000000,
+     "source_ms": 2710.457699999097,
+     "total_ms": 3504.2372000025352,
+     "warm_query_pass_ms": 315.35669999720994
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 785.674900005688,
+     "first_result_ms": 3419.719100013026,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 785.6676000083098
+     },
+     "rows": 10000000,
+     "source_ms": 2634.051500004716,
+     "total_ms": 3419.726400010404,
+     "warm_query_pass_ms": 312.4733999866294
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 842.4463000119431,
+     "first_result_ms": 3532.503199981875,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 842.4373999878298
+     },
+     "rows": 10000000,
+     "source_ms": 2690.065799994045,
+     "total_ms": 3532.512100005988,
+     "warm_query_pass_ms": 319.34580000233836
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 775.2852999983588,
+     "first_result_ms": 3425.182000020868,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 775.277200009441
+     },
+     "rows": 10000000,
+     "source_ms": 2649.904800011427,
+     "total_ms": 3425.190100009786,
+     "warm_query_pass_ms": 316.73449999652803
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 757.1197999932338,
+     "first_result_ms": 3387.841200004914,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 757.11279999814
+     },
+     "rows": 10000000,
+     "source_ms": 2630.728400006774,
+     "total_ms": 3387.8482000000076,
+     "warm_query_pass_ms": 314.1551000007894
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 791.9368000002578,
+     "first_result_ms": 3382.4156999908155,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 791.9295000028796
+     },
+     "rows": 10000000,
+     "source_ms": 2590.486199987936,
+     "total_ms": 3382.4229999881936,
+     "warm_query_pass_ms": 305.8741999993799
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 752.8597000055015,
+     "first_result_ms": 3358.1417000095826,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 752.8525000088848
+     },
+     "rows": 10000000,
+     "source_ms": 2605.2892000006977,
+     "total_ms": 3358.1489000061993,
+     "warm_query_pass_ms": 310.48590000136755
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 777.6381000003312,
+     "first_result_ms": 3430.3758000023663,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.0,
+     "per_query_ms": {
+      "Q1": 777.6305000006687
+     },
+     "rows": 10000000,
+     "source_ms": 2652.7453000016976,
+     "total_ms": 3430.383400002029,
+     "warm_query_pass_ms": 315.9592000010889
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 765.6537000002572,
+     "first_result_ms": 3416.531800015946,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.6,
+     "per_query_ms": {
+      "Q1": 765.646600004402
+     },
+     "rows": 10000000,
+     "source_ms": 2650.885200011544,
+     "total_ms": 3416.538900011801,
+     "warm_query_pass_ms": 309.2820000019856
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 781.7388999974355,
+     "first_result_ms": 3430.99870000151,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.2,
+     "per_query_ms": {
+      "Q1": 781.731299997773
+     },
+     "rows": 10000000,
+     "source_ms": 2649.267400003737,
+     "total_ms": 3431.0063000011723,
+     "warm_query_pass_ms": 314.60739999602083
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 761.9708999991417,
+     "first_result_ms": 3439.5298000017647,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 761.9630999979563
+     },
+     "rows": 10000000,
+     "source_ms": 2677.5667000038084,
+     "total_ms": 3439.53760000295,
+     "warm_query_pass_ms": 311.95660000958014
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 785.9314000088489,
+     "first_result_ms": 3483.4229000116466,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 785.9237000084249
+     },
+     "rows": 10000000,
+     "source_ms": 2697.4992000032216,
+     "total_ms": 3483.4306000120705,
+     "warm_query_pass_ms": 365.95710000256076
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 767.2638000076404,
+     "first_result_ms": 3519.996100003482,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 767.2564999957103
+     },
+     "rows": 10000000,
+     "source_ms": 2752.7396000077715,
+     "total_ms": 3520.003400015412,
+     "warm_query_pass_ms": 312.23100000352133
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 763.0989000026602,
+     "first_result_ms": 3375.0620000064373,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.2,
+     "per_query_ms": {
+      "Q1": 763.0763000051957
+     },
+     "rows": 10000000,
+     "source_ms": 2611.9857000012416,
+     "total_ms": 3375.084600003902,
+     "warm_query_pass_ms": 306.7092999990564
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-fast:run",
+     "first_query_pass_ms": 768.7576000025729,
+     "first_result_ms": 3431.9064000155777,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 768.7506000074791
+     },
+     "rows": 10000000,
+     "source_ms": 2663.1558000080986,
+     "total_ms": 3431.9134000106715,
+     "warm_query_pass_ms": 311.89420000009704
+    }
+   ],
+   "source_ms": 2657.950550004898,
+   "total_ms": 3431.459850005922,
+   "warm_query_pass_ms": 313.34434999735095
+  },
+  {
+   "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+   "breakeven_runs_vs_csv": 3,
+   "build_ms": 16181.892099994002,
+   "bytes": 600287857,
+   "first_query_pass_ms": 784.1706500039436,
+   "first_result_ms": 1535.569649997342,
+   "format": "cache-stat",
+   "nfs": {
+    "bytes_decompressed": 0,
+    "bytes_materialized": 0,
+    "bytes_read": 600161812,
+    "materialized_pages": 0,
+    "zero_copy_pages": 585
+   },
+   "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+   "peak_rss_mb": 1258.4,
+   "queries": [
+    "Q1"
+   ],
+   "repeat_sweep": {
+    "1": {
+     "first_query_pass_ms": 770.715199992992,
+     "first_result_ms": 1525.7795999932569,
+     "peak_rss_mb": 1258.4,
+     "source_ms": 755.0723000022117,
+     "total_ms": 1525.7874999952037,
+     "warm_query_pass_ms": 318.7801000021864
+    },
+    "10": {
+     "first_query_pass_ms": 786.0389000052237,
+     "first_result_ms": 1538.9823999867076,
+     "peak_rss_mb": 1258.4,
+     "source_ms": 753.1363500020234,
+     "total_ms": 1538.9988999959314,
+     "warm_query_pass_ms": 317.968050003401
+    },
+    "2": {
+     "first_query_pass_ms": 779.6564999953262,
+     "first_result_ms": 1524.4578499914496,
+     "peak_rss_mb": 1258.4,
+     "source_ms": 744.8087000011583,
+     "total_ms": 1524.4651999964844,
+     "warm_query_pass_ms": 316.1545000039041
+    },
+    "20": {
+     "first_query_pass_ms": 784.1706500039436,
+     "first_result_ms": 1535.569649997342,
+     "peak_rss_mb": 1258.4,
+     "source_ms": 751.451050004107,
+     "total_ms": 1535.5864500015741,
+     "warm_query_pass_ms": 316.45105000643525
+    },
+    "5": {
+     "first_query_pass_ms": 788.5977999976603,
+     "first_result_ms": 1534.1819000022952,
+     "peak_rss_mb": 1258.5,
+     "source_ms": 750.7091000006767,
+     "total_ms": 1534.1891000134638,
+     "warm_query_pass_ms": 318.7801000021864
+    }
+   },
+   "rows": 10000000,
+   "runs": [
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 770.715199992992,
+     "first_result_ms": 1525.7795999932569,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 770.7072999910451
+     },
+     "rows": 10000000,
+     "source_ms": 755.0723000022117,
+     "total_ms": 1525.7874999952037,
+     "warm_query_pass_ms": 318.7801000021864
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 788.5977999976603,
+     "first_result_ms": 1523.1360999896424,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 788.5909999895375
+     },
+     "rows": 10000000,
+     "source_ms": 734.5451000001049,
+     "total_ms": 1523.1428999977652,
+     "warm_query_pass_ms": 313.52890000562184
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 819.2490999936126,
+     "first_result_ms": 1563.7747000000672,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 819.2417999962345
+     },
+     "rows": 10000000,
+     "source_ms": 744.5329000038328,
+     "total_ms": 1563.7819999974454,
+     "warm_query_pass_ms": 320.03079999412876
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 783.4800000127871,
+     "first_result_ms": 1534.1819000022952,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 783.4728000016185
+     },
+     "rows": 10000000,
+     "source_ms": 750.7091000006767,
+     "total_ms": 1534.1891000134638,
+     "warm_query_pass_ms": 323.98729999840725
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 801.8236999923829,
+     "first_result_ms": 1553.0162999930326,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 801.8158999911975
+     },
+     "rows": 10000000,
+     "source_ms": 751.2004000018351,
+     "total_ms": 1553.024099994218,
+     "warm_query_pass_ms": 317.15600000461563
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 782.407200007583,
+     "first_result_ms": 1541.0073999810265,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 782.4005999864312
+     },
+     "rows": 10000000,
+     "source_ms": 758.6067999945953,
+     "total_ms": 1541.0140000021784,
+     "warm_query_pass_ms": 315.74610000825487
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 798.4422000008635,
+     "first_result_ms": 1558.9888999966206,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 798.432600000524
+     },
+     "rows": 10000000,
+     "source_ms": 760.5562999960966,
+     "total_ms": 1558.9984999969602,
+     "warm_query_pass_ms": 357.8128000081051
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 764.1992999997456,
+     "first_result_ms": 1492.9733000026317,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 764.1914999985602
+     },
+     "rows": 10000000,
+     "source_ms": 728.7818000040716,
+     "total_ms": 1492.9811000038171,
+     "warm_query_pass_ms": 312.2658000065712
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 832.5023999932455,
+     "first_result_ms": 1604.652999987593,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.2,
+     "per_query_ms": {
+      "Q1": 832.4935999989975
+     },
+     "rows": 10000000,
+     "source_ms": 772.1593999885954,
+     "total_ms": 1604.6617999818409,
+     "warm_query_pass_ms": 334.0870999963954
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 774.4003999978304,
+     "first_result_ms": 1536.9573999923887,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 774.3740000005346
+     },
+     "rows": 10000000,
+     "source_ms": 762.5833999918541,
+     "total_ms": 1536.9837999896845,
+     "warm_query_pass_ms": 310.24999999499414
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 773.2498999976087,
+     "first_result_ms": 1526.0772000037832,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.8,
+     "per_query_ms": {
+      "Q1": 773.2432000047993
+     },
+     "rows": 10000000,
+     "source_ms": 752.8339999989839,
+     "total_ms": 1526.0838999965927,
+     "warm_query_pass_ms": 313.29900000127964
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 763.7224000063725,
+     "first_result_ms": 1500.772400002461,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 763.7153999967268
+     },
+     "rows": 10000000,
+     "source_ms": 737.0570000057342,
+     "total_ms": 1500.7794000121066,
+     "warm_query_pass_ms": 315.0392999959877
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 762.0320999994874,
+     "first_result_ms": 1511.7556999903172,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.2,
+     "per_query_ms": {
+      "Q1": 762.0254999928875
+     },
+     "rows": 10000000,
+     "source_ms": 749.7301999974297,
+     "total_ms": 1511.7622999969171,
+     "warm_query_pass_ms": 308.1601000012597
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 806.0716000036336,
+     "first_result_ms": 1557.7651000057813,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.2,
+     "per_query_ms": {
+      "Q1": 806.0633999994025
+     },
+     "rows": 10000000,
+     "source_ms": 751.7017000063788,
+     "total_ms": 1557.7733000100125,
+     "warm_query_pass_ms": 333.3758999942802
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 836.8697999976575,
+     "first_result_ms": 1661.1304999969434,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 836.8610000034096
+     },
+     "rows": 10000000,
+     "source_ms": 824.2694999935338,
+     "total_ms": 1661.1392999911914,
+     "warm_query_pass_ms": 319.89889999385923
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 796.3343000010354,
+     "first_result_ms": 1567.8927000117255,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.5,
+     "per_query_ms": {
+      "Q1": 796.3270000036573
+     },
+     "rows": 10000000,
+     "source_ms": 771.5657000080682,
+     "total_ms": 1567.9000000091037,
+     "warm_query_pass_ms": 324.4335999916075
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 774.6104999969248,
+     "first_result_ms": 1505.2316999790492,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 774.5863999880385
+     },
+     "rows": 10000000,
+     "source_ms": 730.6452999910107,
+     "total_ms": 1505.2557999879355,
+     "warm_query_pass_ms": 318.316999997478
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 772.6087000046391,
+     "first_result_ms": 1500.5985000025248,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 772.600299998885
+     },
+     "rows": 10000000,
+     "source_ms": 727.9982000036398,
+     "total_ms": 1500.606900008279,
+     "warm_query_pass_ms": 313.5230999905616
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 784.8612999951001,
+     "first_result_ms": 1531.3618999934988,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.3,
+     "per_query_ms": {
+      "Q1": 784.8541999992449
+     },
+     "rows": 10000000,
+     "source_ms": 746.5076999942539,
+     "total_ms": 1531.368999989354,
+     "warm_query_pass_ms": 314.74359999992885
+    },
+    {
+     "answer_rows": 100,
+     "answer_sha": "94979d7ff9ff6db607f7346d78943060dd8fb22ef436408ada0cb798fc0a56e1",
+     "case": "cache-stat:run",
+     "first_query_pass_ms": 810.9067999903345,
+     "first_result_ms": 1568.302899991977,
+     "nfs": {
+      "bytes_decompressed": 0,
+      "bytes_materialized": 0,
+      "bytes_read": 600161812,
+      "materialized_pages": 0,
+      "zero_copy_pages": 585
+     },
+     "os_cache": "warm-os-cache (not measured cold): the OS file cache was NOT dropped; a fresh process is not a cold disk read",
+     "page_cache": {
+      "cache_bytes": 67108864,
+      "cache_entries": 0,
+      "cache_hits": 0,
+      "cache_misses": 585,
+      "cache_used": 0
+     },
+     "peak_rss_mb": 1258.4,
+     "per_query_ms": {
+      "Q1": 810.8997999952408
+     },
+     "rows": 10000000,
+     "source_ms": 757.4030999967363,
+     "total_ms": 1568.3098999870708,
+     "warm_query_pass_ms": 309.68530000245664
+    }
+   ],
+   "source_ms": 751.451050004107,
+   "total_ms": 1535.5864500015741,
+   "warm_query_pass_ms": 316.45105000643525
+  }
+ ],
+ "input": {
+  "queries": [
+   "Q1"
+  ],
+  "rows": 10000000,
+  "source": {
+   "csv": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s22_persistent_cache\\G1_10000000_1e2_0_0.csv",
+   "csv_bytes": 549194504,
+   "csv_sha256": "ec0258a619ad4f088e38f16a9992d19e3f677db97343b15b3b44d37bbaf2e728",
+   "fixture_rows": 1000000,
+   "fixture_source_csv_sha256": "178f04d2dfc3cedcd98384d795169bc57717967f9fbd44210d617a6bcecdce17",
+   "rows": 10000000
+  }
+ },
+ "note": "first_query_pass_ms is the cold-in-process pass; warm_query_pass_ms is a second pass. OS cache is warm for every format (files just written); no row claims a cold disk read. nfs counters come from the handle that served the run, never from a second idle handle.",
+ "repeat_sweep": {
+  "method": "nested: each point is the median over the first N of the measured runs; the raw runs are kept per format",
+  "points": [
+   1,
+   2,
+   5,
+   10,
+   20
+  ],
+  "runs_per_format": 20
+ },
+ "stage": "S22"
+}
