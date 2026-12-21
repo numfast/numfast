@@ -846,7 +846,38 @@ refused, no NumPy switch), `tests/fast/test_ops_lookup_hash_probe.py`
 (a required symbol made absent is a named error), and
 `numfast-native/ts/test/handshake.test.mjs` for the WASM side.
 
+## 16. Blocked execution and the compute-stage cache cover a named subset
+
+**PROVEN (S23).** `Chain.compile(block_rows=...)` executes a row-aligned
+time-series chain in blocks with a halo propagated over the DAG. It supports
+row-local ops, trailing windows (`rolling*`), `shift`, `ewm(adjust=False)`
+(exact prefix state carry) and mergeable `reduce`; a supported result is
+bit-identical to the full-array result. That exactness is qualified for
+`reduce`: `count` and `min`/`max` merge exactly (a NaN partial from an
+all-missing block is skipped, min/max follow the IEEE zero rule) but `sum`
+merges only on a provably integer lane -- a float `sum` is refused by name
+because block partials add in another association than the whole-array scan
+and the last bit can differ.
+
+It **refuses by name**, before executing anything: `filter`/`sort`/`gather`/
+`slice`/`group` (row-space changes), `expanding` (prefix-dependent),
+`ewm(adjust=True)` (history-dependent normalisation), `partition_by` windows
+(the preceding W-1 members of a partition may be arbitrarily far back in row
+distance, so a fixed row halo is not exact), `reduce` with
+mean/var/std/median, float `reduce(sum)`, and a source column the slicer cannot
+slice (only a 1-D numpy values array of the chain's length is sliced).
+`cumsum` is not blocked in v1 either.
+
+The persistent compute cache (`Chain.materialize` / `compile(cache=...)`)
+stores only whitelisted deterministic single-buffer stages of numeric, bool
+or timestamp dtype: TEXT results (dictionary sidecar), multi-buffer results
+(`groupby`), generator ops (`rng_*`) and source leaves are excluded with a
+reason (`kernel.alias["stage_registry"]()`). There is no Node/WASM or
+browser implementation of the stage cache; the NFS payload is readable by
+the independent JS reader, the cache lifecycle is not.
+
 ## Also true, not enumerated above
+
 
 * **NULL sort keys are supported and match pandas** (NULL last, input order).
   This is the opposite of what §5 used to say about `sort`, and it is pinned by

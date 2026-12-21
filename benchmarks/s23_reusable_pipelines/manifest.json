@@ -1,0 +1,35 @@
+{
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "input_generator": "s23-ticks-v1",
+ "input_note": "Sources are generated deterministically and pinned per workload (ticks.csv.pin.json); each result JSON records the CSV SHA-256 it was measured on. The NFS prepared file is regenerated whenever the CSV changes.",
+ "layers": [
+  "OS file cache (warm unless stated)",
+  "NFS page cache (per handle counters)",
+  "persistent dataset cache (NfsCache)",
+  "persistent compute cache (StageCache)",
+  "temporary RAM buffers (peak RSS)"
+ ],
+ "reproduce": {
+  "all": "python benchmarks/s23_reusable_pipelines/run_all.py",
+  "check": "python benchmarks/s23_reusable_pipelines/check.py --deep",
+  "w1": "python benchmarks/s23_reusable_pipelines/w1_repeated_analytics.py --rows 1000000 --repeats 1,2,5,10,20",
+  "w2": "python benchmarks/s23_reusable_pipelines/w2_rolling_ewm_pipeline.py --repeats 1,2,5,10,20",
+  "w3": "python benchmarks/s23_reusable_pipelines/w3_incremental_append.py",
+  "w4": "python benchmarks/s23_reusable_pipelines/w4_shared_queries.py"
+ },
+ "seed": 42,
+ "stage": "S23 - reusable compute pipelines and large time series",
+ "suite": "s23_reusable_pipelines"
+}

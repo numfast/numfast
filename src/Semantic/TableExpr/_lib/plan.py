@@ -72,6 +72,13 @@ TOOL_ALIAS = {
     # are different facts and only one of them is true.
     "gpu_capability": "gpu_capability",
     "format_error": "format_error",
+    # StageCache Extension (persistent reuse of compute-stage results).
+    "stage_plan": "stage_plan",
+    "stage_commit": "stage_commit",
+    "stage_report": "stage_report",
+    "stage_explain": "stage_explain",
+    "stage_blocks": "stage_blocks",
+    "stage_block_plan": "stage_block_plan",
 }
 
 # ir_map knows exactly these seven (nodes.py::_MAP_FNS); `abs`/`neg` are

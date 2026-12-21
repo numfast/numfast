@@ -63,8 +63,10 @@ keeps every row Kleene keeps. See OR_CONTRACT.md.
 """
 
 import bisect
+import json
 import re
 import threading
+import time
 import weakref
 from itertools import islice
 from operator import eq
@@ -670,11 +672,74 @@ def _resolve_needle_ranks(colname, sidecar, needles):
         rank[v] = i
     return sorted({rank[n] for n in needles if n in rank})
 
+#: Stage-cache policies understood by compile(cache=...).
+_STAGE_POLICIES = ("off", "explicit", "auto", "all", "read")
+
+#: Conservative automatic-policy thresholds (the StageCache Extension owns
+#: the same defaults; passed explicitly so the chain does not import them).
+_STAGE_MIN_ROWS = 65536
+_STAGE_MIN_BYTES = 1 << 20
+
+
+def _stage_cache_spec(cache, cache_dir, policy, verify, max_bytes, min_rows,
+                      min_bytes):
+    """Normalize compile(cache=...) into one spec dict, or None for off."""
+    read = write = True
+    if isinstance(cache, dict):
+        d = dict(cache)
+        enabled = bool(d.get("enabled", True))
+        cache_dir = d.get("dir", cache_dir)
+        policy = d.get("policy", policy)
+        verify = d.get("verify", verify)
+        max_bytes = d.get("max_bytes", max_bytes)
+        min_rows = d.get("min_rows", min_rows)
+        min_bytes = d.get("min_bytes", min_bytes)
+        read = bool(d.get("read", True))
+        write = bool(d.get("write", True))
+    elif cache is None or cache is False:
+        enabled = False
+    elif cache is True:
+        enabled = True
+    elif isinstance(cache, str):
+        enabled = True
+        cache_dir = cache
+    else:
+        raise plan.fail(
+            "compile",
+            f"cache= must be None, a bool, a path or a dict, got "
+            f"{type(cache).__name__}.",
+            "compile(cache=True) or compile(cache='/path/to/cache')")
+    if not enabled or policy == "off":
+        return None
+    if policy not in _STAGE_POLICIES:
+        raise plan.fail(
+            "compile", f"cache policy must be one of {_STAGE_POLICIES}, "
+            f"got {policy!r}.", "compile(cache=True, policy='auto')")
+    if verify not in ("manifest", "payload"):
+        raise plan.fail(
+            "compile", f"verify must be 'manifest' or 'payload', got "
+            f"{verify!r}.",
+            "verify='payload' re-hashes every reused payload")
+    if policy == "read":
+        write = False
+    return {
+        "dir": cache_dir,
+        "policy": policy,
+        "verify": verify,
+        "max_bytes": max_bytes,
+        "read": read,
+        "write": write,
+        "min_rows": _STAGE_MIN_ROWS if min_rows is None else int(min_rows),
+        "min_bytes": _STAGE_MIN_BYTES if min_bytes is None else int(min_bytes),
+    }
+
+
 class Chain:
     """Lazy query chain over one IR node per column."""
 
     def __init__(self, kernel, cols, nrows, jobs=None, pending=None, seq=0,
-                 bufs=None, memo=None, space=0, emitted=None, sidecars=None):
+                 bufs=None, memo=None, space=0, emitted=None, sidecars=None,
+                 materialize=None, cache=None, cache_report=None):
         self._kernel = kernel
         self._cols = dict(cols)
         self._order = list(self._cols)
@@ -698,6 +763,17 @@ class Chain:
         # dictionary the moment it is derived. Keyed by the EFFECTIVE node
         # name `_emit` returned, shared across spawns like the memo.
         self._sidecars = sidecars if sidecars is not None else {}
+        # node name -> declared logical dtype of stages the caller marked for
+        # materialization (Chain.materialize). Copied per branch in _spawn.
+        self._materialize = dict(materialize or {})
+        # Persistent compute-cache spec (None = plain in-process execution),
+        # set by compile(cache=...). Inherited by spawned children so a
+        # group() carry chain executes under the same policy.
+        self._cache = cache
+        # Diagnostic report of the last cached execution (planner.report).
+        self._cache_report = cache_report
+        # Diagnostic report of the last blocked execution (blocks.execute).
+        self._block_report = None
 
     # -- construction ---------------------------------------------------
     @classmethod
@@ -768,7 +844,9 @@ class Chain:
         return Chain(self._kernel, cols, self._n if nrows is None else nrows,
                      self._jobs, pending, self._seq, self._bufs, self._memo,
                      self._space + 1 if new_space else self._space,
-                     self._emitted, self._sidecars)
+                     self._emitted, self._sidecars,
+                     dict(self._materialize), self._cache,
+                     self._cache_report)
 
     def _col(self, name, op="query"):
         col = self._cols.get(name)
@@ -883,8 +961,157 @@ class Chain:
 
     def _buffers(self):
         if self._bufs is None:
-            self._bufs = plan.buffers_of(self._jobs)
+            if self._cache is not None:
+                self._bufs = self._buffers_through_cache()
+            else:
+                self._bufs = plan.buffers_of(self._jobs)
         return self._bufs
+
+    def _stage_inputs(self):
+        """(roots, targets, dtypes) of this chain for a stage-cache plan."""
+        dtypes = {}
+        for name in self._order:
+            col = self._cols[name]
+            if col.node is not None and col.dtype:
+                dtypes[col.node] = col.dtype
+        for node, dtype in self._materialize.items():
+            dtypes.setdefault(node, dtype)
+        roots = [self._cols[n].node for n in self._order
+                 if self._cols[n].node is not None]
+        return roots, sorted(self._materialize), dtypes
+
+    def _buffers_through_cache(self):
+        """Execute jobs[] under the persistent stage-cache plan.
+
+        The plan (StageCache Extension) maps content identities to entries,
+        drops every job that a reused stage makes dead and names the hit
+        buffers to inject. Execution itself is unchanged: the remaining jobs
+        go through the same one Planner call as always. Cache failures never
+        fail the query -- the plan records them and the result stands.
+        """
+        spec = self._cache
+        roots, targets, dtypes = self._stage_inputs()
+        res = plan.tool("stage_plan")(
+            self._jobs, roots=roots, targets=targets,
+            dtypes=dtypes, nrows=self._n,
+            cache_dir=spec["dir"], policy=spec["policy"],
+            verify_data=spec["verify"] == "payload",
+            max_bytes=spec["max_bytes"],
+            read=spec["read"], write=spec["write"],
+            min_rows=spec["min_rows"], min_bytes=spec["min_bytes"])
+        t0 = time.perf_counter()
+        # A reused stage still has to exist as a source node: kept jobs that
+        # consume it name it as an input, and a graph with a dangling input
+        # is not executable. It replaces its own job at the same position
+        # (topological order is preserved); its buffer comes from the entry,
+        # not from the driver.
+        inj_at = {inj["index"]: inj for inj in res["injections"]}
+        keep_set = set(res["keep"])
+        kept = []
+        for i, job in enumerate(self._jobs):
+            inj = inj_at.get(i)
+            if inj is not None:
+                kept.append(plan.node("series", inj["out"], inj["values"],
+                                      inj["dtype"], inj["validity"]))
+            elif i in keep_set:
+                kept.append(job)
+        bufs = plan.buffers_of(kept) if kept else {}
+        exec_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        for inj in res["injections"]:
+            bufs[inj["out"]] = inj["values"]
+            if inj["validity"] is not None:
+                bufs[inj["out"] + "#validity"] = inj["validity"]
+        commit = plan.tool("stage_commit")(res, bufs,
+                                           cache_dir=spec["dir"],
+                                           max_bytes=spec["max_bytes"])
+        rep = plan.tool("stage_report")(res, commit)
+        rep["elapsed_ms"]["execute"] = exec_ms
+        self._cache_report = rep
+        return bufs
+
+    def stage_dependencies(self, cache_dir=None, policy="auto"):
+        """Read-only: which stages of this chain are reusable right now.
+
+        Plans against the cache without executing, reading payloads or
+        touching usage counters; returns the same report shape as
+        cache_report() with manifest-level hits (``hit-manifest``).
+        """
+        roots, targets, dtypes = self._stage_inputs()
+        res = plan.tool("stage_plan")(
+            self._jobs, roots=roots, targets=targets, dtypes=dtypes,
+            nrows=self._n, cache_dir=cache_dir, policy=policy,
+            read=True, write=False, dry=True)
+        return plan.tool("stage_report")(res, None)
+
+    def cache_report(self):
+        """Diagnostic report of the last cached execution, or None.
+        Stages carry ``state`` (hit / miss / written / reused-concurrent /
+        not-cached), the reason for every non-hit, keys, dtypes, rows and
+        read/written bytes; ``elapsed_ms`` splits identity, lookup, read,
+        execute and write time.
+        """
+        if self._cache_report is None:
+            return None
+        return json.loads(json.dumps(self._cache_report))
+
+    def cache_explain(self):
+        """Human-readable rendering of cache_report()."""
+        if self._cache_report is None:
+            return "stage cache: this chain has not executed through the cache"
+        return plan.tool("stage_explain")(self._cache_report)
+
+    def block_report(self):
+        """Diagnostic report of the last blocked execution, or None.
+
+        Carries the halo and state-carry facts, per-block rows and prefix
+        rows, and (when the stage cache was enabled per block) hits, misses,
+        bytes read/written -- the incremental evidence.
+        """
+        if self._block_report is None:
+            return None
+        return json.loads(json.dumps(self._block_report))
+
+    def using_cache(self, cache=True, cache_dir=None, policy="auto",
+                    verify="manifest", max_bytes=None, min_rows=None,
+                    min_bytes=None):
+        """Install a stage-cache spec for executions built from this chain.
+
+        Same arguments as compile(cache=...). It matters before an op that
+        executes EAGERLY inside the chain builder -- group() runs its
+        grouping graph when it is called, so only a spec installed earlier
+        can reuse its upstream stages. compile(cache=...) covers the final
+        execution; using_cache(...) covers both.
+        """
+        self._branch()
+        self._cache = _stage_cache_spec(cache, cache_dir, policy, verify,
+                                        max_bytes, min_rows, min_bytes)
+        return self
+
+    def materialize(self, *columns):
+        """Mark columns as reusable stages for a later cached execution.
+
+        A marked stage is written to the persistent cache after it is
+        computed and is served from it -- with its whole upstream subgraph
+        pruned -- on a later identical run. Marking is a declaration only:
+        nothing executes until compile(cache=...).
+        """
+        if not columns:
+            raise plan.fail("materialize", "materialize needs >=1 column.",
+                            "q.materialize('roll20')")
+        self._branch()
+        self._materialize = dict(self._materialize)
+        for raw in columns:
+            name = column_name(raw, "materialize")
+            col = self._col(name, "materialize")
+            if col.dtype is None:
+                raise plan.fail(
+                    "materialize",
+                    f"column {name!r} has no declared logical dtype, so a "
+                    "stored stage could not be typed on reuse.",
+                    "materialize a column produced by a typed op")
+            node = self._need(col)
+            self._materialize[node] = col.dtype
+        return self
 
     def _buffer(self, node):
         bufs = self._buffers()
@@ -2463,7 +2690,11 @@ class Chain:
                 self._need(self._col(col_name, "group")), knode)
             distinct[col_name] = self._buffers()[dnode]
 
-        return self._grouped(kcol, specs, carry, carry_cols, distinct, ginfo)
+        out = self._grouped(kcol, specs, carry, carry_cols, distinct, ginfo)
+        # The grouping graph executed eagerly inside group(): keep its cache
+        # diagnostics reachable from the chain it produced.
+        out._cache_report = self._cache_report
+        return out
 
     def _grouped(self, kcol, specs, carry, carry_cols, distinct, ginfo=None):
         """GroupedResult -> the next chain (two-graph recipe, DESIGN §2.2)."""
@@ -2802,23 +3033,90 @@ class Chain:
         buf, _ = self._buffer(first.node)
         return int(np.asarray(buf).shape[0])
 
-    def compile(self):
-        """Execute the chain: one planner call, CPU, -> numfast Table."""
+    def compile(self, cache=None, cache_dir=None, policy="auto",
+                verify="manifest", max_bytes=None, min_rows=None,
+                min_bytes=None, block_rows=None, on_block=None):
+        """Execute the chain: one planner call, CPU, -> numfast Table.
+
+        ``cache`` enables persistent reuse of expensive stages (see
+        StageCache): None/False -- plain execution; True -- the default cache
+        root with the automatic policy; a path -- that root; a dict -- the
+        full spec (``dir``, ``policy``, ``verify``, ``max_bytes``, ``read``,
+        ``write``, ``min_rows``, ``min_bytes``). Stage results come from the
+        same content-addressed cache the prepared-dataset API uses.
+
+        ``block_rows`` executes the chain in row blocks with halo and state
+        carry (StageCache block executor): bounded intermediate memory, exact
+        window boundaries, exact ewm(adjust=False) state. Combined with
+        ``cache`` every block is itself a cached stage, which is what makes
+        an append reuse the untouched prefix.
+
+        ``on_block(index, buffers)`` receives each trimmed block as it
+        completes, before the next block executes (early results: a consumer
+        that drops the block bounds memory by ``block_rows``, not by the
+        series length). In that mode nothing is accumulated and the call
+        returns None; ``block_report()`` still describes the run.
+        """
+        if cache is not None:
+            self._cache = _stage_cache_spec(cache, cache_dir, policy, verify,
+                                            max_bytes, min_rows, min_bytes)
+        # compile() with no cache argument keeps a spec installed by
+        # using_cache() or an earlier compile; compile(cache=False) clears it.
+        spec = self._cache
+        if spec is not None:
+            # The memo may hold buffers from an earlier plain execution;
+            # a cached execution must plan over the whole graph, not reuse
+            # an unplanned dict.
+            self._bufs = None
+            self._cache_report = None
+        self._block_report = None
         if self._pending is not None and all(c.node is None
                                             for c in self._cols.values()):
             return self._pending
-        # Try fusion
-        try:
-            import os, sys
-            _fusion_dir = os.path.dirname(os.path.abspath(__file__))
-            if _fusion_dir not in sys.path:
-                sys.path.insert(0, _fusion_dir)
-            import fusion as _fusion
-            fused = _fusion.try_fusion(self)
-            if fused is not None:
-                return fused
-        except Exception:
-            pass
+        # Try fusion (never under a stage-cache plan: the fused path has its
+        # own execution and no stage boundaries to persist).
+        if spec is None and block_rows is None:
+            try:
+                import os, sys
+                _fusion_dir = os.path.dirname(os.path.abspath(__file__))
+                if _fusion_dir not in sys.path:
+                    sys.path.insert(0, _fusion_dir)
+                import fusion as _fusion
+                fused = _fusion.try_fusion(self)
+                if fused is not None:
+                    return fused
+            except Exception:
+                pass
+        if block_rows is not None and self._n > 0:
+            roots, targets, dtypes = self._stage_inputs()
+            callback = None
+            if on_block is not None:
+                # The block executor speaks node names; the callback speaks
+                # the chain's column names (the surface a user wrote).
+                column_of = {self._cols[c].node: c for c in self._order
+                             if self._cols[c].node is not None}
+
+                def callback(index, block, _cb=on_block, _names=column_of):
+                    _cb(index, {_names.get(k, k): v for k, v in block.items()})
+
+            results, rep = plan.tool("stage_blocks")(
+                self._jobs, self._n, int(block_rows), roots=roots,
+                targets=targets, dtypes=dtypes, cache=spec,
+                on_block=callback)
+            self._block_report = rep
+            # A blocked run under a cache plan has a stage-level report too
+            # (aggregated over the blocks), so cache_report()/cache_explain()
+            # answer for blocked+cached runs instead of returning None.
+            if spec is not None:
+                self._cache_report = rep.get("cache_report")
+            if on_block is not None:
+                return None
+            bufs = {}
+            for name, (vals, valid) in results.items():
+                bufs[name] = vals
+                if valid is not None:
+                    bufs[name + "#validity"] = valid
+            self._bufs = bufs
         cols = {}
         for name in self._order:
             col = self._cols[name]

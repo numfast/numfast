@@ -141,6 +141,79 @@ out = ch.compile()   # -> Table
 anywhere. `Chain.material(col)` also exists on the class and takes a column; it
 is an internal helper and is not one of the 57 names.
 
+### Chain: persistent compute cache and blocked execution (S23)
+
+Additive methods on `Chain` (outside the 57-name v0 registry). They reuse the
+existing IR, the NFS v1 payload and the NfsCache lifecycle; there is no second
+cache and no new expression language.
+
+| Method | What it does |
+|---|---|
+| `materialize(*columns)` | declare reusable stages (nothing executes yet) |
+| `using_cache(cache=..., ...)` | install a cache spec for executions built from this chain, including the eager `group()` |
+| `compile(cache=..., policy=..., verify=..., max_bytes=..., block_rows=..., on_block=...)` | execute; `cache` is `True`, a path or a spec dict (`read`/`write` are independent), `policy` one of `off`/`read`/`explicit`/`auto`/`all`, `block_rows` enables blocked execution, `on_block` streams each block |
+| `cache_report()` | JSON report of the last cached execution: stages with `state` (`hit`/`miss`/`written`/`reused-concurrent`/`skipped-cheap`/`not-cached`), reasons, keys, dtypes, rows, bytes read/written, ms per phase. A blocked+cached run reports per stage and block (grouped by stage and key) |
+| `cache_explain()` | the same report as text |
+| `stage_dependencies(cache_dir=)` | read-only: which stages are reusable right now (no execution, no payload read, no usage counter touched) |
+| `block_report()` | JSON report of the last blocked execution: halo, state carry, per-block rows/prefix and cache hits |
+
+A stage entry is keyed by the Merkle identity of its IR node (operation,
+recursive input identities, every param content-addressed) plus the semantic
+contract version, logical dtype, NULL/precision rules, determinism settings,
+NFS format identity and the NumFast/logic versions. A changed byte anywhere
+upstream, a changed parameter or a changed contract is a different key, so a
+stale entry is unreachable rather than served. Only whitelisted deterministic
+single-buffer numeric/bool/timestamp ops are cached; TEXT, multi-buffer,
+generator and source-leaf stages are excluded by name
+(`kernel.alias["stage_registry"]()`).
+
+```python
+q = (nf.from_pandas(frame).query()
+       .sort("ts")
+       .derive("r50", app.c("price").rolling("mean", 50))
+       .materialize("r50")                       # declare the reusable stage
+       .derive("e", app.c("price").ewm(alpha=0.2, adjust=False)))
+t1 = q.compile(cache=True)                     # computes + persists r50
+t2 = q.compile(cache=True)                     # r50 read from cache, its
+print(q.cache_report()["counts"])               # upstream jobs pruned
+print(q.cache_explain())
+
+# blocked execution: bounded intermediates, exact halo and ewm state
+t3 = q.compile(block_rows=65536)
+print(q.block_report()["halo_before"], q.block_report()["ewm_state_carry"])
+```
+
+`block_rows` supports row-local ops, trailing windows (halo = window-1
+propagated over the DAG), `shift`, `ewm(adjust=False)` (exact prefix state
+carry) and mergeable `reduce`. A blocked result is bit-identical to the
+full-array result for every supported op, which the tests assert exactly. The
+reduce rules are part of "supported": `count` and `min`/`max` merge exactly on
+any lane (a NaN partial from an all-missing block is skipped, min/max follow
+the IEEE zero rule) and `sum` merges only on a provably integer lane -- a float
+sum is refused by name, because block partials add in another association
+than the whole-array scan and the last bit can differ. `mean`/`var`/`std`/
+`median` are refused for the same reason (partial statistics are not
+recoverable from a block's final value).
+
+It refuses by name, before executing: `filter`/`sort`/`gather`/`slice`/`group`
+(row-space changes), `expanding` (prefix-dependent), `ewm(adjust=True)`
+(history-dependent normalisation), `partition_by` windows (partition-aware
+halo is unbounded in row distance), non-mergeable reduces and a source column
+the slicer cannot slice (only a 1-D numpy values array of the chain's length
+is sliced; anything else would be passed whole to every block).
+
+`on_block(index, block)` hands each trimmed block to the consumer as it
+completes, keyed by column name, before the next block executes: a consumer
+that drops the block bounds memory by `block_rows`, not by the series
+length. In that mode `compile` returns `None` (nothing is accumulated) and
+`block_report()` still describes the run.
+
+The entry lifecycle is NfsCache's: immutable payload, manifest written last,
+per-entry OS locks, LRU eviction, marker-guarded cleanup. `nf.cache_info` /
+`nf.cache_clear` manage both dataset and compute entries; each row carries the
+entry's `key_fields`, whose `kind` is `compute-stage` for a stage entry
+(NfsCache itself is unchanged).
+
 ### Expression (36)
 
 | Group | Names |

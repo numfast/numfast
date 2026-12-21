@@ -99,7 +99,7 @@ def check_no_internal_leak():
 #: delta" - that was wrong: the three were Join's i64 aliases, a real
 #: public-surface change, not environment drift. The count is
 #: deterministic; do not re-introduce an "environment" excuse.
-ALIASES_ADDED = 37 + 14 - 5 + 15  # S21: +NfsSnapshot(14), -legacy(5); S22: +NfsCache(13) +format_info(1) +dictionary_body(1)
+ALIASES_ADDED = 37 + 14 - 5 + 15 + 12  # S21: +NfsSnapshot(14), -legacy(5); S22: +NfsCache(13) +format_info(1) +dictionary_body(1); S23: +StageCache(12)
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

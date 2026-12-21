@@ -1,0 +1,317 @@
+{
+ "answers_agree": true,
+ "cases": {
+  "separate": {
+   "answers": {
+    "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+    "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+    "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+    "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+    "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+    "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+   },
+   "ingest_ms": 93.7,
+   "query_ms": {
+    "Q1": 105.7,
+    "Q2": 42.5,
+    "Q3": 19.9,
+    "Q4": 115.7,
+    "Q5": 104.6,
+    "Q6": 38.1
+   },
+   "rss_mb_median": 313.8,
+   "runs": [
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "separate",
+     "import_ms": 10.0,
+     "ingest_ms": 86.7,
+     "peak_rss_mb": 313.6,
+     "query_ms": {
+      "Q1": 108.8,
+      "Q2": 42.9,
+      "Q3": 18.1,
+      "Q4": 107.0,
+      "Q5": 94.0,
+      "Q6": 34.7
+     },
+     "run": 1,
+     "work_ms": 492.2
+    },
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "separate",
+     "import_ms": 9.1,
+     "ingest_ms": 94.3,
+     "peak_rss_mb": 313.8,
+     "query_ms": {
+      "Q1": 115.1,
+      "Q2": 44.5,
+      "Q3": 19.6,
+      "Q4": 112.7,
+      "Q5": 100.8,
+      "Q6": 35.7
+     },
+     "run": 2,
+     "work_ms": 522.7
+    },
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "separate",
+     "import_ms": 10.2,
+     "ingest_ms": 93.7,
+     "peak_rss_mb": 316.9,
+     "query_ms": {
+      "Q1": 105.7,
+      "Q2": 42.5,
+      "Q3": 19.9,
+      "Q4": 115.7,
+      "Q5": 104.6,
+      "Q6": 38.1
+     },
+     "run": 3,
+     "work_ms": 520.2
+    }
+   ],
+   "speedup_vs_separate": 1.0,
+   "work_ms_median": 520.2
+  },
+  "shared": {
+   "answers": {
+    "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+    "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+    "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+    "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+    "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+    "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+   },
+   "ingest_ms": 16.2,
+   "query_ms": {
+    "Q1": 118.0,
+    "Q2": 45.3,
+    "Q3": 20.6,
+    "Q4": 119.1,
+    "Q5": 104.2,
+    "Q6": 38.6
+   },
+   "rss_mb_median": 315.6,
+   "runs": [
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "shared",
+     "import_ms": 10.0,
+     "ingest_ms": 15.2,
+     "peak_rss_mb": 315.6,
+     "query_ms": {
+      "Q1": 101.1,
+      "Q2": 38.8,
+      "Q3": 19.1,
+      "Q4": 111.5,
+      "Q5": 93.8,
+      "Q6": 33.9
+     },
+     "run": 1,
+     "work_ms": 413.3
+    },
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "shared",
+     "import_ms": 10.4,
+     "ingest_ms": 14.7,
+     "peak_rss_mb": 313.0,
+     "query_ms": {
+      "Q1": 109.9,
+      "Q2": 42.0,
+      "Q3": 18.7,
+      "Q4": 109.0,
+      "Q5": 103.6,
+      "Q6": 36.3
+     },
+     "run": 2,
+     "work_ms": 434.2
+    },
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "shared",
+     "import_ms": 9.9,
+     "ingest_ms": 16.2,
+     "peak_rss_mb": 315.7,
+     "query_ms": {
+      "Q1": 118.0,
+      "Q2": 45.3,
+      "Q3": 20.6,
+      "Q4": 119.1,
+      "Q5": 104.2,
+      "Q6": 38.6
+     },
+     "run": 3,
+     "work_ms": 462.0
+    }
+   ],
+   "speedup_vs_separate": 1.198,
+   "work_ms_median": 434.2
+  },
+  "shared_cached": {
+   "answers": {
+    "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+    "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+    "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+    "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+    "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+    "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+   },
+   "ingest_ms": 16.7,
+   "query_ms": {
+    "Q1": 142.2,
+    "Q2": 52.9,
+    "Q3": 46.1,
+    "Q4": 56.9,
+    "Q5": 134.1,
+    "Q6": 54.0
+   },
+   "rss_mb_median": 315.8,
+   "runs": [
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "shared_cached",
+     "import_ms": 9.8,
+     "ingest_ms": 14.6,
+     "peak_rss_mb": 316.5,
+     "query_ms": {
+      "Q1": 251.5,
+      "Q2": 159.8,
+      "Q3": 127.1,
+      "Q4": 229.5,
+      "Q5": 241.8,
+      "Q6": 149.2
+     },
+     "run": 1,
+     "work_ms": 1173.6
+    },
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "shared_cached",
+     "import_ms": 9.1,
+     "ingest_ms": 16.4,
+     "peak_rss_mb": 315.8,
+     "query_ms": {
+      "Q1": 140.5,
+      "Q2": 54.7,
+      "Q3": 49.3,
+      "Q4": 53.7,
+      "Q5": 136.3,
+      "Q6": 55.7
+     },
+     "run": 2,
+     "work_ms": 506.7
+    },
+    {
+     "answers": {
+      "Q1": "74d4c6b27459f7fbd1c66049f56f25bf7a60bc9b94090a5e1dc5bce98505ae10",
+      "Q2": "310721a9363b04b3d197e29c6306b676fa8cbffd3fcfaa6d621c534350ca802e",
+      "Q3": "1f8cfe6b163fd8664df6a3cb15542dea4ffd0910943bb9c9582216f85ab95208",
+      "Q4": "435203e321d331228e85a99580a4c4e1ada0eb71ac48217c68523f5011af9089",
+      "Q5": "960b1e8ca6743d14ee32c09feb71897c69d8e2f7be14155d6396671f0a5a2ab5",
+      "Q6": "0a5f64e74d29ca6d843c10177441c12a43f2630d68cf7a78a9e6c09510067e00"
+     },
+     "case": "shared_cached",
+     "import_ms": 9.5,
+     "ingest_ms": 16.7,
+     "peak_rss_mb": 314.7,
+     "query_ms": {
+      "Q1": 142.2,
+      "Q2": 52.9,
+      "Q3": 46.1,
+      "Q4": 56.9,
+      "Q5": 134.1,
+      "Q6": 54.0
+     },
+     "run": 3,
+     "work_ms": 502.9
+    }
+   ],
+   "speedup_vs_separate": 1.027,
+   "work_ms_median": 506.7
+  }
+ },
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "input_sha256": "5eb62cd6db2e56c1f8bb9b29ba12456a8e66abdb7323b0687defd7a816341227",
+ "queries": [
+  "Q1",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5",
+  "Q6"
+ ],
+ "rows": 1000000,
+ "workload": "W4"
+}

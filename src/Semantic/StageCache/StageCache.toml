@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "StageCache"
+version = "0.1.0"
+depends = ["Core", "IR", "NfsSnapshot", "NfsCache", "Planner", "CPU"]
+alias = ["stage_identity", "stage_key_fields", "stage_plan", "stage_commit", "stage_report", "stage_explain", "stage_registry", "stage_policies", "stage_version", "stage_blocks", "stage_block_plan", "stage_blocks_version"]
+mods = ["stage_identity", "stage_key_fields", "stage_plan", "stage_commit", "stage_report", "stage_explain", "stage_registry", "stage_policies", "stage_version", "stage_blocks", "stage_block_plan", "stage_blocks_version"]
+
+[metadata]
+description = "Persistent reuse of compute-stage results: content Merkle identity, contract/dtype/NULL/precision-aware keys on the NfsCache lifecycle, dependency pruning and diagnostics"
+level = "semantic"
