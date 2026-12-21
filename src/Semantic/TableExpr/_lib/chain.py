@@ -734,6 +734,40 @@ def _stage_cache_spec(cache, cache_dir, policy, verify, max_bytes, min_rows,
     }
 
 
+def _adaptive_spec(adaptive):
+    """Normalize compile(adaptive=...) into one spec dict, or None for off."""
+    if adaptive is None or adaptive is False:
+        return None
+    if adaptive is True:
+        return {"expected_runs": None, "ram_budget_mb": None,
+                "block_rows_options": None, "learn": False,
+                "learn_path": None,
+                "max_bytes": None, "profile": None, "policy": "auto",
+                "source": None, "appended_rows": 0, "changed_block": None}
+    if not isinstance(adaptive, dict):
+        raise plan.fail(
+            "compile",
+            f"adaptive= must be None, a bool or a dict, got "
+            f"{type(adaptive).__name__}.",
+            "compile(adaptive=True) or compile(adaptive={'expected_runs': 5})")
+    spec = {"expected_runs": adaptive.get("expected_runs"),
+            "ram_budget_mb": adaptive.get("ram_budget_mb"),
+            "block_rows_options": adaptive.get("block_rows_options"),
+            "learn": bool(adaptive.get("learn", False)),
+            "learn_path": adaptive.get("learn_path"),
+            "max_bytes": adaptive.get("max_bytes"),
+            "profile": adaptive.get("profile"),
+            "policy": adaptive.get("policy", "auto"),
+            "source": adaptive.get("source"),
+            "appended_rows": adaptive.get("appended_rows", 0),
+            "changed_block": adaptive.get("changed_block")}
+    if spec["policy"] not in _STAGE_POLICIES:
+        raise plan.fail(
+            "compile", f"adaptive policy must be one of {_STAGE_POLICIES}, "
+            f"got {spec['policy']!r}.", "adaptive={'policy': 'auto'}")
+    return spec
+
+
 class Chain:
     """Lazy query chain over one IR node per column."""
 
@@ -774,6 +808,18 @@ class Chain:
         self._cache_report = cache_report
         # Diagnostic report of the last blocked execution (blocks.execute).
         self._block_report = None
+        # AdaptivePlanner: the decision ledger of the last adaptive compile,
+        # its spec and the wall-clock start used to record the actual cost.
+        self._adaptive_report = None
+        self._adaptive_spec = None
+        self._adaptive_t0 = None
+        # Stage-cache targets chosen by the adaptive planner (node -> logical
+        # dtype): merged into _stage_inputs() without touching the caller's
+        # materialize() declarations.
+        self._adaptive_target_dtypes = None
+        # Block size the adaptive plan decided on; compile() applies it when
+        # the caller did not pass an explicit block_rows.
+        self._adaptive_block_rows = None
 
     # -- construction ---------------------------------------------------
     @classmethod
@@ -961,11 +1007,39 @@ class Chain:
 
     def _buffers(self):
         if self._bufs is None:
-            if self._cache is not None:
+            br = self._adaptive_block_rows
+            if br and self._n > 0:
+                # A blocked plan installed by using_adaptive() is executed, not
+                # just reported. Only if the CURRENT graph (it may have grown
+                # since the plan) is still blockable; otherwise the existing
+                # path runs and block_report()/the ledger stay authoritative.
+                try:
+                    plan.tool("stage_block_plan")(self._jobs, self._n, int(br))
+                except Exception:  # noqa: BLE001 - a refusal is a fact
+                    br = None
+            if br:
+                self._bufs = self._buffers_through_blocks(int(br))
+            elif self._cache is not None:
                 self._bufs = self._buffers_through_cache()
             else:
                 self._bufs = plan.buffers_of(self._jobs)
         return self._bufs
+
+    def _buffers_through_blocks(self, block_rows):
+        """Execute jobs[] in row blocks (the AdaptivePlanner's decided plan)."""
+        roots, targets, dtypes = self._stage_inputs()
+        results, rep = plan.tool("stage_blocks")(
+            self._jobs, self._n, int(block_rows), roots=roots,
+            targets=targets, dtypes=dtypes, cache=self._cache, on_block=None)
+        self._block_report = rep
+        if self._cache is not None:
+            self._cache_report = rep.get("cache_report")
+        bufs = {}
+        for name, (vals, valid) in results.items():
+            bufs[name] = vals
+            if valid is not None:
+                bufs[name + "#validity"] = valid
+        return bufs
 
     def _stage_inputs(self):
         """(roots, targets, dtypes) of this chain for a stage-cache plan."""
@@ -976,9 +1050,13 @@ class Chain:
                 dtypes[col.node] = col.dtype
         for node, dtype in self._materialize.items():
             dtypes.setdefault(node, dtype)
+        for node, dtype in (self._adaptive_target_dtypes or {}).items():
+            dtypes.setdefault(node, dtype)
         roots = [self._cols[n].node for n in self._order
                  if self._cols[n].node is not None]
-        return roots, sorted(self._materialize), dtypes
+        targets = sorted(set(self._materialize)
+                         | set(self._adaptive_target_dtypes or {}))
+        return roots, targets, dtypes
 
     def _buffers_through_cache(self):
         """Execute jobs[] under the persistent stage-cache plan.
@@ -1059,6 +1137,276 @@ class Chain:
         if self._cache_report is None:
             return "stage cache: this chain has not executed through the cache"
         return plan.tool("stage_explain")(self._cache_report)
+
+    # -- adaptive planning ------------------------------------------------
+    def adaptive_report(self):
+        """Decision ledger of the last adaptive compile, or None.
+
+        Carries the cost profile version and staleness, the horizon forecast
+        with its evidence, per stage the available options with predicted
+        cost / break-even / cache state / estimated bytes / chosen option /
+        rejection reasons / confidence, the whole-pipeline alternatives, the
+        chunking and source decisions, the budget estimate, every unknown
+        estimate, the knobs that were applied and -- after execution -- the
+        actual wall time, phase times, hits/misses and bytes, with the
+        prediction error.
+        """
+        if self._adaptive_report is None:
+            return None
+        return json.loads(json.dumps(self._adaptive_report))
+
+    def adaptive_explain(self):
+        """Human-readable rendering of adaptive_report()."""
+        if self._adaptive_report is None:
+            return "adaptive planner: this chain has not executed adaptively"
+        return plan.tool("adaptive_explain")(self._adaptive_report)
+
+    def using_adaptive(self, adaptive=True, cache_dir=None, verify="manifest",
+                       max_bytes=None, min_rows=None, min_bytes=None,
+                       block_rows=None):
+        """Install an AdaptivePlanner-decided cache spec for later work.
+
+        Same role as using_cache(): it matters BEFORE an op that executes
+        eagerly inside the chain builder (group() runs its grouping graph
+        when it is called), and the plan is computed from the DAG built so
+        far. The decided knobs are applied: the cache spec, the chosen
+        targets and the block size (kept for compile()), and the source when
+        the caller offered an opener and the chain has no ops yet. Returns
+        self; adaptive_report() carries the ledger.
+        """
+        spec = _adaptive_spec(adaptive)
+        if spec is None:
+            return self
+        self._branch()
+        self._adaptive_target_dtypes = None
+        res = self._adaptive_plan(spec, cache_dir=cache_dir,
+                                  max_bytes=max_bytes, block_rows=block_rows,
+                                  min_rows=min_rows, min_bytes=min_bytes)
+        self._adaptive_report = res
+        self._adaptive_block_rows = self._apply_adaptive(
+            res, cache_dir=cache_dir, verify=verify, max_bytes=max_bytes,
+            min_rows=min_rows, min_bytes=min_bytes, block_rows=block_rows,
+            apply_source=True)
+        self._adaptive_t0 = time.perf_counter()
+        return self
+
+    def _apply_adaptive_source(self, res, spec):
+        """Consume the source knob: reopen a pure source chain when offered.
+
+        The source decision is only actionable when the caller offered an
+        opener for the chosen kind and no op was emitted yet (replacing the
+        source under existing ops would not preserve them). Otherwise the
+        choice is recorded as advisory with its reason -- never silently
+        dropped, never applied to the wrong thing.
+        """
+        dec = res.get("source") or {}
+        chosen = dec.get("chosen")
+        if not chosen:
+            return {"applied": False, "why": "no measured source option"}
+        opt = next((o for o in (spec.get("source") or ())
+                    if str(o.get("kind")) == str(chosen)), None)
+        if opt is None:
+            return {"applied": False,
+                    "why": f"chosen source {chosen!r} has no opener"}
+        if self._jobs:
+            return {"applied": False,
+                    "why": "the chain already has ops; reopening the source "
+                           "would not preserve them"}
+        table = opt.get("table")
+        if table is None and callable(opt.get("open")):
+            table = opt["open"]()
+        if table is None:
+            return {"applied": False,
+                    "why": f"chosen source {chosen!r} has no table/opener"}
+        self._cols = {name: _source_col(self._kernel, name, table.column(name))
+                      for name in table.names}
+        self._order = list(self._cols)
+        self._n = len(table)
+        self._pending = None
+        self._bufs = None
+        self._memo = {}
+        return {"applied": True, "kind": chosen}
+
+    def _apply_adaptive(self, res, cache_dir=None, verify="manifest",
+                        max_bytes=None, min_rows=None, min_bytes=None,
+                        block_rows=None, apply_source=False):
+        """Turn a decision ledger into the executor's own knobs.
+
+        Returns the block size the execution must use (None = full).
+        """
+        if res.get("budget", {}).get("admissible") is False:
+            raise plan.fail(
+                "compile",
+                "no admissible plan under the RAM budget: "
+                + str(res["budget"].get("error")),
+                "raise ram_budget_mb, lower block_rows_options, or split "
+                "the chain")
+        knobs = res.get("knobs") or {}
+        applied = {}
+        cs = knobs.get("cache") or {}
+        if cs.get("enabled"):
+            self._cache = {
+                "dir": cache_dir, "policy": cs.get("policy", "auto"),
+                "verify": verify,
+                "max_bytes": (max_bytes if max_bytes is not None
+                              else cs.get("max_bytes")),
+                "read": bool(cs.get("read", True)),
+                "write": bool(cs.get("write", True)),
+                "min_rows": (int(cs["min_rows"])
+                             if cs.get("min_rows") is not None
+                             else (_STAGE_MIN_ROWS if min_rows is None
+                                   else int(min_rows))),
+                "min_bytes": (int(cs["min_bytes"])
+                              if cs.get("min_bytes") is not None
+                              else (_STAGE_MIN_BYTES if min_bytes is None
+                                    else int(min_bytes))),
+                "targets": list(cs.get("targets") or ()),
+            }
+            applied["cache"] = {"policy": cs.get("policy"),
+                                "targets": list(cs.get("targets") or ()),
+                                "read": bool(cs.get("read", True)),
+                                "write": bool(cs.get("write", True))}
+        else:
+            self._cache = None
+            applied["cache"] = {"enabled": False}
+        chosen = set(cs.get("targets") or ())
+        self._adaptive_target_dtypes = {
+            st["out"]: st["dtype"] for st in res.get("stages") or ()
+            if st["out"] in chosen and st.get("dtype")}
+        if block_rows is None and knobs.get("block_rows"):
+            block_rows = int(knobs["block_rows"])
+        applied["block_rows"] = block_rows
+        applied["incremental"] = (None if not knobs.get("incremental")
+                                  else knobs["incremental"].get("chosen"))
+        if apply_source:
+            applied["source"] = self._apply_adaptive_source(
+                res, self._adaptive_spec or {})
+        elif knobs.get("source"):
+            applied["source"] = {"applied": False,
+                                 "chosen": knobs["source"],
+                                 "why": "advisory: the chain already has ops"}
+        else:
+            applied["source"] = {"applied": False,
+                                 "why": "no measured source option"}
+        res["applied"] = applied
+        return block_rows
+
+    def _adaptive_plan(self, spec, cache_dir=None, max_bytes=None,
+                       block_rows=None, min_rows=None, min_bytes=None):
+        roots, targets, dtypes = self._stage_inputs()
+        root = cache_dir if cache_dir is not None else (self._cache or {}).get(
+            "dir")
+        res = plan.tool("adaptive_plan")(
+            self._jobs, roots=roots, targets=targets, dtypes=dtypes,
+            nrows=self._n, cache_dir=root, policy=spec["policy"],
+            repeats=spec["expected_runs"],
+            ram_budget_mb=spec["ram_budget_mb"],
+            block_rows=block_rows,
+            block_rows_options=spec["block_rows_options"],
+            learn=spec["learn"], learn_path=spec.get("learn_path"),
+            profile=spec["profile"],
+            source=spec["source"],
+            appended_rows=spec.get("appended_rows") or 0,
+            changed_block=spec.get("changed_block"),
+            min_rows=min_rows, min_bytes=min_bytes,
+            max_bytes=(max_bytes if max_bytes is not None
+                       else spec["max_bytes"]))
+        self._adaptive_spec = spec
+        return res
+
+    def _adaptive_finish(self):
+        """Attach predicted vs actual to the ledger and calibrate locally."""
+        ad = self._adaptive_report
+        if ad is None or self._adaptive_t0 is None:
+            return
+        wall = round((time.perf_counter() - self._adaptive_t0) * 1000.0, 3)
+        self._adaptive_t0 = None
+        rep = self._cache_report or {}
+        el = dict(rep.get("elapsed_ms") or {})
+        counts = rep.get("counts") or {}
+        brep = self._block_report or {}
+        if brep:
+            el.update({f"block_{k}": v
+                       for k, v in (brep.get("elapsed_ms") or {}).items()})
+        pred = (ad.get("pipeline") or {}).get("chosen_ms")
+        pl = ad.get("pipeline") or {}
+        wrote = int(rep.get("bytes_written") or 0) > 0
+        if wrote and pl.get("first_run_ms") is not None:
+            pred_run = pl["first_run_ms"]
+        elif pl.get("later_run_ms") is not None:
+            pred_run = pl["later_run_ms"]
+        else:
+            pred_run = pred
+        # Learning compares against the RAW prediction: the reported one has
+        # the stored factor applied, and feeding it back would erase it.
+        pred_learn = ((pl.get("raw_first_run_ms") if wrote
+                       else pl.get("raw_later_run_ms"))
+                      or pl.get("raw_chosen_ms") or pred_run)
+        actual = {"wall_ms": wall, "predicted_ms": pred_run,
+                  "predicted_horizon_ms": pred,
+                  "error_pct": (None if pred_run in (None, 0)
+                                else round(100.0 * (wall - pred_run)
+                                           / pred_run, 2)),
+                  "phases_ms": el,
+                  "cache_hits": counts.get("hits"),
+                  "cache_misses": counts.get("misses"),
+                  "bytes_read": rep.get("bytes_read"),
+                  "bytes_written": rep.get("bytes_written"),
+                  "blocks": brep.get("blocks"),
+                  "block_hits": brep.get("hits"),
+                  "block_misses": brep.get("misses"),
+                  "peak_rss_note": "the process peak RSS is reported by the "
+                                   "benchmark harness, not by the planner"}
+        ad["actual"] = actual
+        spec = self._adaptive_spec or {}
+        if spec.get("learn"):
+            pred_read = pred_write = 0.0
+            for st in ad.get("stages") or []:
+                c = st.get("costs") or {}
+                if st.get("chosen") == "reuse" and c.get("read_ms") is not None:
+                    pred_read += float(c["read_ms"])
+                if st.get("chosen") == "materialize" \
+                        and c.get("write_ms") is not None:
+                    pred_write += float(c["write_ms"])
+            obs = [{"key": "pipeline", "predicted_ms": pred_learn,
+                    "actual_ms": wall,
+                    "chosen": (ad.get("chunking") or {}).get("mode"),
+                    "hits": counts.get("hits"), "misses": counts.get("misses"),
+                    "bytes": (rep.get("bytes_read") or 0)
+                             + (rep.get("bytes_written") or 0)}]
+            if pred_read > 0 and el.get("read") is not None:
+                obs.append({"key": "cache.read", "predicted_ms": pred_read,
+                            "actual_ms": el.get("read")})
+            if pred_write > 0 and el.get("write") is not None:
+                obs.append({"key": "cache.write", "predicted_ms": pred_write,
+                            "actual_ms": el.get("write")})
+            # op.*: the execute phase is measured, per-op time is not. The
+            # measured execute total is APPORTIONED by each stage's predicted
+            # share, so the recorded factor is one global compute correction
+            # -- never an independently measured per-op number (the ledger
+            # says 'apportioned_from').
+            executed = [st for st in ad.get("stages") or ()
+                        if st.get("chosen") != "reuse"
+                        and (st.get("costs") or {}).get("raw", {}).get("op_ms")
+                        is not None]
+            pred_exec = sum(float(st["costs"]["raw"]["op_ms"])
+                            for st in executed)
+            act_exec = el.get("execute")
+            if executed and pred_exec > 0 and act_exec is not None \
+                    and act_exec > 0:
+                for st in executed:
+                    p = float(st["costs"]["raw"]["op_ms"])
+                    obs.append({"key": f"op.{st['op']}",
+                                "predicted_ms": p,
+                                "actual_ms": p * float(act_exec) / pred_exec,
+                                "apportioned_from": "execute"})
+            try:
+                ad["learning"] = plan.tool("adaptive_learn")(
+                    obs, path=spec.get("learn_path"),
+                    model_version=(ad.get("profile") or {}).get(
+                        "model_version"))
+            except Exception as e:  # noqa: BLE001 - never fail a finished query
+                ad["learning"] = {"recorded": [], "error": str(e)}
 
     def block_report(self):
         """Diagnostic report of the last blocked execution, or None.
@@ -3035,7 +3383,8 @@ class Chain:
 
     def compile(self, cache=None, cache_dir=None, policy="auto",
                 verify="manifest", max_bytes=None, min_rows=None,
-                min_bytes=None, block_rows=None, on_block=None):
+                min_bytes=None, block_rows=None, on_block=None,
+                adaptive=None):
         """Execute the chain: one planner call, CPU, -> numfast Table.
 
         ``cache`` enables persistent reuse of expensive stages (see
@@ -3045,11 +3394,25 @@ class Chain:
         ``write``, ``min_rows``, ``min_bytes``). Stage results come from the
         same content-addressed cache the prepared-dataset API uses.
 
+        ``adaptive`` lets the measured-cost AdaptivePlanner decide instead:
+        True for the defaults, or a dict with ``expected_runs`` (an explicit
+        rerun horizon -- never invented), ``ram_budget_mb`` (a hard limit on
+        the ESTIMATED working set), ``block_rows_options`` (candidate block
+        sizes for the chunking decision), ``learn`` (update/read the local
+        calibration store) and ``policy``. It chooses the stage policy,
+        which stages to reuse or materialize, whether to run blocked, and
+        records the decision in ``adaptive_report()`` / ``adaptive_explain()``.
+        A RAM budget that no plan can satisfy raises instead of being
+        silently exceeded. Any ``cache`` argument is used as the cache root
+        and bound; the adaptive plan decides what to do with it.
+
         ``block_rows`` executes the chain in row blocks with halo and state
         carry (StageCache block executor): bounded intermediate memory, exact
         window boundaries, exact ewm(adjust=False) state. Combined with
         ``cache`` every block is itself a cached stage, which is what makes
-        an append reuse the untouched prefix.
+        an append reuse the untouched prefix. An explicit ``block_rows`` is
+        an instruction: the adaptive planner prices it but does not override
+        it.
 
         ``on_block(index, buffers)`` receives each trimmed block as it
         completes, before the next block executes (early results: a consumer
@@ -3060,6 +3423,26 @@ class Chain:
         if cache is not None:
             self._cache = _stage_cache_spec(cache, cache_dir, policy, verify,
                                             max_bytes, min_rows, min_bytes)
+        adaptive_spec = _adaptive_spec(adaptive)
+        if adaptive_spec is not None:
+            self._adaptive_target_dtypes = None
+            res = self._adaptive_plan(adaptive_spec, cache_dir=cache_dir,
+                                      max_bytes=max_bytes,
+                                      block_rows=block_rows,
+                                      min_rows=min_rows,
+                                      min_bytes=min_bytes)
+            self._adaptive_report = res
+            block_rows = self._apply_adaptive(res, cache_dir=cache_dir,
+                                             verify=verify,
+                                             max_bytes=max_bytes,
+                                             min_rows=min_rows,
+                                             min_bytes=min_bytes,
+                                             block_rows=block_rows)
+            self._adaptive_t0 = time.perf_counter()
+        elif block_rows is None and self._adaptive_block_rows is not None:
+            # The plan installed by using_adaptive() decided a block size:
+            # execute it, do not just report it.
+            block_rows = int(self._adaptive_block_rows)
         # compile() with no cache argument keeps a spec installed by
         # using_cache() or an earlier compile; compile(cache=False) clears it.
         spec = self._cache
@@ -3084,6 +3467,7 @@ class Chain:
                 import fusion as _fusion
                 fused = _fusion.try_fusion(self)
                 if fused is not None:
+                    self._adaptive_finish()
                     return fused
             except Exception:
                 pass
@@ -3110,6 +3494,7 @@ class Chain:
             if spec is not None:
                 self._cache_report = rep.get("cache_report")
             if on_block is not None:
+                self._adaptive_finish()
                 return None
             bufs = {}
             for name, (vals, valid) in results.items():
@@ -3130,6 +3515,7 @@ class Chain:
             else:
                 values, validity = self._buffer(col.node)
             cols[name] = _kernel_series(self._kernel, col, values, validity)
+        self._adaptive_finish()
         return _kernel_table(self._kernel, cols)
 
     def to_nfs(self, path, block_rows=65536, profile="fast", **kwargs):

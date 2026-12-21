@@ -1,0 +1,47 @@
+{
+ "stage": "S24",
+ "feature": "Adaptive Execution Planner & Empirical Cost Model",
+ "seed": 42,
+ "env": {
+  "os": "Windows-11-10.0.26100-SP0",
+  "python": "3.14.6",
+  "linux": "WSL2 Ubuntu 24.04, Python 3.12 (test suite)",
+  "pkgs": {"numpy": "2.5.1", "pandas": "3.0.3", "pyarrow": "25.0.1"},
+  "numfast": "0.3.0"
+ },
+ "inputs": {
+  "ticks": "benchmarks/s23_reusable_pipelines/common.py::ticks_frame, seed 42, generated (never committed)",
+  "ticks_pin": "each CSV has a .pin.json with rows/seed/generator identity",
+  "nfs": "prepared from the CSV and pinned by its SHA-256",
+  "h2o": "benchmarks/s19_real_workloads/data (committed fixture)",
+  "cost_profile": "src/Semantic/AdaptivePlanner/_lib/profiles/s24_measured_v1.json"
+ },
+ "calibration": [
+  "measure_ops.py --case ops --rows 1000000,4000000 --reps 3",
+  "measure_ops.py --case cache --rows 1000000,4000000 --reps 3",
+  "measure_ops.py --case blocks --rows 1000000 --reps 3",
+  "measure_ops.py --case source --rows 1000000,4000000 --reps 3",
+  "extract_costs.py"
+ ],
+ "evaluation_held_out": [
+  "w1_time_series.py --rows 1000000",
+  "w2_shared_upstream.py",
+  "w3_incremental_append.py",
+  "w4_source_choice.py"
+ ],
+ "reproduce": "python run_all.py  (or --skip-measure to reuse results/)",
+ "validate": "python check.py --deep",
+ "artifacts": [
+  "results/op_costs.json", "results/cache_costs.json",
+  "results/block_costs.json", "results/source_costs.json",
+  "results/w1_time_series_1000000.json",
+  "results/w2_shared_upstream.json",
+  "results/w3_incremental_append.json",
+  "results/w4_source_choice.json"
+ ],
+ "notes": [
+  "The cost profile is built ONLY from the micro-measurements; the pipeline scenarios are held-out evaluation.",
+  "No cold-disk read is claimed: the OS file cache is warm in every measurement.",
+  "Every benchmark artifact carries its own env block and answer digests."
+ ]
+}

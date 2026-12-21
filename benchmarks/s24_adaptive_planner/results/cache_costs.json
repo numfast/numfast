@@ -1,0 +1,220 @@
+{
+ "cases": [
+  {
+   "bytes": 2097152,
+   "compute_ms": 53.518,
+   "entries": 1,
+   "phases_first": {
+    "execute": 46.831,
+    "identity": 6.361,
+    "lookup": 0.434,
+    "read": 0.0,
+    "write": 65.978
+   },
+   "phases_second": {
+    "execute": 40.469,
+    "identity": 6.383,
+    "lookup": 3.744,
+    "read": 4.066,
+    "write": 0.005
+   },
+   "rows": 262144,
+   "wall_first_ms": 122.988,
+   "wall_second_ms": 57.972
+  },
+  {
+   "bytes": 4194304,
+   "compute_ms": 52.157,
+   "entries": 2,
+   "phases_first": {
+    "execute": 50.14,
+    "identity": 6.312,
+    "lookup": 0.453,
+    "read": 0.0,
+    "write": 110.851
+   },
+   "phases_second": {
+    "execute": 29.768,
+    "identity": 7.524,
+    "lookup": 6.714,
+    "read": 8.086,
+    "write": 0.004
+   },
+   "rows": 262144,
+   "wall_first_ms": 170.758,
+   "wall_second_ms": 55.525
+  },
+  {
+   "bytes": 8388608,
+   "compute_ms": 52.64,
+   "entries": 4,
+   "phases_first": {
+    "execute": 48.665,
+    "identity": 6.031,
+    "lookup": 0.935,
+    "read": 0.0,
+    "write": 210.161
+   },
+   "phases_second": {
+    "execute": 1.011,
+    "identity": 6.826,
+    "lookup": 12.696,
+    "read": 15.497,
+    "write": 0.003
+   },
+   "rows": 262144,
+   "wall_first_ms": 268.627,
+   "wall_second_ms": 40.504
+  },
+  {
+   "bytes": 8000000,
+   "compute_ms": 195.824,
+   "entries": 1,
+   "phases_first": {
+    "execute": 192.803,
+    "identity": 24.985,
+    "lookup": 0.356,
+    "read": 0.0,
+    "write": 96.888
+   },
+   "phases_second": {
+    "execute": 151.493,
+    "identity": 25.754,
+    "lookup": 3.457,
+    "read": 12.682,
+    "write": 0.004
+   },
+   "rows": 1000000,
+   "wall_first_ms": 324.065,
+   "wall_second_ms": 202.874
+  },
+  {
+   "bytes": 16000000,
+   "compute_ms": 196.8,
+   "entries": 2,
+   "phases_first": {
+    "execute": 193.782,
+    "identity": 26.393,
+    "lookup": 0.493,
+    "read": 0.0,
+    "write": 180.575
+   },
+   "phases_second": {
+    "execute": 125.511,
+    "identity": 26.97,
+    "lookup": 6.718,
+    "read": 27.796,
+    "write": 0.006
+   },
+   "rows": 1000000,
+   "wall_first_ms": 411.098,
+   "wall_second_ms": 189.702
+  },
+  {
+   "bytes": 32000000,
+   "compute_ms": 191.681,
+   "entries": 4,
+   "phases_first": {
+    "execute": 190.208,
+    "identity": 23.951,
+    "lookup": 1.111,
+    "read": 0.0,
+    "write": 333.749
+   },
+   "phases_second": {
+    "execute": 3.445,
+    "identity": 27.643,
+    "lookup": 14.125,
+    "read": 50.374,
+    "write": 0.006
+   },
+   "rows": 1000000,
+   "wall_first_ms": 558.897,
+   "wall_second_ms": 103.944
+  },
+  {
+   "bytes": 32000000,
+   "compute_ms": 808.079,
+   "entries": 1,
+   "phases_first": {
+    "execute": 751.448,
+    "identity": 99.549,
+    "lookup": 0.395,
+    "read": 0.0,
+    "write": 239.701
+   },
+   "phases_second": {
+    "execute": 629.671,
+    "identity": 100.97,
+    "lookup": 3.541,
+    "read": 53.944,
+    "write": 0.005
+   },
+   "rows": 4000000,
+   "wall_first_ms": 1127.904,
+   "wall_second_ms": 801.466
+  },
+  {
+   "bytes": 64000000,
+   "compute_ms": 795.561,
+   "entries": 2,
+   "phases_first": {
+    "execute": 737.234,
+    "identity": 95.155,
+    "lookup": 0.672,
+    "read": 0.0,
+    "write": 471.431
+   },
+   "phases_second": {
+    "execute": 485.589,
+    "identity": 103.861,
+    "lookup": 7.282,
+    "read": 101.296,
+    "write": 0.006
+   },
+   "rows": 4000000,
+   "wall_first_ms": 1340.415,
+   "wall_second_ms": 733.937
+  },
+  {
+   "bytes": 128000000,
+   "compute_ms": 798.633,
+   "entries": 4,
+   "phases_first": {
+    "execute": 741.513,
+    "identity": 95.377,
+    "lookup": 0.984,
+    "read": 0.0,
+    "write": 883.976
+   },
+   "phases_second": {
+    "execute": 12.736,
+    "identity": 93.898,
+    "lookup": 13.679,
+    "read": 186.212,
+    "write": 0.006
+   },
+   "rows": 4000000,
+   "wall_first_ms": 1756.983,
+   "wall_second_ms": 354.32
+  }
+ ],
+ "conditions": "warm process; write = cached run 1 minus compute-only of the same chain; read = cached run 2 minus the same baseline; bytes = rows*8*k from the payload layout; k = materialized stages",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numfast_extension": "AdaptivePlanner",
+  "numfast_version_full": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "measurement": "cache_costs",
+ "reps": 3
+}

@@ -79,6 +79,10 @@ TOOL_ALIAS = {
     "stage_explain": "stage_explain",
     "stage_blocks": "stage_blocks",
     "stage_block_plan": "stage_block_plan",
+    # AdaptivePlanner Extension (measured-cost execution choices).
+    "adaptive_plan": "adaptive_plan",
+    "adaptive_explain": "adaptive_explain",
+    "adaptive_learn": "adaptive_learn",
 }
 
 # ir_map knows exactly these seven (nodes.py::_MAP_FNS); `abs`/`neg` are

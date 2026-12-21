@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "AdaptivePlanner"
+version = "0.1.0"
+depends = ["Core", "IR", "Planner", "StageCache", "NfsSnapshot", "NfsCache", "CPU"]
+alias = ["adaptive_cost", "adaptive_profile", "adaptive_profile_info", "adaptive_decide_stage", "adaptive_break_even", "adaptive_pipeline_cost", "adaptive_incremental", "adaptive_incremental_decision", "adaptive_source", "adaptive_plan", "adaptive_explain", "adaptive_learn", "adaptive_learn_info", "adaptive_learn_reset", "adaptive_versions"]
+mods = ["adaptive_cost", "adaptive_profile", "adaptive_profile_info", "adaptive_decide_stage", "adaptive_break_even", "adaptive_pipeline_cost", "adaptive_incremental", "adaptive_incremental_decision", "adaptive_source", "adaptive_plan", "adaptive_explain", "adaptive_learn", "adaptive_learn_info", "adaptive_learn_reset", "adaptive_versions"]
+
+[metadata]
+description = "Measured-cost adaptive execution planner: chooses recompute / cache hit / materialize / incremental / blocked / prepared source per stage and for the whole DAG, under RAM and disk budgets, with an Explain ledger and local-only calibration"
+level = "semantic"

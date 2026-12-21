@@ -136,5 +136,9 @@ name = "StageCache"
 path = "src/Semantic/StageCache"
 
 [[extensions]]
+name = "AdaptivePlanner"
+path = "src/Semantic/AdaptivePlanner"
+
+[[extensions]]
 name = "TensorGPU"
 path = "src/Runtime/TensorGPU"

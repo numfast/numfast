@@ -1,0 +1,235 @@
+{
+ "all_digests_agree": false,
+ "all_values_agree_within_few_ulps": true,
+ "cases": [
+  {
+   "actual_chosen_ms": 16.511,
+   "best_ms": 15.185,
+   "chosen": "memory",
+   "chosen_digest": "0e94c4724c4830ed39e1b966a0c6914fde47ab3d05e52a545f38ae400a00c5e5",
+   "decision": {
+    "chosen": "memory",
+    "chosen_ms": 15.185,
+    "confidence": "medium",
+    "options": [
+     {
+      "available": true,
+      "bytes": 50742929,
+      "kind": "csv",
+      "known": true,
+      "ms": 1775.237,
+      "why": null
+     },
+     {
+      "available": true,
+      "bytes": 50742929,
+      "kind": "nfs",
+      "known": true,
+      "ms": 44.096,
+      "why": null
+     },
+     {
+      "available": true,
+      "bytes": 50742929,
+      "kind": "prepared",
+      "known": true,
+      "ms": 238.978,
+      "why": null
+     },
+     {
+      "available": true,
+      "bytes": 50742929,
+      "kind": "memory",
+      "known": true,
+      "ms": 15.185,
+      "why": null
+     }
+    ],
+    "reason": "lowest measured source cost",
+    "rejected": {
+     "csv": "1775.2 ms",
+     "nfs": "44.1 ms",
+     "prepared": "239.0 ms"
+    }
+   },
+   "digests": {
+    "csv": "0e94c4724c4830ed39e1b966a0c6914fde47ab3d05e52a545f38ae400a00c5e5",
+    "memory": "0e94c4724c4830ed39e1b966a0c6914fde47ab3d05e52a545f38ae400a00c5e5",
+    "nfs": "0e94c4724c4830ed39e1b966a0c6914fde47ab3d05e52a545f38ae400a00c5e5",
+    "prepared": "4434aa167f23fd77550169a767dd4bdad7873b6fbed33e11bb914b9cbbde0be7"
+   },
+   "digests_agree": false,
+   "max_abs_diff_vs_memory": {
+    "csv": 0.0,
+    "memory": 0.0,
+    "nfs": 0.0,
+    "prepared": 2.842170943040401e-14
+   },
+   "max_ulp_error_vs_memory": {
+    "csv": 0.0,
+    "memory": 0.0,
+    "nfs": 0.0,
+    "prepared": 0.855539854350086
+   },
+   "mb": 50.743,
+   "options": [
+    {
+     "available": true,
+     "bytes": 50742929,
+     "kind": "csv",
+     "mb": 50.743,
+     "ms": 1775.237
+    },
+    {
+     "available": true,
+     "bytes": 50742929,
+     "kind": "nfs",
+     "mb": 50.743,
+     "ms": 44.096
+    },
+    {
+     "available": true,
+     "bytes": 50742929,
+     "kind": "prepared",
+     "mb": 50.743,
+     "ms": 238.978
+    },
+    {
+     "available": true,
+     "bytes": 50742929,
+     "kind": "memory",
+     "mb": 50.743,
+     "ms": 15.185
+    }
+   ],
+   "regret": 0.0873,
+   "rows": 1000000,
+   "values_agree_within_few_ulps": true
+  },
+  {
+   "actual_chosen_ms": 69.28,
+   "best_ms": 69.075,
+   "chosen": "memory",
+   "chosen_digest": "15e0f6a78f5efaed78c0815677ddac8fdddf30d7787e6756d607f5e8b5b377df",
+   "decision": {
+    "chosen": "memory",
+    "chosen_ms": 69.075,
+    "confidence": "medium",
+    "options": [
+     {
+      "available": true,
+      "bytes": 202824378,
+      "kind": "csv",
+      "known": true,
+      "ms": 7289.977,
+      "why": null
+     },
+     {
+      "available": true,
+      "bytes": 202824378,
+      "kind": "nfs",
+      "known": true,
+      "ms": 179.947,
+      "why": null
+     },
+     {
+      "available": true,
+      "bytes": 202824378,
+      "kind": "prepared",
+      "known": true,
+      "ms": 931.766,
+      "why": null
+     },
+     {
+      "available": true,
+      "bytes": 202824378,
+      "kind": "memory",
+      "known": true,
+      "ms": 69.075,
+      "why": null
+     }
+    ],
+    "reason": "lowest measured source cost",
+    "rejected": {
+     "csv": "7290.0 ms",
+     "nfs": "179.9 ms",
+     "prepared": "931.8 ms"
+    }
+   },
+   "digests": {
+    "csv": "15e0f6a78f5efaed78c0815677ddac8fdddf30d7787e6756d607f5e8b5b377df",
+    "memory": "15e0f6a78f5efaed78c0815677ddac8fdddf30d7787e6756d607f5e8b5b377df",
+    "nfs": "15e0f6a78f5efaed78c0815677ddac8fdddf30d7787e6756d607f5e8b5b377df",
+    "prepared": "85272e4efb75f9c73420b33007c717ccb013c054d86a55957584fe6e5084b4cb"
+   },
+   "digests_agree": false,
+   "max_abs_diff_vs_memory": {
+    "csv": 0.0,
+    "memory": 0.0,
+    "nfs": 0.0,
+    "prepared": 1.4210854715202004e-14
+   },
+   "max_ulp_error_vs_memory": {
+    "csv": 0.0,
+    "memory": 0.0,
+    "nfs": 0.0,
+    "prepared": 0.6057845379733028
+   },
+   "mb": 202.824,
+   "options": [
+    {
+     "available": true,
+     "bytes": 202824378,
+     "kind": "csv",
+     "mb": 202.824,
+     "ms": 7289.977
+    },
+    {
+     "available": true,
+     "bytes": 202824378,
+     "kind": "nfs",
+     "mb": 202.824,
+     "ms": 179.947
+    },
+    {
+     "available": true,
+     "bytes": 202824378,
+     "kind": "prepared",
+     "mb": 202.824,
+     "ms": 931.766
+    },
+    {
+     "available": true,
+     "bytes": 202824378,
+     "kind": "memory",
+     "mb": 202.824,
+     "ms": 69.075
+    }
+   ],
+   "regret": 0.003,
+   "rows": 4000000,
+   "values_agree_within_few_ulps": true
+  }
+ ],
+ "digest_note": "prepared re-parses the CSV with ColumnarIO's exact decimal reader; pandas (csv/nfs/memory) keeps fewer digits for some values -- see max_ulp_error_vs_memory",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numfast_extension": "AdaptivePlanner",
+  "numfast_version_full": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "rows": [
+  1000000,
+  4000000
+ ],
+ "workload": "W4-source-choice"
+}

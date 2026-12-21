@@ -1,0 +1,68 @@
+{
+ "cases": [
+  {
+   "csv_bytes": 50742929,
+   "reps": 3,
+   "rows": 1000000,
+   "source": {
+    "csv": [
+     1815.319,
+     28.857
+    ],
+    "memory": [
+     15.518,
+     0.014
+    ],
+    "nfs": [
+     44.013,
+     0.348
+    ],
+    "prepared": [
+     234.623,
+     5.639
+    ]
+   }
+  },
+  {
+   "csv_bytes": 202824378,
+   "reps": 3,
+   "rows": 4000000,
+   "source": {
+    "csv": [
+     7007.726,
+     44.712
+    ],
+    "memory": [
+     69.389,
+     1.146
+    ],
+    "nfs": [
+     171.595,
+     0.728
+    ],
+    "prepared": [
+     906.767,
+     3.022
+    ]
+   }
+  }
+ ],
+ "conditions": "fresh process per point is NOT used; each format is opened `reps` times after one warmup in this process; OS file cache warm; no cold-disk claim",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numfast_extension": "AdaptivePlanner",
+  "numfast_version_full": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "measurement": "source_costs",
+ "reps": 3
+}

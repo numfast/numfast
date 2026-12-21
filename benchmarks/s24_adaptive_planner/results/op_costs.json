@@ -1,0 +1,334 @@
+{
+ "baseline_ms": [
+  [
+   1000000,
+   11.457,
+   0.716,
+   3
+  ],
+  [
+   4000000,
+   57.624,
+   3.156,
+   3
+  ]
+ ],
+ "cases": [
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "rolling_agg@mean20",
+   "name": "rolling_agg",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     52.184,
+     8.426,
+     3
+    ],
+    [
+     4000000,
+     148.923,
+     9.965,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": "mean",
+    "param": 20
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "rolling_agg@mean200",
+   "name": "rolling_agg",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     31.843,
+     1.487,
+     3
+    ],
+    [
+     4000000,
+     116.744,
+     21.267,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": "mean",
+    "param": 200
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "rolling_agg@stddev50",
+   "name": "rolling_agg",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     114.21,
+     3.338,
+     3
+    ],
+    [
+     4000000,
+     440.665,
+     29.723,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": "stddev",
+    "param": 50
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "rolling_sum@100",
+   "name": "rolling_sum",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     34.735,
+     6.308,
+     3
+    ],
+    [
+     4000000,
+     120.515,
+     24.361,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": null,
+    "param": 100
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "ewm_agg",
+   "name": "ewm_agg",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     8.144,
+     1.431,
+     3
+    ],
+    [
+     4000000,
+     17.928,
+     2.754,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": null,
+    "param": null
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "shift@10",
+   "name": "shift",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     1.854,
+     0.431,
+     3
+    ],
+    [
+     4000000,
+     -7.389,
+     1.554,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": null,
+    "param": 10
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": null,
+   "label": "filter",
+   "name": "filter",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     17.361,
+     1.36,
+     3
+    ],
+    [
+     4000000,
+     57.929,
+     3.448,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": null,
+    "param": null
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": null,
+   "label": "groupby",
+   "name": "groupby",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     55.77,
+     1.327,
+     3
+    ],
+    [
+     4000000,
+     208.649,
+     2.751,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": null,
+    "param": null
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": null,
+   "label": "sort",
+   "name": "sort",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     108.58,
+     9.415,
+     3
+    ],
+    [
+     4000000,
+     540.308,
+     15.073,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": null,
+    "param": null
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "map@mul",
+   "name": "map",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     2.829,
+     0.737,
+     3
+    ],
+    [
+     4000000,
+     -5.209,
+     6.186,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": "mul",
+    "param": "mul"
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  },
+  {
+   "category": "op",
+   "dtype": "float64",
+   "label": "map@sub",
+   "name": "map",
+   "note": "compute minus the empty-query baseline of the same size",
+   "points": [
+    [
+     1000000,
+     2.548,
+     1.656,
+     3
+    ],
+    [
+     4000000,
+     -3.713,
+     8.845,
+     3
+    ]
+   ],
+   "source": "benchmarks/s24_adaptive_planner/measure_ops.py",
+   "variant": {
+    "agg": "sub",
+    "param": "sub"
+   },
+   "workload": "ticks 1M/4M, synthetic seed 42"
+  }
+ ],
+ "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numfast_extension": "AdaptivePlanner",
+  "numfast_version_full": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "measurement": "op_costs",
+ "reps": 3,
+ "warmup": 1
+}

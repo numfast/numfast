@@ -1,0 +1,55 @@
+{
+ "cases": [
+  {
+   "block_rows": 16384,
+   "blocked_ms": 246.506,
+   "blocks": 62,
+   "extra_ms": 32.043,
+   "reps": 3,
+   "spread": 10.672
+  },
+  {
+   "block_rows": 32768,
+   "blocked_ms": 217.412,
+   "blocks": 31,
+   "extra_ms": 2.949,
+   "reps": 3,
+   "spread": 7.588
+  },
+  {
+   "block_rows": 131072,
+   "blocked_ms": 241.674,
+   "blocks": 8,
+   "extra_ms": 27.211,
+   "reps": 3,
+   "spread": 12.65
+  },
+  {
+   "block_rows": 524288,
+   "blocked_ms": 224.325,
+   "blocks": 2,
+   "extra_ms": 9.862,
+   "reps": 3,
+   "spread": 11.271
+  }
+ ],
+ "conditions": "warm process, no cache",
+ "env": {
+  "cpu_count": 40,
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numfast_extension": "AdaptivePlanner",
+  "numfast_version_full": "0.3.0",
+  "numpy": "2.5.1",
+  "os_file_cache": "warm (never dropped; no cold-disk claim)",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "psutil": "7.2.2",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "full_ms": 214.463,
+ "measurement": "block_costs",
+ "rows": 1000000
+}

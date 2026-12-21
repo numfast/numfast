@@ -1,0 +1,688 @@
+{
+ "contract": {
+  "nfs_format": "nfs-v1",
+  "note": "costs are estimates; they never enter a cache key",
+  "stage_key": "compute-stage-v1",
+  "stage_registry": "stage-registry-v1"
+ },
+ "estimates": {
+  "block.overhead_ms": {
+   "conditions": "warm process, no cache",
+   "confidence": "low",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w3_incremental_append.json (block executor over an append)"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "note": "noise is comparable to the effect (spread recorded); the points are the measurement, not a fit",
+   "points": [
+    [
+     62,
+     32.043,
+     10.672
+    ],
+    [
+     31,
+     2.949,
+     7.588
+    ],
+    [
+     8,
+     27.211,
+     12.65
+    ],
+    [
+     2,
+     9.862,
+     11.271
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/block_costs.json",
+   "unit": "ms_at_blocks",
+   "workload": {
+    "full_ms": 214.463,
+    "rows": 1000000
+   }
+  },
+  "cache.read": {
+   "conditions": "warm process; write = cached run 1 minus compute-only of the same chain; read = cached run 2 minus the same baseline; bytes = rows*8*k from the payload layout; k = materialized stages",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s22_persistent_cache/results/w1_h2o_1000000.json (managed cache entry lifecycle)",
+    "benchmarks/s22_persistent_cache/results/w5_incremental.json (incremental reuse)"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "points": [
+    [
+     2.097,
+     11.162,
+     5.438
+    ],
+    [
+     8.0,
+     30.742,
+     18.858
+    ],
+    [
+     32.0,
+     106.22,
+     85.008
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/cache_costs.json",
+   "unit": "ms_at_mb",
+   "workload": "per entry: identity + manifest lookup + NFS payload open/read"
+  },
+  "cache.write": {
+   "conditions": "warm process; write = cached run 1 minus compute-only of the same chain; read = cached run 2 minus the same baseline; bytes = rows*8*k from the payload layout; k = materialized stages",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s22_persistent_cache/results/w1_h2o_1000000.json (managed cache entry lifecycle)",
+    "benchmarks/s22_persistent_cache/results/w5_incremental.json (incremental reuse)"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "points": [
+    [
+     2.097,
+     58.808,
+     18.491
+    ],
+    [
+     8.0,
+     103.73,
+     32.526
+    ],
+    [
+     32.0,
+     283.629,
+     94.561
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/cache_costs.json",
+   "unit": "ms_at_mb",
+   "workload": "per entry: identity + lookup + NFS write + manifest fsync + publication"
+  },
+  "op.ewm_agg": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "dtype": "float64",
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     8.144,
+     1.431
+    ],
+    [
+     4000000,
+     17.928,
+     2.754
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "ewm_agg": [
+     [
+      1000000,
+      8.144,
+      1.431
+     ],
+     [
+      4000000,
+      17.928,
+      2.754
+     ]
+    ]
+   },
+   "workload": {
+    "op": "ewm_agg",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.filter": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     17.361,
+     1.36
+    ],
+    [
+     4000000,
+     57.929,
+     3.448
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "filter": [
+     [
+      1000000,
+      17.361,
+      1.36
+     ],
+     [
+      4000000,
+      57.929,
+      3.448
+     ]
+    ]
+   },
+   "workload": {
+    "op": "filter",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.groupby": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     55.77,
+     1.327
+    ],
+    [
+     4000000,
+     208.649,
+     2.751
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "groupby": [
+     [
+      1000000,
+      55.77,
+      1.327
+     ],
+     [
+      4000000,
+      208.649,
+      2.751
+     ]
+    ]
+   },
+   "workload": {
+    "op": "groupby",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.map": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "details": {
+    "mul": [
+     [
+      1000000,
+      2.829,
+      0.0
+     ]
+    ],
+    "sub": [
+     [
+      1000000,
+      2.548,
+      0.0
+     ]
+    ]
+   },
+   "dtype": "float64",
+   "invalid_note": "A non-positive TOTAL is physically impossible: it is the op time minus the empty-query baseline, below that baseline's own noise. The raw points stay in results/op_costs.json; here they are marked and excluded from points/details/variants (never clamped to zero).",
+   "invalid_points": [
+    {
+     "label": "map@mul",
+     "ms": -5.209,
+     "reason": "non-positive TOTAL ms (below the empty-query baseline): measurement overhead, not a physical cost",
+     "spread": 6.186,
+     "x": 4000000
+    },
+    {
+     "label": "map@sub",
+     "ms": -3.713,
+     "reason": "non-positive TOTAL ms (below the empty-query baseline): measurement overhead, not a physical cost",
+     "spread": 8.845,
+     "x": 4000000
+    }
+   ],
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     2.829,
+     0.737
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "map@mul": [
+     [
+      1000000,
+      2.829,
+      0.737
+     ]
+    ],
+    "map@sub": [
+     [
+      1000000,
+      2.548,
+      1.656
+     ]
+    ]
+   },
+   "workload": {
+    "op": "map",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.rolling_agg": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "details": {
+    "mean": [
+     [
+      1000000,
+      52.184,
+      0.0
+     ],
+     [
+      4000000,
+      148.923,
+      0.0
+     ]
+    ],
+    "stddev": [
+     [
+      1000000,
+      114.21,
+      0.0
+     ],
+     [
+      4000000,
+      440.665,
+      0.0
+     ]
+    ]
+   },
+   "dtype": "float64",
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     114.21,
+     3.338
+    ],
+    [
+     4000000,
+     440.665,
+     29.723
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "rolling_agg@mean20": [
+     [
+      1000000,
+      52.184,
+      8.426
+     ],
+     [
+      4000000,
+      148.923,
+      9.965
+     ]
+    ],
+    "rolling_agg@mean200": [
+     [
+      1000000,
+      31.843,
+      1.487
+     ],
+     [
+      4000000,
+      116.744,
+      21.267
+     ]
+    ],
+    "rolling_agg@stddev50": [
+     [
+      1000000,
+      114.21,
+      3.338
+     ],
+     [
+      4000000,
+      440.665,
+      29.723
+     ]
+    ]
+   },
+   "workload": {
+    "op": "rolling_agg",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.rolling_sum": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "dtype": "float64",
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     34.735,
+     6.308
+    ],
+    [
+     4000000,
+     120.515,
+     24.361
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "rolling_sum@100": [
+     [
+      1000000,
+      34.735,
+      6.308
+     ],
+     [
+      4000000,
+      120.515,
+      24.361
+     ]
+    ]
+   },
+   "workload": {
+    "op": "rolling_sum",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.shift": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "dtype": "float64",
+   "invalid_note": "A non-positive TOTAL is physically impossible: it is the op time minus the empty-query baseline, below that baseline's own noise. The raw points stay in results/op_costs.json; here they are marked and excluded from points/details/variants (never clamped to zero).",
+   "invalid_points": [
+    {
+     "label": "shift@10",
+     "ms": -7.389,
+     "reason": "non-positive TOTAL ms (below the empty-query baseline): measurement overhead, not a physical cost",
+     "spread": 1.554,
+     "x": 4000000
+    }
+   ],
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     1.854,
+     0.431
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "shift@10": [
+     [
+      1000000,
+      1.854,
+      0.431
+     ]
+    ]
+   },
+   "workload": {
+    "op": "shift",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "op.sort": {
+   "conditions": "warm process, warm OS file cache, seed 42, one prepared Table sliced by prefix; spread = max-min over the timed reps",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s23_reusable_pipelines/results/w2_rolling_ewm_pipeline.json (end-to-end rolling/ewm pipeline; different quantity, same ops)"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "note": "one entry per IR op; base points are the worst measured variant at each size (an optimistic estimate is never the default), per-detail points are under 'details'; a point [x, ms] is the TOTAL ms at x rows, not a per-row rate",
+   "points": [
+    [
+     1000000,
+     108.58,
+     9.415
+    ],
+    [
+     4000000,
+     540.308,
+     15.073
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/op_costs.json",
+   "unit": "ms_at_rows",
+   "variants": {
+    "sort": [
+     [
+      1000000,
+      108.58,
+      9.415
+     ],
+     [
+      4000000,
+      540.308,
+      15.073
+     ]
+    ]
+   },
+   "workload": {
+    "op": "sort",
+    "rows": [
+     1000000,
+     4000000
+    ]
+   }
+  },
+  "source.csv": {
+   "conditions": "fresh process per point is NOT used; each format is opened `reps` times after one warmup in this process; OS file cache warm; no cold-disk claim",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s21_storage/results/b1_h2o_pipeline.json",
+    "benchmarks/s21_storage/results/b3_series_time.json"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "points": [
+    [
+     50.743,
+     1815.319,
+     28.857
+    ],
+    [
+     202.824,
+     7007.726,
+     44.712
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/source_costs.json",
+   "unit": "ms_at_mb",
+   "workload": "CSV import (read_csv + from_pandas); x = real CSV source MB"
+  },
+  "source.memory": {
+   "conditions": "fresh process per point is NOT used; each format is opened `reps` times after one warmup in this process; OS file cache warm; no cold-disk claim",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s21_storage/results/b1_h2o_pipeline.json",
+    "benchmarks/s21_storage/results/b3_series_time.json"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "points": [
+    [
+     50.743,
+     15.518,
+     0.014
+    ],
+    [
+     202.824,
+     69.389,
+     1.146
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/source_costs.json",
+   "unit": "ms_at_mb",
+   "workload": "resident DataFrame -> Table; x = real CSV source MB"
+  },
+  "source.nfs": {
+   "conditions": "fresh process per point is NOT used; each format is opened `reps` times after one warmup in this process; OS file cache warm; no cold-disk claim",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s21_storage/results/b1_h2o_pipeline.json",
+    "benchmarks/s21_storage/results/b3_series_time.json"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "points": [
+    [
+     50.743,
+     44.013,
+     0.348
+    ],
+    [
+     202.824,
+     171.595,
+     0.728
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/source_costs.json",
+   "unit": "ms_at_mb",
+   "workload": "prepared NFS v1 open; x = real CSV source MB"
+  },
+  "source.prepared": {
+   "conditions": "fresh process per point is NOT used; each format is opened `reps` times after one warmup in this process; OS file cache warm; no cold-disk claim",
+   "confidence": "medium",
+   "cross_references": [
+    "benchmarks/s21_storage/results/b1_h2o_pipeline.json",
+    "benchmarks/s21_storage/results/b3_series_time.json"
+   ],
+   "dtype": null,
+   "measured_at": "2026-12-21",
+   "points": [
+    [
+     50.743,
+     234.623,
+     5.639
+    ],
+    [
+     202.824,
+     906.767,
+     3.022
+    ]
+   ],
+   "repeats": 3,
+   "source": "benchmarks/s24_adaptive_planner/results/source_costs.json",
+   "unit": "ms_at_mb",
+   "workload": "managed cache entry open; x = real CSV source MB"
+  }
+ },
+ "generated": "2026-12-21T00:00:00+00:00",
+ "hardware": {
+  "cpu": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "machine": "AMD64",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "python": "3.14.6"
+ },
+ "measurement_groups": [
+  "block",
+  "cache",
+  "op",
+  "source"
+ ],
+ "missing_groups": [],
+ "model_version": "s24-measured-v1",
+ "numfast_version": "0.3.0",
+ "schema": "nf-adaptive-cost-v1",
+ "units": {
+  "ms": "fixed ms",
+  "ms_at_blocks": "TOTAL overhead ms for x blocks",
+  "ms_at_mb": "TOTAL ms for x decimal MB (10^6 bytes; a curve, not a per-MB rate)",
+  "ms_at_rows": "TOTAL ms for x rows (a curve, not a per-row rate)"
+ }
+}

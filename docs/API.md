@@ -214,6 +214,25 @@ per-entry OS locks, LRU eviction, marker-guarded cleanup. `nf.cache_info` /
 entry's `key_fields`, whose `kind` is `compute-stage` for a stage entry
 (NfsCache itself is unchanged).
 
+### Chain: adaptive execution planning (S24)
+
+Additive methods on `Chain` (outside the 57-name v0 registry). The planner
+picks among the S23 mechanisms from a measured cost profile; it never adds a
+second engine, cache or format.
+
+| Method | What it does |
+|---|---|
+| `using_adaptive(adaptive=True, cache_dir=..., block_rows=...)` | plan from the DAG built so far and install the result for later work, including the eager `group()`; the decided block size is kept for the next `compile()` |
+| `compile(adaptive=...)` | execute under the adaptive plan; `adaptive` is `True` or a dict with `expected_runs`, `ram_budget_mb`, `block_rows_options`, `policy` (`off`/`read`/`explicit`/`auto`/`all`), `learn`, `learn_path`, `profile`, `source`, `appended_rows`, `changed_block`, `max_bytes` |
+| `adaptive_report()` | JSON decision ledger: profile and staleness, horizon forecast, per-stage options/costs/break-even/state/bytes/RAM/disk/chosen/rejections/confidence, whole-DAG alternatives, chunking, incremental rule, source, budget, applied knobs, unknowns, and after execution the actual wall time, phase split, hits/misses, bytes and prediction error |
+| `adaptive_explain()` | the same ledger as text; an unknown estimate prints as `unknown`, never as a number |
+
+An unknown cost never enables an optimisation; a RAM budget that no plan can
+satisfy raises a named error. The local calibration store
+(`learn=True`, `learn_path=...`) is bounded, smoothed, versioned and discarded
+on read when it was recorded on other hardware, another NumFast/cost-model
+version or is older than 30 days.
+
 ### Expression (36)
 
 | Group | Names |
