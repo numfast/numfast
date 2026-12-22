@@ -1,0 +1,106 @@
+{
+ "runtime": "@numfast/core 0.1.0 on @numfast/kernels 0.3.0",
+ "versions": {
+  "node": "v26.4.0",
+  "core": "0.1.0",
+  "kernels": "0.3.0"
+ },
+ "rows": 5010,
+ "columns": {
+  "order_id": "int32",
+  "customer": "text",
+  "region": "text",
+  "amount": "float64",
+  "ts": "text",
+  "note": "text"
+ },
+ "table_ms": 6.122700002044439,
+ "query_ms": 11.62559999898076,
+ "total_ms": 33.541900001466274,
+ "result": {
+  "names": [
+   "region",
+   "amount.sum",
+   "amount.count",
+   "amount.mean",
+   "amount2.max"
+  ],
+  "columns": {
+   "region": [
+    "east",
+    "north",
+    "south",
+    "west"
+   ],
+   "amount.sum": [
+    574841.4799999989,
+    646220.0800000004,
+    614388.4099999999,
+    641955.32
+   ],
+   "amount.count": [
+    1081,
+    1149,
+    1134,
+    1155
+   ],
+   "amount.mean": [
+    531.7682516188704,
+    562.4195648389908,
+    541.788721340388,
+    555.8054718614718
+   ],
+   "amount2.max": [
+    1999.04,
+    1999.72,
+    1997.78,
+    1999.96
+   ]
+  }
+ },
+ "result_sha256": "084c7f2c4b2014d7b5a47d99094b5fed50d4cdfa78129a1d570a198a821f397d",
+ "backend": {
+  "backend": "wasm",
+  "executor": "WasmExecutor",
+  "runtime": "node",
+  "is_worker": false,
+  "wasm": {
+   "abi_version": 1,
+   "function_exports": 213,
+   "memory_bytes": 2228224,
+   "memory_is_webassembly": true
+  },
+  "dispatch": {
+   "kernel_calls": 49,
+   "distinct_kernels": 16,
+   "trace": [
+    "nf_all_valid",
+    "nf_cast_i32_i64",
+    "nf_cast_i64_i32",
+    "nf_compare_scalar_f64",
+    "nf_gather_f64",
+    "nf_gather_i32",
+    "nf_group_accum_f64",
+    "nf_group_id_sorted_i64",
+    "nf_group_mean_f64",
+    "nf_map_scalar_f64",
+    "nf_mask_and",
+    "nf_select_count",
+    "nf_select_scatter_f64",
+    "nf_select_scatter_i32",
+    "nf_select_scatter_u8",
+    "nf_sort_perm_i32"
+   ]
+  }
+ },
+ "executorIsWorker": false,
+ "checked_against_oracle": false,
+ "oracle_note": "the independent check runs in Python from the CSV, not here",
+ "backend_check": {
+  "expected": "browser-worker",
+  "observed": "wasm",
+  "match": false,
+  "source": "a.executor.describe() in this process"
+ },
+ "backend_mismatch_detected": true
+}

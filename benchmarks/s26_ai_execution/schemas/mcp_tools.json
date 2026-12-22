@@ -1,0 +1,535 @@
+[
+ {
+  "name": "numfast_build_plan",
+  "description": "Validate a Task Specification, preview the existing IR, choose the backend and price the full path (no execution).",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/build_plan/input",
+   "title": "numfast build_plan input",
+   "description": "Validate a Task Specification, preview the existing IR, choose the backend and price the full path (no execution).",
+   "type": "object",
+   "required": [
+    "task_spec"
+   ],
+   "properties": {
+    "task_spec": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "policy": {
+     "type": "string",
+     "enum": [
+      "off",
+      "read",
+      "explicit",
+      "auto",
+      "all"
+     ]
+    },
+    "measured": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "devices": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "block_rows": {
+     "type": "integer"
+    },
+    "incremental": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "storage_bytes": {
+     "type": "integer"
+    },
+    "cache_hit": {
+     "type": "boolean"
+    },
+    "allowed_roots": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_compare_variants",
+  "description": "Compare the schema variants (wide / split / physical) by the costs that are actually known.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/compare_variants/input",
+   "title": "numfast compare_variants input",
+   "description": "Compare the schema variants (wide / split / physical) by the costs that are actually known.",
+   "type": "object",
+   "required": [
+    "schema_artifact"
+   ],
+   "properties": {
+    "schema_artifact": {
+     "type": "object",
+     "additionalProperties": true
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_design_schema",
+  "description": "Produce the complete machine-readable logical schema artifact (tables, relations, every field) from a profile.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/design_schema/input",
+   "title": "numfast design_schema input",
+   "description": "Produce the complete machine-readable logical schema artifact (tables, relations, every field) from a profile.",
+   "type": "object",
+   "required": [
+    "profile",
+    "schema_advice"
+   ],
+   "properties": {
+    "profile": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "schema_advice": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "encoding_advice": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "numeric_advice": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "plan": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "related_profiles": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "workload": {
+     "type": "object",
+     "additionalProperties": true
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_discover",
+  "description": "Identify a source, hash it, and (CSV) propose an explicit schema from a bounded sample.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/discover/input",
+   "title": "numfast discover input",
+   "description": "Identify a source, hash it, and (CSV) propose an explicit schema from a bounded sample.",
+   "type": "object",
+   "required": [
+    "source"
+   ],
+   "properties": {
+    "source": {
+     "type": "string",
+     "description": "file path or in-memory object"
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "csv",
+      "parquet",
+      "arrow-ipc",
+      "nfs",
+      "json"
+     ]
+    },
+    "allowed_roots": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "sample_rows": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 4096
+    },
+    "delimiter": {
+     "type": "string",
+     "default": ","
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_execute",
+  "description": "Run a Task Specification against its NFS dataset: contract-aware, on the existing Chain, with an Evidence Report.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/execute/input",
+   "title": "numfast execute input",
+   "description": "Run a Task Specification against its NFS dataset: contract-aware, on the existing Chain, with an Evidence Report.",
+   "type": "object",
+   "required": [
+    "task_spec"
+   ],
+   "properties": {
+    "task_spec": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "cache_dir": {
+     "type": "string"
+    },
+    "result_path": {
+     "type": "string"
+    },
+    "save_result": {
+     "type": "boolean",
+     "default": false
+    },
+    "allowed_roots": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "caller path policy, enforced together with the spec's roots"
+    },
+    "overwrite": {
+     "type": "boolean",
+     "default": false
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_explain",
+  "description": "Render a decision artifact (Ingest Plan, full-cost ledger or schema artifact) as text plus its facts.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/explain/input",
+   "title": "numfast explain input",
+   "description": "Render a decision artifact (Ingest Plan, full-cost ledger or schema artifact) as text plus its facts.",
+   "type": "object",
+   "required": [
+    "artifact"
+   ],
+   "properties": {
+    "artifact": {
+     "type": "object",
+     "additionalProperties": true
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_inspect_contract",
+  "description": "Describe one operation contract (this executor or the public API registry).",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/inspect_contract/input",
+   "title": "numfast inspect_contract input",
+   "description": "Describe one operation contract (this executor or the public API registry).",
+   "type": "object",
+   "required": [
+    "op_id"
+   ],
+   "properties": {
+    "op_id": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_plan_ingest",
+  "description": "Assemble, validate and explain the Ingest Plan from a profile and the advice (no write).",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/plan_ingest/input",
+   "title": "numfast plan_ingest input",
+   "description": "Assemble, validate and explain the Ingest Plan from a profile and the advice (no write).",
+   "type": "object",
+   "required": [
+    "profile"
+   ],
+   "properties": {
+    "profile": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "schema_advice": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "encoding_advice": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "numeric_advice": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "workload": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "storage_profile": {
+     "type": "string"
+    },
+    "trials": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "tolerance": {
+     "type": "number"
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_prepare",
+  "description": "Execute a VALIDATED Ingest Plan into an NFS v1 file and prove the exact round trip; then register the dataset in the persistent cache.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/prepare/input",
+   "title": "numfast prepare input",
+   "description": "Execute a VALIDATED Ingest Plan into an NFS v1 file and prove the exact round trip; then register the dataset in the persistent cache.",
+   "type": "object",
+   "required": [
+    "plan",
+    "out_path"
+   ],
+   "properties": {
+    "plan": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "schema_artifact": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "out_path": {
+     "type": "string"
+    },
+    "records": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "source": {
+     "type": "string"
+    },
+    "format": {
+     "type": "string"
+    },
+    "schema": {
+     "type": "object"
+    },
+    "cache_dir": {
+     "type": "string"
+    },
+    "register_cache": {
+     "type": "boolean",
+     "default": true
+    },
+    "sort": {
+     "type": "boolean",
+     "default": true
+    },
+    "profile_id": {
+     "type": "string",
+     "description": "the Data Profile identity the plan was built from; recorded in the dataset provenance"
+    },
+    "profile": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "rows": {
+     "type": "integer"
+    },
+    "allowed_roots": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "caller path policy; the spec's roots are also enforced"
+    },
+    "overwrite": {
+     "type": "boolean",
+     "default": false,
+     "description": "an existing target is refused unless this is explicitly true"
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_profile",
+  "description": "Profile a source (fast by default; full only under an explicit policy with its cost in view) and interpret it.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/profile/input",
+   "title": "numfast profile input",
+   "description": "Profile a source (fast by default; full only under an explicit policy with its cost in view) and interpret it.",
+   "type": "object",
+   "required": [
+    "source"
+   ],
+   "properties": {
+    "source": {
+     "type": "string"
+    },
+    "format": {
+     "type": "string"
+    },
+    "schema": {
+     "type": "object",
+     "description": "{column: lane}"
+    },
+    "mode_policy": {
+     "type": "string",
+     "enum": [
+      "off",
+      "read",
+      "explicit",
+      "auto",
+      "all"
+     ],
+     "default": "auto"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "fast",
+      "full",
+      "streaming"
+     ]
+    },
+    "expected_gain_ms": {
+     "type": "number"
+    },
+    "profiling_cost_ms": {
+     "type": "number"
+    },
+    "cached_full": {
+     "type": "boolean"
+    },
+    "sample_rows": {
+     "type": "integer",
+     "default": 65536
+    },
+    "budget_bytes": {
+     "type": "integer"
+    },
+    "cache_dir": {
+     "type": "string"
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "interpret": {
+     "type": "boolean",
+     "default": true
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_recommend",
+  "description": "Logical schema, physical encoding and numeric-transform advice plus the interpretation record and (with a plan) the complete logical schema artifact.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/recommend/input",
+   "title": "numfast recommend input",
+   "description": "Logical schema, physical encoding and numeric-transform advice plus the interpretation record and (with a plan) the complete logical schema artifact.",
+   "type": "object",
+   "required": [
+    "profile"
+   ],
+   "properties": {
+    "profile": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "related_profiles": {
+     "type": "object",
+     "description": "{name: profile}"
+    },
+    "workload": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "plan": {
+     "type": "object",
+     "description": "an Ingest Plan to bind the artifact"
+    },
+    "tolerance": {
+     "type": "number"
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_report",
+  "description": "Read back one Evidence Report (from disk or the payload) and state what it actually confirms.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/report/input",
+   "title": "numfast report input",
+   "description": "Read back one Evidence Report (from disk or the payload) and state what it actually confirms.",
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "evidence": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "allowed_roots": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "numfast_validate",
+  "description": "Validate one artifact: Task Specification, Evidence Report or Logical Schema Artifact.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "numfast://s26/validate/input",
+   "title": "numfast validate input",
+   "description": "Validate one artifact: Task Specification, Evidence Report or Logical Schema Artifact.",
+   "type": "object",
+   "required": [
+    "artifact"
+   ],
+   "properties": {
+    "artifact": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "task",
+      "evidence",
+      "schema"
+     ]
+    }
+   }
+  }
+ }
+]

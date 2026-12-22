@@ -1,0 +1,707 @@
+{
+ "stage": "S26",
+ "kind": "W1-tabular",
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "source": {
+  "csv": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\orders.csv",
+  "rows": 5010,
+  "columns": [
+   "order_id",
+   "customer",
+   "region",
+   "amount",
+   "ts",
+   "note"
+  ],
+  "schema": {
+   "order_id": "int32",
+   "customer": "text",
+   "region": "text",
+   "amount": "float64",
+   "ts": "text",
+   "note": "text"
+  }
+ },
+ "stages": {
+  "discover": {
+   "stage": "discover",
+   "proposed_schema": {
+    "order_id": "int32",
+    "customer": "text",
+    "region": "text",
+    "amount": "float64",
+    "ts": "text",
+    "note": "text"
+   },
+   "warnings": [
+    {
+     "code": "SCHEMA_IS_A_SAMPLE",
+     "message": "4096 rows sampled: the proposed lanes are estimates until the Data Profile runs"
+    }
+   ]
+  },
+  "profile": {
+   "profile_id": "sha256:afb1048d321cf787e9b3ef6572336ee4d79a92c620b897e52792dfcdf4e478fa",
+   "mode": "fast",
+   "exactness": "exact",
+   "counts": {
+    "facts": 59,
+    "estimates": 1,
+    "unknowns": 0,
+    "hypotheses": 0
+   },
+   "timing": {
+    "profile_ms": 264.148,
+    "total_ms": 325.587
+   }
+  },
+  "recommend": {
+   "hypotheses": 6,
+   "confirmed_keys": 0,
+   "codecs": [
+    "lz4",
+    "none",
+    "zlib",
+    "zstd"
+   ]
+  },
+  "plan_ingest": {
+   "plan_id": "sha256:2247ecb03a03670ba572a1e51f2f307ff021dd39d6c920dad346e60b65beffd6",
+   "storage_profile": "repeated-analytics",
+   "decision": "measured-workload",
+   "expected_disk_bytes": 290361
+  },
+  "design_schema": {
+   "schema_id": "sha256:3f9eee291a99f515909cbde94dccc28f03edd4974689f0afa5762b127bd587f0",
+   "fields": 6,
+   "variants": [
+    "wide",
+    "physical-compact-storage",
+    "physical-fast-ingest",
+    "physical-mixed",
+    "physical-repeated-analytics",
+    "physical-time-series"
+   ],
+   "decision": []
+  },
+  "prepare": {
+   "nfs_identity": {
+    "path": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w1\\orders.nfs",
+    "bytes": 111253,
+    "sha256": "e915c9004b70738e80ddc024aec34aabb1a724c9f16c8f450a2ee4931b96eaec",
+    "identity_basis": "content hash after the exact round trip"
+   },
+   "dataset_id": "sha256:e915c9004b70738e80ddc024aec34aabb1a724c9f16c8f450a2ee4931b96eaec",
+   "roundtrip_exact": true,
+   "encoding_application": [
+    {
+     "column": "order_id",
+     "recommended_encoding": "frame-of-reference",
+     "requested_encoding": "plain",
+     "plan_encoding": "plain",
+     "applied_encoding": [
+      "shuffled"
+     ],
+     "writer_supported": false,
+     "fallback_reason": "the NFS v1 writer applied ['shuffled'] for this column; 'plain' was a plan request, not a writer command",
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "customer",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "region",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "amount",
+     "recommended_encoding": "shuffled",
+     "requested_encoding": "shuffled",
+     "plan_encoding": "shuffled",
+     "applied_encoding": [
+      "shuffled"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "ts",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "note",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    }
+   ],
+   "cache": {
+    "hit": false,
+    "key": "90bff11b3585b1d1f6fd558e5dfe4d8552163fcb51c0954ccaa4198c84ae7e9b",
+    "payload": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s26\\w1\\cache\\entries\\90\\90bff11b3585b1d1f6fd558e5dfe4d8552163fcb51c0954ccaa4198c84ae7e9b\\data-df1b1aaf50487574.nfs",
+    "rows": 5010,
+    "columns": [
+     {
+      "name": "order_id",
+      "logical": "int32",
+      "physical": "int32",
+      "nullable": true
+     },
+     {
+      "name": "customer",
+      "logical": "text",
+      "physical": "dictionary",
+      "nullable": true
+     },
+     {
+      "name": "region",
+      "logical": "text",
+      "physical": "dictionary",
+      "nullable": true
+     },
+     {
+      "name": "amount",
+      "logical": "float64",
+      "physical": "float64",
+      "nullable": true
+     },
+     {
+      "name": "ts",
+      "logical": "text",
+      "physical": "dictionary",
+      "nullable": true
+     },
+     {
+      "name": "note",
+      "logical": "text",
+      "physical": "dictionary",
+      "nullable": true
+     }
+    ],
+    "bytes": 265802,
+    "cache_dir": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s26\\w1\\cache",
+    "registered": true
+   },
+   "second_cache_hit": true
+  },
+  "build_plan": {
+   "chosen": "prepared-nfs",
+   "reason": "prepared-nfs is the simplest working path",
+   "ranked": [
+    {
+     "option": "prepared-nfs",
+     "total_ms": 1.0,
+     "complete": false,
+     "basis": "incomplete"
+    },
+    {
+     "option": "persistent-cache",
+     "total_ms": 1.0,
+     "complete": false,
+     "basis": "incomplete"
+    },
+    {
+     "option": "recompute",
+     "total_ms": 1.0,
+     "complete": false,
+     "basis": "incomplete"
+    },
+    {
+     "option": "memory-source",
+     "total_ms": 504.54589999915333,
+     "complete": false,
+     "basis": "incomplete"
+    }
+   ],
+   "graph_nodes": 2
+  },
+  "execute": {
+   "status": "ok",
+   "result": {
+    "kind": "table",
+    "rows": 4,
+    "columns": [
+     "region",
+     "amount.sum",
+     "amount.count",
+     "amount.mean",
+     "amount2.max"
+    ]
+   },
+   "validation": {
+    "structural": {
+     "ran": true,
+     "passed": true,
+     "detail": "shape and schema are valid"
+    },
+    "contract": {
+     "ran": true,
+     "passed": true,
+     "detail": "postconditions (columns, row invariants) hold"
+    },
+    "differential": {
+     "ran": true,
+     "passed": true,
+     "detail": "the independent pandas implementation agrees"
+    },
+    "property": {
+     "ran": true,
+     "passed": true,
+     "detail": [
+      {
+       "name": "group-keys-unique",
+       "ran": true,
+       "passed": true,
+       "detail": "duplicate keys: 0"
+      },
+      {
+       "name": "group-count-sum",
+       "ran": true,
+       "passed": true,
+       "detail": "sum(count)=4519 <= rows=5010"
+      }
+     ]
+    },
+    "formal_proof": {
+     "claimed": false,
+     "why": "ordinary testing is not a formal proof"
+    },
+    "level": "differential",
+    "confirmed": true,
+    "statement": "an independent oracle ran and passed"
+   },
+   "checksum": {
+    "algorithm": "sha256",
+    "digest": "sha256:b990861fe4b0847262ae2ec7a72e17180564992aa04f28d933222a0f8fe2b151",
+    "exact": true
+   },
+   "timings": {
+    "build_ms": 4.339700000855373,
+    "execute_ms": 48.06570000073407,
+    "total_ms": 119.40380000305595,
+    "per_operation": [
+     {
+      "id": "f1",
+      "kind": "filter",
+      "ms": 0.19210000027669594,
+      "nrows": 4519
+     },
+     {
+      "id": "d1",
+      "kind": "derive",
+      "ms": 0.08299999899463728,
+      "nrows": 4519
+     },
+     {
+      "id": "g1",
+      "kind": "group",
+      "ms": 2.0464000008360017,
+      "nrows": 4
+     }
+    ]
+   }
+  }
+ },
+ "timings_ms": {
+  "discover_ms": 493.131799998082,
+  "profile_ms": 329.27319999726024,
+  "recommend_ms": 2.8993000014452264,
+  "plan_ingest_ms": 6.308500000159256,
+  "design_schema_ms": 6.731199999194359,
+  "prepare_ms": 174.2727000018931,
+  "build_plan_ms": 1598.2684000009613,
+  "execute_ms": 159.70279999964987,
+  "rss_repetition": {
+   "before": 184295424,
+   "after": 185028608
+  }
+ },
+ "checks": [
+  {
+   "check": "discovery-reads-the-header",
+   "ok": true,
+   "detail": "6 columns"
+  },
+  {
+   "check": "discovery-is-a-sample",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "profile-mode-is-fast",
+   "ok": true,
+   "detail": "no measured gain: S25 found full profiling did not pay on 18 of 20 datasets"
+  },
+  {
+   "check": "interpretation-separates-buckets",
+   "ok": true,
+   "detail": {
+    "facts": 59,
+    "estimates": 1,
+    "unknowns": 0,
+    "hypotheses": 0
+   }
+  },
+  {
+   "check": "interpretation-checks-pass",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "confirmed-separated-from-hypotheses",
+   "ok": true,
+   "detail": "6 hypotheses"
+  },
+  {
+   "check": "ingest-plan-valid",
+   "ok": true,
+   "detail": "79 checks"
+  },
+  {
+   "check": "no-applied-transform",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "schema-artifact-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "schema-describes-every-field",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "schema-has-tables-relations",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "ingest-roundtrip-exact",
+   "ok": true,
+   "detail": {
+    "exact": true,
+    "mismatches": [],
+    "compared": [
+     "values",
+     "validity",
+     "dictionary"
+    ],
+    "row_order": "sorted by the plan's sort key"
+   }
+  },
+  {
+   "check": "encoding-application-read-back",
+   "ok": true,
+   "detail": [
+    {
+     "column": "order_id",
+     "recommended_encoding": "frame-of-reference",
+     "requested_encoding": "plain",
+     "plan_encoding": "plain",
+     "applied_encoding": [
+      "shuffled"
+     ],
+     "writer_supported": false,
+     "fallback_reason": "the NFS v1 writer applied ['shuffled'] for this column; 'plain' was a plan request, not a writer command",
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "customer",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "region",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "amount",
+     "recommended_encoding": "shuffled",
+     "requested_encoding": "shuffled",
+     "plan_encoding": "shuffled",
+     "applied_encoding": [
+      "shuffled"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "ts",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "note",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    }
+   ]
+  },
+  {
+   "check": "encoding-never-overclaimed",
+   "ok": true,
+   "detail": [
+    {
+     "column": "order_id",
+     "recommended_encoding": "frame-of-reference",
+     "requested_encoding": "plain",
+     "plan_encoding": "plain",
+     "applied_encoding": [
+      "shuffled"
+     ],
+     "writer_supported": false,
+     "fallback_reason": "the NFS v1 writer applied ['shuffled'] for this column; 'plain' was a plan request, not a writer command",
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "customer",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "region",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "amount",
+     "recommended_encoding": "shuffled",
+     "requested_encoding": "shuffled",
+     "plan_encoding": "shuffled",
+     "applied_encoding": [
+      "shuffled"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "ts",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    },
+    {
+     "column": "note",
+     "recommended_encoding": "dictionary",
+     "requested_encoding": "offsets",
+     "plan_encoding": "offsets",
+     "applied_encoding": [
+      "offsets",
+      "plain"
+     ],
+     "writer_supported": true,
+     "fallback_reason": null,
+     "value_pages": 2,
+     "dictionary_section": false,
+     "verified_by": "page metadata read back from the written file"
+    }
+   ]
+  },
+  {
+   "check": "schema-plan-paired",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "registered-in-persistent-cache",
+   "ok": true,
+   "detail": "90bff11b3585b1d1f6fd558e5dfe4d8552163fcb51c0954ccaa4198c84ae7e9b"
+  },
+  {
+   "check": "second-prepare-hits-the-cache",
+   "ok": true,
+   "detail": "90bff11b3585b1d1f6fd558e5dfe4d8552163fcb51c0954ccaa4198c84ae7e9b"
+  },
+  {
+   "check": "task-spec-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "planner-never-invents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "planner-labels-basis",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "execution-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "differential-oracle-passed",
+   "ok": true,
+   "detail": "an independent oracle ran and passed"
+  },
+  {
+   "check": "evidence-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "evidence-has-every-required-field",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "backend-is-real",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "memory-stable-under-repetition",
+   "ok": true,
+   "detail": {
+    "before": 184295424,
+    "after": 185028608,
+    "growth_bytes": 733184,
+    "runs": 5
+   }
+  }
+ ],
+ "ok": true,
+ "reproduce": "python w1_tabular.py"
+}

@@ -1,0 +1,41 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/design_schema/input",
+ "title": "numfast design_schema input",
+ "description": "Produce the complete machine-readable logical schema artifact (tables, relations, every field) from a profile.",
+ "type": "object",
+ "required": [
+  "profile",
+  "schema_advice"
+ ],
+ "properties": {
+  "profile": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "schema_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "encoding_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "numeric_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "plan": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "related_profiles": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "workload": {
+   "type": "object",
+   "additionalProperties": true
+  }
+ }
+}

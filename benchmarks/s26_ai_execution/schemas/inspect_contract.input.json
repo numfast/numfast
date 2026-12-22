@@ -1,0 +1,15 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/inspect_contract/input",
+ "title": "numfast inspect_contract input",
+ "description": "Describe one operation contract (this executor or the public API registry).",
+ "type": "object",
+ "required": [
+  "op_id"
+ ],
+ "properties": {
+  "op_id": {
+   "type": "string"
+  }
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/plan_ingest/output",
+ "title": "numfast plan_ingest output",
+ "description": "Assemble, validate and explain the Ingest Plan from a profile and the advice (no write).",
+ "type": "object",
+ "required": [
+  "stage",
+  "plan",
+  "plan_id",
+  "validation",
+  "admissible"
+ ],
+ "properties": {
+  "stage": {
+   "type": "string"
+  },
+  "plan": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "plan_id": {
+   "type": "string"
+  },
+  "validation": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "explain": {
+   "type": "string"
+  },
+  "admissible": {
+   "type": "boolean"
+  },
+  "refusals": {
+   "type": "array",
+   "items": {}
+  }
+ }
+}

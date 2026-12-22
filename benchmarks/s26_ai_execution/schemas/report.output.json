@@ -1,0 +1,27 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/report/output",
+ "title": "numfast report output",
+ "description": "Read back one Evidence Report (from disk or the payload) and state what it actually confirms.",
+ "type": "object",
+ "required": [
+  "found"
+ ],
+ "properties": {
+  "found": {
+   "type": "boolean"
+  },
+  "evidence": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "check": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "summary": {
+   "type": "object",
+   "additionalProperties": true
+  }
+ }
+}

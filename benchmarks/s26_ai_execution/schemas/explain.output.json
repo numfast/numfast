@@ -1,0 +1,24 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/explain/output",
+ "title": "numfast explain output",
+ "description": "Render a decision artifact (Ingest Plan, full-cost ledger or schema artifact) as text plus its facts.",
+ "type": "object",
+ "required": [
+  "kind",
+  "lines"
+ ],
+ "properties": {
+  "kind": {
+   "type": "string"
+  },
+  "lines": {
+   "type": "array",
+   "items": {}
+  },
+  "facts": {
+   "type": "object",
+   "additionalProperties": true
+  }
+ }
+}

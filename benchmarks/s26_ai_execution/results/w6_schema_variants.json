@@ -1,0 +1,159 @@
+{
+ "stage": "S26",
+ "kind": "W6-schema-variants",
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "rows": 50000,
+ "customers": 20,
+ "comparison": {
+  "kind": "logical-vs-logical",
+  "note": "one wide table vs several related tables; the physical encodings of one schema are a different comparison",
+  "wide": {
+   "tables": 1,
+   "storage_bytes": 1003725,
+   "ingest_ms": 15.597800000250572,
+   "read_ms": 2.162000000680564,
+   "query_ms": 3.058899997995468,
+   "join_ms": 0.0
+  },
+  "split": {
+   "tables": 2,
+   "storage_bytes": 805916,
+   "ingest_ms": 22.181100001034793,
+   "read_ms": 2.7083000022685155,
+   "query_ms": 20.37470000141184,
+   "join_ms": 7.286700001714053
+  },
+  "storage_ratio_wide_over_split": 1.2454461755319413,
+  "same_queries": [
+   "rows per region",
+   "amount sum/mean/count per region"
+  ],
+  "same_answer": true,
+  "peak_rss": {
+   "value_bytes": 21020672,
+   "basis": "sampled RSS at stage boundaries (psutil), not an OS peak"
+  }
+ },
+ "decision": {
+  "winner": "wide",
+  "why": "keep wide: the split's storage win does not pay for its measured join, or no measured win exists",
+  "policy": "keep wide unless a measured win justifies a join",
+  "artifact_logical_winner": "wide"
+ },
+ "timings_ms": {
+  "design_ms": 1978.3377999992808,
+  "wide_ingest_ms": 15.597800000250572,
+  "split_ingest_ms": 22.181100001034793,
+  "wide_read_ms": 2.162000000680564,
+  "split_read_ms": 2.7083000022685155,
+  "wide_query_ms": 3.058899997995468,
+  "split_query_ms": 20.37470000141184,
+  "split_join_ms": 7.286700001714053
+ },
+ "checks": [
+  {
+   "check": "artifact-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "wide-and-split-designs",
+   "ok": true,
+   "detail": [
+    "wide",
+    "split-customer"
+   ]
+  },
+  {
+   "check": "variant-valid:wide",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "variant-valid:split-customer",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "split-has-a-real-relation",
+   "ok": true,
+   "detail": [
+    {
+     "child": {
+      "table": "main",
+      "column": "customer"
+     },
+     "parent": {
+      "table": "dim_customer_0",
+      "column": "customer"
+     },
+     "status": "checked",
+     "guaranteed": false,
+     "basis": "functional dependency customer -> ['region'] (confirmed)",
+     "note": "value containment would be checked on data; a dependency is not a semantic foreign-key guarantee"
+    }
+   ]
+  },
+  {
+   "check": "same-query-same-answer",
+   "ok": true,
+   "detail": {
+    "wide": {
+     "east": {
+      "amount.sum": 6218991.170000005,
+      "amount.mean": 501.4911031368442,
+      "amount.count": 12401.0
+     },
+     "north": {
+      "amount.sum": 6348822.140000011,
+      "amount.mean": 500.93278680763854,
+      "amount.count": 12674.0
+     },
+     "south": {
+      "amount.sum": 6202332.410000007,
+      "amount.mean": 504.50076541402365,
+      "amount.count": 12294.0
+     },
+     "west": {
+      "amount.sum": 6324536.200000027,
+      "amount.mean": 500.715398622439,
+      "amount.count": 12631.0
+     }
+    },
+    "split": {
+     "east": {
+      "amount.sum": 6218991.170000005,
+      "amount.mean": 501.4911031368442,
+      "amount.count": 12401.0
+     },
+     "north": {
+      "amount.sum": 6348822.140000011,
+      "amount.mean": 500.93278680763854,
+      "amount.count": 12674.0
+     },
+     "south": {
+      "amount.sum": 6202332.410000007,
+      "amount.mean": 504.50076541402365,
+      "amount.count": 12294.0
+     },
+     "west": {
+      "amount.sum": 6324536.200000027,
+      "amount.mean": 500.715398622439,
+      "amount.count": 12631.0
+     }
+    }
+   }
+  }
+ ],
+ "ok": true,
+ "reproduce": "python w6_schema_variants.py"
+}

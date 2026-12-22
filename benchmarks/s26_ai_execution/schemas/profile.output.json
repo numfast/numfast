@@ -1,0 +1,36 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/profile/output",
+ "title": "numfast profile output",
+ "description": "Profile a source (fast by default; full only under an explicit policy with its cost in view) and interpret it.",
+ "type": "object",
+ "required": [
+  "stage",
+  "mode_decision",
+  "profile",
+  "profile_id"
+ ],
+ "properties": {
+  "stage": {
+   "type": "string"
+  },
+  "mode_decision": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "profile": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "profile_id": {
+   "type": "string"
+  },
+  "interpretation": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "timing_ms": {
+   "type": "number"
+  }
+ }
+}

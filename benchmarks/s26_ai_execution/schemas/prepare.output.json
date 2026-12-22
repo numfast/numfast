@@ -1,0 +1,47 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/prepare/output",
+ "title": "numfast prepare output",
+ "description": "Execute a VALIDATED Ingest Plan into an NFS v1 file and prove the exact round trip; then register the dataset in the persistent cache.",
+ "type": "object",
+ "required": [
+  "stage",
+  "execution",
+  "nfs_identity",
+  "dataset_id",
+  "roundtrip_exact"
+ ],
+ "properties": {
+  "stage": {
+   "type": "string"
+  },
+  "execution": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "nfs_identity": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "dataset_id": {
+   "type": "string"
+  },
+  "schema_pairing": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "roundtrip_exact": {
+   "type": "boolean"
+  },
+  "cache_registration": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "plan_id": {
+   "type": "string"
+  },
+  "no_reinference": {
+   "type": "string"
+  }
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/validate/input",
+ "title": "numfast validate input",
+ "description": "Validate one artifact: Task Specification, Evidence Report or Logical Schema Artifact.",
+ "type": "object",
+ "required": [
+  "artifact"
+ ],
+ "properties": {
+  "artifact": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "kind": {
+   "type": "string",
+   "enum": [
+    "task",
+    "evidence",
+    "schema"
+   ]
+  }
+ }
+}

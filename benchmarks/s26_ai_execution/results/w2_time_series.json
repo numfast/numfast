@@ -1,0 +1,422 @@
+{
+ "stage": "S26",
+ "kind": "W2-time-series",
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "source": {
+  "csv": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv",
+  "rows": 6000,
+  "columns": [
+   "ts",
+   "entity",
+   "value",
+   "qty"
+  ]
+ },
+ "stages": {
+  "profile": {
+   "mode": "fast",
+   "exactness": "exact",
+   "ts_stats": [
+    "cardinality_ratio",
+    "distinct_count",
+    "integral_values",
+    "max",
+    "mean",
+    "min",
+    "monotonic",
+    "nan_count",
+    "negative_count",
+    "null_count",
+    "quantiles",
+    "repetition",
+    "row_count",
+    "std",
+    "time",
+    "top_values",
+    "zero_count"
+   ],
+   "memory": {
+    "mode": "fits-memory",
+    "why": "180772 resident bytes fit the 2147483648-byte budget: one pass, no block bookkeeping",
+    "resident_bytes": 180772,
+    "budget_bytes": 2147483648,
+    "row_bytes": 26,
+    "block_rows": 4096,
+    "blocks": 2,
+    "page_bytes": 1048576,
+    "page_rows": 4096,
+    "is_stream": false,
+    "estimate_basis": "one-pass-column-sum"
+   }
+  },
+  "recommend": {
+   "roles": {
+    "ts": "time_index",
+    "entity": "category",
+    "value": "measure",
+    "qty": "measure"
+   },
+   "hypotheses": 4
+  },
+  "plan_ingest": {
+   "plan_id": "sha256:c5b03d5877230d2609e74b059d17c5ea3a90920334fd57073e43399fa32a4a8a",
+   "storage_profile": "mixed"
+  },
+  "design_schema": {
+   "schema_id": "sha256:a8fa611941f372d16ccd308931d555cbddda745c8adc60a7778887d4ff111dbd",
+   "variants": [
+    "wide",
+    "physical-compact-storage",
+    "physical-fast-ingest",
+    "physical-mixed",
+    "physical-repeated-analytics",
+    "physical-time-series"
+   ]
+  },
+  "prepare": {
+   "identity": {
+    "path": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w2\\series.nfs",
+    "bytes": 53530,
+    "sha256": "b57dfb9693a094e2f47d87de3308be115c077995faea32b8f0a3873809b3ae4b",
+    "identity_basis": "content hash after the exact round trip"
+   },
+   "cache_key": "757f1feb5c07ee087acd8d6f02d6ed31c362151f229ecfab5427434f2f87a61d",
+   "cache_hit": false
+  },
+  "incremental": {
+   "known": false,
+   "full_ms": 0.0,
+   "incremental_ms": null,
+   "chosen": "recompute",
+   "reason": "cost unknown: block_read_ms, block_write_ms, republish_ms",
+   "breakdown": {
+    "changed_blocks": 1,
+    "unchanged_blocks": 5,
+    "block_compute_ms": 0.0,
+    "block_read_ms": null,
+    "block_write_ms": null,
+    "state_restore_ms": 0.0,
+    "state_restore_note": null,
+    "republish_ms": null
+   },
+   "blocks": 6,
+   "changed_block_indices": [
+    5
+   ],
+   "rules": "S23 invalidation table (stateless halo, ewm to the end, append keeps complete earlier blocks)"
+  },
+  "execute1": {
+   "cache": {
+    "enabled": false,
+    "policy": "off",
+    "reason": "no profitable reuse or write"
+   },
+   "validation": {
+    "structural": {
+     "ran": true,
+     "passed": true,
+     "detail": "shape and schema are valid"
+    },
+    "contract": {
+     "ran": true,
+     "passed": true,
+     "detail": "postconditions (columns, row invariants) hold"
+    },
+    "differential": {
+     "ran": true,
+     "passed": true,
+     "detail": "the independent pandas implementation agrees"
+    },
+    "property": {
+     "ran": true,
+     "passed": true,
+     "detail": [
+      {
+       "name": "filter-never-grows",
+       "ran": true,
+       "passed": true,
+       "detail": "5869 <= 6000"
+      }
+     ]
+    },
+    "formal_proof": {
+     "claimed": false,
+     "why": "ordinary testing is not a formal proof"
+    },
+    "level": "differential",
+    "confirmed": true,
+    "statement": "an independent oracle ran and passed"
+   }
+  },
+  "execute2": {
+   "cache": {
+    "jobs_before": 18,
+    "jobs_after": 18,
+    "jobs_skipped": 0,
+    "stages": 18,
+    "hits": 0,
+    "misses": 5,
+    "not_cached": 13,
+    "injected": 0
+   },
+   "validation": {
+    "structural": {
+     "ran": true,
+     "passed": true,
+     "detail": "shape and schema are valid"
+    },
+    "contract": {
+     "ran": true,
+     "passed": true,
+     "detail": "postconditions (columns, row invariants) hold"
+    },
+    "differential": {
+     "ran": true,
+     "passed": true,
+     "detail": "the independent pandas implementation agrees"
+    },
+    "property": {
+     "ran": true,
+     "passed": true,
+     "detail": [
+      {
+       "name": "filter-never-grows",
+       "ran": true,
+       "passed": true,
+       "detail": "5869 <= 6000"
+      }
+     ]
+    },
+    "formal_proof": {
+     "claimed": false,
+     "why": "ordinary testing is not a formal proof"
+    },
+    "level": "differential",
+    "confirmed": true,
+    "statement": "an independent oracle ran and passed"
+   }
+  },
+  "execute3": {
+   "cache": {
+    "jobs_before": 18,
+    "jobs_after": 8,
+    "jobs_skipped": 10,
+    "stages": 13,
+    "hits": 5,
+    "misses": 0,
+    "not_cached": 8,
+    "injected": 5
+   },
+   "validation": {
+    "structural": {
+     "ran": true,
+     "passed": true,
+     "detail": "shape and schema are valid"
+    },
+    "contract": {
+     "ran": true,
+     "passed": true,
+     "detail": "postconditions (columns, row invariants) hold"
+    },
+    "differential": {
+     "ran": true,
+     "passed": true,
+     "detail": "the independent pandas implementation agrees"
+    },
+    "property": {
+     "ran": true,
+     "passed": true,
+     "detail": [
+      {
+       "name": "filter-never-grows",
+       "ran": true,
+       "passed": true,
+       "detail": "6164 <= 6300"
+      }
+     ]
+    },
+    "formal_proof": {
+     "claimed": false,
+     "why": "ordinary testing is not a formal proof"
+    },
+    "level": "differential",
+    "confirmed": true,
+    "statement": "an independent oracle ran and passed"
+   }
+  },
+  "append": {
+   "cache_entry": {
+    "hit": false,
+    "key": "7fc581053d2d4314bddd4729c9e162f51b0901eedd3acf2bb8be6decdb1d8ab4",
+    "rows": 6300,
+    "incremental": null
+   },
+   "exec_validation": {
+    "structural": {
+     "ran": true,
+     "passed": true,
+     "detail": "shape and schema are valid"
+    },
+    "contract": {
+     "ran": true,
+     "passed": true,
+     "detail": "postconditions (columns, row invariants) hold"
+    },
+    "differential": {
+     "ran": true,
+     "passed": true,
+     "detail": "the independent pandas implementation agrees"
+    },
+    "property": {
+     "ran": true,
+     "passed": true,
+     "detail": [
+      {
+       "name": "filter-never-grows",
+       "ran": true,
+       "passed": true,
+       "detail": "6164 <= 6300"
+      }
+     ]
+    },
+    "formal_proof": {
+     "claimed": false,
+     "why": "ordinary testing is not a formal proof"
+    },
+    "level": "differential",
+    "confirmed": true,
+    "statement": "an independent oracle ran and passed"
+   }
+  }
+ },
+ "timings_ms": {
+  "profile_ms": 238.9335999978357,
+  "recommend_ms": 6.746700000803685,
+  "plan_ms": 4.915899997286033,
+  "prepare_ms": 133.61390000136453,
+  "incremental_decision_ms": 14.378799998667091,
+  "execute1_ms": 2382.977599998412,
+  "execute2_ms": 857.7489000017522,
+  "execute3_ms": 652.8359000003547,
+  "append_prepare_ms": 60.398899997380795
+ },
+ "checks": [
+  {
+   "check": "timestamp-lane-detected",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "time-analysis-present",
+   "ok": true,
+   "detail": [
+    "cardinality_ratio",
+    "distinct_count",
+    "integral_values",
+    "max",
+    "mean",
+    "min",
+    "monotonic",
+    "nan_count",
+    "negative_count",
+    "null_count",
+    "quantiles",
+    "repetition",
+    "row_count",
+    "std",
+    "time",
+    "top_values",
+    "zero_count"
+   ]
+  },
+  {
+   "check": "ts-role-is-time-index",
+   "ok": true,
+   "detail": "time_index"
+  },
+  {
+   "check": "plan-valid",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "roundtrip-exact",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "task-spec-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "exec1-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "exec2-ok",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "adaptive-kept-cache-off-without-measured-cost",
+   "ok": true,
+   "detail": {
+    "enabled": false,
+    "policy": "off",
+    "reason": "no profitable reuse or write"
+   }
+  },
+  {
+   "check": "second-run-reuses-cache",
+   "ok": true,
+   "detail": {
+    "run2": {
+     "jobs_before": 18,
+     "jobs_after": 18,
+     "jobs_skipped": 0,
+     "stages": 18,
+     "hits": 0,
+     "misses": 5,
+     "not_cached": 13,
+     "injected": 0
+    },
+    "run3": {
+     "jobs_before": 18,
+     "jobs_after": 8,
+     "jobs_skipped": 10,
+     "stages": 13,
+     "hits": 5,
+     "misses": 0,
+     "not_cached": 8,
+     "injected": 5
+    }
+   }
+  },
+  {
+   "check": "append-prepared",
+   "ok": true,
+   "detail": {
+    "hit": false,
+    "incremental": null
+   }
+  },
+  {
+   "check": "grown-exec-ok",
+   "ok": true,
+   "detail": []
+  }
+ ],
+ "ok": true,
+ "reproduce": "python w2_time_series.py"
+}

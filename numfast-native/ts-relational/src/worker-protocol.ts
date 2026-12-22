@@ -61,6 +61,11 @@ export interface Capabilities {
   funcCount: number;
   /** Logical operations the executor can run against this artefact. */
   ops: string[];
+  /** Observed by the Worker itself, not a preset label. */
+  backend?: string;
+  runtime?: string;
+  abiVersion?: number | null;
+  memoryBytes?: number | null;
 }
 
 export type WorkerRequest =

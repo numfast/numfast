@@ -1,0 +1,33 @@
+{
+ "operations": 13,
+ "schemas": [
+  "build_plan.input.json",
+  "build_plan.output.json",
+  "compare_variants.input.json",
+  "compare_variants.output.json",
+  "design_schema.input.json",
+  "design_schema.output.json",
+  "discover.input.json",
+  "discover.output.json",
+  "execute.input.json",
+  "execute.output.json",
+  "explain.input.json",
+  "explain.output.json",
+  "inspect_contract.input.json",
+  "inspect_contract.output.json",
+  "plan_ingest.input.json",
+  "plan_ingest.output.json",
+  "prepare.input.json",
+  "prepare.output.json",
+  "profile.input.json",
+  "profile.output.json",
+  "recommend.input.json",
+  "recommend.output.json",
+  "report.input.json",
+  "report.output.json",
+  "validate.input.json",
+  "validate.output.json"
+ ],
+ "mcp_tools": 13,
+ "protocol_version": "s26-agent-protocol-v1"
+}

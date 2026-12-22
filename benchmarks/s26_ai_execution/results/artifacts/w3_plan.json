@@ -1,0 +1,995 @@
+{
+ "plan_version": "ingest-plan-v1",
+ "profile_ref": {
+  "profile_version": "data-profile-v1",
+  "mode": "full",
+  "exactness": "exact",
+  "rows_profiled": 8000,
+  "row_count": 8000,
+  "source": {
+   "kind": "csv",
+   "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\numeric.csv",
+   "sha256": "6020a3c4f7813058c06e71b60d7d63c341971b129c6f12cda597a984b80b801e",
+   "bytes": 555803
+  }
+ },
+ "workload": {
+  "predicates": [
+   "small"
+  ],
+  "groupby": [
+   "small"
+  ],
+  "repeated": true,
+  "backend": "cpu"
+ },
+ "memory_mode": {
+  "mode": "fits-memory",
+  "why": "353000 resident bytes fit the 2147483648-byte budget: one pass, no block bookkeeping",
+  "resident_bytes": 353000,
+  "resident_basis": "one-pass-column-sum",
+  "budget_bytes": 2147483648
+ },
+ "storage_profile": {
+  "name": "repeated-analytics",
+  "knobs": {
+   "nfs_profile": "compact",
+   "codecs": [
+    "zstd"
+   ],
+   "page_bytes": 1048576,
+   "page_rows": null,
+   "block_rows": 131072,
+   "sort_key": [
+    "<filter columns>"
+   ],
+   "dictionary_code_type": "int32",
+   "offset_width": 4
+  },
+  "sort_key": [],
+  "codec_fallback": null,
+  "codec_rule": "the codec is offered to the writer; a page keeps it only when it saves >= 64 bytes and 2%",
+  "decision": "measured-workload",
+  "why": "trait ['many_queries', 'selective_filters', 'groupby'] scores repeated-analytics at 8"
+ },
+ "fields": [
+  {
+   "source_column": "big",
+   "logical_type": "int64",
+   "physical_type": "int64",
+   "encoding": "plain",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "big",
+     "transform": "offset",
+     "status": "not-beneficial",
+     "reversible": true,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "big",
+     "transform": "delta",
+     "status": "recommended",
+     "reversible": true,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "big",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "identifier",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "8 bytes per value",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "rows*itemsize",
+    "encoding_advice_chosen": "plain",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 64496,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 64000
+  },
+  {
+   "source_column": "decimals",
+   "logical_type": "float64",
+   "physical_type": "float64",
+   "encoding": "shuffled",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "decimals",
+     "transform": "offset",
+     "status": "rejected-without-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "decimals",
+     "transform": "reduced-precision",
+     "status": "requires-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "decimals",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "measure",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "byte transpose before the codec",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "lane-split",
+    "encoding_advice_chosen": "shuffled",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 64496,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 64000
+  },
+  {
+   "source_column": "noisy",
+   "logical_type": "float64",
+   "physical_type": "float64",
+   "encoding": "shuffled",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "validity-bitmap",
+   "null_count": 32,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "noisy",
+     "transform": "offset",
+     "status": "rejected-without-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "noisy",
+     "transform": "reduced-precision",
+     "status": "requires-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "noisy",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "measure",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "byte transpose before the codec",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "lane-split",
+    "encoding_advice_chosen": "shuffled",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 65496,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 65000
+  },
+  {
+   "source_column": "mono",
+   "logical_type": "int64",
+   "physical_type": "int64",
+   "encoding": "plain",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "mono",
+     "transform": "offset",
+     "status": "recommended",
+     "reversible": true,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "mono",
+     "transform": "delta",
+     "status": "recommended",
+     "reversible": true,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "mono",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "identifier",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "8 bytes per value; the encoding advice's smallest candidate was 'frame-of-reference', the plan writes 'plain' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "rows*itemsize",
+    "encoding_advice_chosen": "frame-of-reference",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 64496,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 64000
+  },
+  {
+   "source_column": "small",
+   "logical_type": "int32",
+   "physical_type": "int32",
+   "encoding": "plain",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "small",
+     "transform": "offset",
+     "status": "recommended",
+     "reversible": true,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "small",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "measure",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "4 bytes per value; the encoding advice's smallest candidate was 'frame-of-reference', the plan writes 'plain' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "rows*itemsize",
+    "encoding_advice_chosen": "frame-of-reference",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 32496,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 32000
+  },
+  {
+   "source_column": "ratio",
+   "logical_type": "float64",
+   "physical_type": "float64",
+   "encoding": "shuffled",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "ratio",
+     "transform": "offset",
+     "status": "rejected-without-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "ratio",
+     "transform": "reduced-precision",
+     "status": "requires-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "ratio",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "identifier",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "byte transpose before the codec",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "lane-split",
+    "encoding_advice_chosen": "shuffled",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 64496,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 64000
+  }
+ ],
+ "totals": {
+  "fields": 6,
+  "expected_disk_bytes": 355976,
+  "expected_disk_basis": "uncompressed encoding estimates (the codec is not priced per column)",
+  "expected_disk_codec_bytes": null,
+  "expected_disk_codec_basis": null,
+  "expected_memory_bytes": 353000,
+  "raw_bytes_est": 352000,
+  "ratio": 0.9888,
+  "ratio_with_codec": null
+ },
+ "tolerance": null,
+ "alternatives": [
+  {
+   "profile": "compact-storage",
+   "why": "storage and transfer bound: per-page encoding plus measured compression",
+   "tradeoffs": [
+    "slowest ingest (encode + compress)",
+    "smallest files",
+    "extra CPU on every read (decompress)"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "fast-ingest",
+   "why": "write once, read rarely: no encoding pass, no codec, pages are memory-mappable and zero-copy on little-endian hosts",
+   "tradeoffs": [
+    "largest files (no compression)",
+    "slowest cold scans (no codec)",
+    "fastest ingest, lowest ingest CPU"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "mixed",
+   "why": "both ingest and repeated reads matter: compression on, no sort, medium blocks",
+   "tradeoffs": [
+    "no workload-specific clustering",
+    "balanced write/read cost"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "repeated-analytics",
+   "why": "many queries over the same data: cluster rows by the filter columns, keep blocks small enough for selective reads, keep pages compressed",
+   "tradeoffs": [
+    "one sort at ingest",
+    "slightly slower writes",
+    "best selective-read behaviour"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "time-series",
+   "why": "time-range filters and rolling/EWM windows: sort by time, one block per time chunk, delta-friendly monotonic columns",
+   "tradeoffs": [
+    "writes in time order required (or one sort)",
+    "blocks align to time chunks, not to entities"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  }
+ ],
+ "decision": {
+  "chosen": "repeated-analytics",
+  "kind": "measured-workload",
+  "why": "trait ['many_queries', 'selective_filters', 'groupby'] scores repeated-analytics at 8",
+  "measured_best": {},
+  "note": "no trials were run: no measured optimum"
+ },
+ "digest": "8ea11b92f565e09dd8648b2c0b03787085337ca28f40e8c6fe748e801983eca4",
+ "validation": {
+  "valid": true,
+  "errors": [],
+  "warnings": [],
+  "checks": [
+   {
+    "check": "plan-version",
+    "ok": true,
+    "why": "plan_version is 'ingest-plan-v1', expected 'ingest-plan-v1'",
+    "level": "info"
+   },
+   {
+    "check": "fields-present",
+    "ok": true,
+    "why": "6 field(s)",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:big",
+    "ok": true,
+    "why": "logical 'int64' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:big",
+    "ok": true,
+    "why": "physical 'int64' allowed for 'int64': ['int64']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:big",
+    "ok": true,
+    "why": "encoding 'plain' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:big",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:big",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:big",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:big",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:big",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:big:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:big:delta",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:big:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:big",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:decimals",
+    "ok": true,
+    "why": "logical 'float64' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:decimals",
+    "ok": true,
+    "why": "physical 'float64' allowed for 'float64': ['float64']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:decimals",
+    "ok": true,
+    "why": "encoding 'shuffled' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:decimals",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:decimals",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:decimals",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:decimals",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:decimals",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:decimals:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:decimals:reduced-precision",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:decimals:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:decimals",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:noisy",
+    "ok": true,
+    "why": "logical 'float64' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:noisy",
+    "ok": true,
+    "why": "physical 'float64' allowed for 'float64': ['float64']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:noisy",
+    "ok": true,
+    "why": "encoding 'shuffled' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:noisy",
+    "ok": true,
+    "why": "32 null(s): strategy 'validity-bitmap', expected 'validity-bitmap'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:noisy",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:noisy",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:noisy",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:noisy",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:noisy:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:noisy:reduced-precision",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:noisy:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:noisy",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:mono",
+    "ok": true,
+    "why": "logical 'int64' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:mono",
+    "ok": true,
+    "why": "physical 'int64' allowed for 'int64': ['int64']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:mono",
+    "ok": true,
+    "why": "encoding 'plain' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:mono",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:mono",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:mono",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:mono",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:mono",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:mono:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:mono:delta",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:mono:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:mono",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:small",
+    "ok": true,
+    "why": "logical 'int32' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:small",
+    "ok": true,
+    "why": "physical 'int32' allowed for 'int32': ['int32']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:small",
+    "ok": true,
+    "why": "encoding 'plain' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:small",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:small",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:small",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:small",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:small",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:small:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:small:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:small",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:ratio",
+    "ok": true,
+    "why": "logical 'float64' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:ratio",
+    "ok": true,
+    "why": "physical 'float64' allowed for 'float64': ['float64']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:ratio",
+    "ok": true,
+    "why": "encoding 'shuffled' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:ratio",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:ratio",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:ratio",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:ratio",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:ratio",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:ratio:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:ratio:reduced-precision",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:ratio:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:ratio",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "unique-column-names",
+    "ok": true,
+    "why": "no source column appears twice",
+    "level": "info"
+   },
+   {
+    "check": "chunk-consistent",
+    "ok": true,
+    "why": "every field records the same chunk parameters execution will use",
+    "level": "info"
+   },
+   {
+    "check": "totals-non-negative",
+    "ok": true,
+    "why": "plan totals are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "totals-sum",
+    "ok": true,
+    "why": "the plan total equals the field sum",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:big",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:decimals",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:noisy",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:mono",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:small",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:ratio",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "digest-matches",
+    "ok": true,
+    "why": "the canonical plan digest recomputes to the recorded value",
+    "level": "info"
+   },
+   {
+    "check": "alternatives-listed",
+    "ok": true,
+    "why": "5 storage alternative(s) recorded",
+    "level": "warning"
+   }
+  ],
+  "checked": 85
+ }
+}

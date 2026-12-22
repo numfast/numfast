@@ -1,0 +1,113 @@
+{
+ "stage": "done",
+ "ok": true,
+ "edge": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+ "fixture": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\results\\w5_fixture",
+ "server_port": 61143,
+ "browser_version": "159.0.4402.72",
+ "rows": 5010,
+ "app_start_ms": 24.900000002235174,
+ "executor_at_start": "_BrowserExecutor",
+ "executor_describe_available": true,
+ "executor_instanceof_browser_executor": true,
+ "executorIsWorker": true,
+ "query_ms": 18.300000000745058,
+ "backend": {
+  "backend": "wasm",
+  "executor": "BrowserExecutor",
+  "runtime": "browser-main",
+  "is_worker": true,
+  "worker_handle_is_real_worker": true,
+  "worker": {
+   "backend": "wasm",
+   "runtime": "browser-worker",
+   "funcCount": 213,
+   "abiVersion": 1,
+   "memoryBytes": 2228224,
+   "ops": 22
+  },
+  "dispatch": {
+   "requests_sent": 4
+  }
+ },
+ "worker_capabilities": {
+  "funcCount": 213,
+  "ops": [
+   "series",
+   "map",
+   "cast",
+   "compare",
+   "mask",
+   "where",
+   "filter",
+   "gather",
+   "slice",
+   "sort",
+   "cumsum",
+   "shift",
+   "reduce",
+   "rolling",
+   "text",
+   "is_null",
+   "datetime",
+   "isin",
+   "unique",
+   "group",
+   "join",
+   "lookup"
+  ],
+  "backend": "wasm",
+  "runtime": "browser-worker",
+  "abiVersion": 1,
+  "memoryBytes": 2228224
+ },
+ "result": {
+  "names": [
+   "region",
+   "amount.sum",
+   "amount.count",
+   "amount.mean",
+   "amount2.max"
+  ],
+  "columns": {
+   "region": [
+    "east",
+    "north",
+    "south",
+    "west"
+   ],
+   "amount.sum": [
+    574841.4799999989,
+    646220.0800000004,
+    614388.4099999999,
+    641955.32
+   ],
+   "amount.count": [
+    1081,
+    1149,
+    1134,
+    1155
+   ],
+   "amount.mean": [
+    531.7682516188704,
+    562.4195648389908,
+    541.788721340388,
+    555.8054718614718
+   ],
+   "amount2.max": [
+    1999.04,
+    1999.72,
+    1997.78,
+    1999.96
+   ]
+  }
+ },
+ "runtime": {
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "has_worker_global": true,
+  "hardware_concurrency": 40
+ },
+ "console": [
+  "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ]
+}

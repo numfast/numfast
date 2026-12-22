@@ -1,0 +1,41 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/discover/input",
+ "title": "numfast discover input",
+ "description": "Identify a source, hash it, and (CSV) propose an explicit schema from a bounded sample.",
+ "type": "object",
+ "required": [
+  "source"
+ ],
+ "properties": {
+  "source": {
+   "type": "string",
+   "description": "file path or in-memory object"
+  },
+  "format": {
+   "type": "string",
+   "enum": [
+    "csv",
+    "parquet",
+    "arrow-ipc",
+    "nfs",
+    "json"
+   ]
+  },
+  "allowed_roots": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "sample_rows": {
+   "type": "integer",
+   "minimum": 1,
+   "default": 4096
+  },
+  "delimiter": {
+   "type": "string",
+   "default": ","
+  }
+ }
+}

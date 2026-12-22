@@ -1,0 +1,73 @@
+{
+ "rows": 5010,
+ "columns": [
+  {
+   "name": "order_id",
+   "logical": "int32",
+   "file": "order_id.bin",
+   "validity_file": "order_id.valid"
+  },
+  {
+   "name": "customer",
+   "logical": "text",
+   "file": "customer.bin",
+   "validity_file": "customer.valid",
+   "dictionary_file": "customer.dict.json"
+  },
+  {
+   "name": "region",
+   "logical": "text",
+   "file": "region.bin",
+   "validity_file": "region.valid",
+   "dictionary_file": "region.dict.json"
+  },
+  {
+   "name": "amount",
+   "logical": "float64",
+   "file": "amount.bin"
+  },
+  {
+   "name": "ts",
+   "logical": "text",
+   "file": "ts.bin",
+   "validity_file": "ts.valid",
+   "dictionary_file": "ts.dict.json"
+  },
+  {
+   "name": "note",
+   "logical": "text",
+   "file": "note.bin",
+   "validity_file": "note.valid",
+   "dictionary_file": "note.dict.json"
+  }
+ ],
+ "query": {
+  "filter": {
+   "column": "amount",
+   "op": "gt",
+   "value": 100
+  },
+  "derives": [
+   {
+    "name": "amount2",
+    "column": "amount",
+    "op": "mul",
+    "value": 2
+   }
+  ],
+  "group": {
+   "key": "region",
+   "aggs": {
+    "amount": [
+     "sum",
+     "count",
+     "mean"
+    ],
+    "amount2": [
+     "max"
+    ]
+   }
+  }
+ },
+ "note": "exported from the validated NFS v1 dataset; the Node runner re-infers nothing"
+}

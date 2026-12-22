@@ -1,0 +1,31 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/recommend/input",
+ "title": "numfast recommend input",
+ "description": "Logical schema, physical encoding and numeric-transform advice plus the interpretation record and (with a plan) the complete logical schema artifact.",
+ "type": "object",
+ "required": [
+  "profile"
+ ],
+ "properties": {
+  "profile": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "related_profiles": {
+   "type": "object",
+   "description": "{name: profile}"
+  },
+  "workload": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "plan": {
+   "type": "object",
+   "description": "an Ingest Plan to bind the artifact"
+  },
+  "tolerance": {
+   "type": "number"
+  }
+ }
+}

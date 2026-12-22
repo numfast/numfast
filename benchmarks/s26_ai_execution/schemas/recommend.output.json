@@ -1,0 +1,49 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/recommend/output",
+ "title": "numfast recommend output",
+ "description": "Logical schema, physical encoding and numeric-transform advice plus the interpretation record and (with a plan) the complete logical schema artifact.",
+ "type": "object",
+ "required": [
+  "stage",
+  "schema_advice",
+  "encoding_advice",
+  "numeric_advice",
+  "interpretation"
+ ],
+ "properties": {
+  "stage": {
+   "type": "string"
+  },
+  "schema_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "encoding_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "numeric_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "interpretation": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "schema_artifact": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "available_codecs": {
+   "type": "array",
+   "items": {}
+  },
+  "warnings": {
+   "type": "array",
+   "items": {}
+  }
+ }
+}

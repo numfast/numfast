@@ -1,0 +1,172 @@
+{
+ "protocol_version": "s26-agent-protocol-v1",
+ "count": 13,
+ "operations": {
+  "discover": {
+   "summary": "Identify a source, hash it, and (CSV) propose an explicit schema from a bounded sample.",
+   "handler": "extension:aw_discover",
+   "side_effects": "reads the source prefix; writes nothing"
+  },
+  "profile": {
+   "summary": "Profile a source (fast by default; full only under an explicit policy with its cost in view) and interpret it.",
+   "handler": "adapter:profile",
+   "side_effects": "reads the source once; may write a profile to the managed cache"
+  },
+  "recommend": {
+   "summary": "Logical schema, physical encoding and numeric-transform advice plus the interpretation record and (with a plan) the complete logical schema artifact.",
+   "handler": "extension:aw_recommend",
+   "side_effects": "none"
+  },
+  "plan_ingest": {
+   "summary": "Assemble, validate and explain the Ingest Plan from a profile and the advice (no write).",
+   "handler": "extension:aw_plan_ingest",
+   "side_effects": "none"
+  },
+  "prepare": {
+   "summary": "Execute a VALIDATED Ingest Plan into an NFS v1 file and prove the exact round trip; then register the dataset in the persistent cache.",
+   "handler": "adapter:prepare",
+   "side_effects": "writes one NFS v1 file and one managed cache entry"
+  },
+  "inspect_contract": {
+   "summary": "Describe one operation contract (this executor or the public API registry).",
+   "handler": "extension:aw_inspect_contract",
+   "side_effects": "none"
+  },
+  "build_plan": {
+   "summary": "Validate a Task Specification, preview the existing IR, choose the backend and price the full path (no execution).",
+   "handler": "extension:aw_build_plan",
+   "side_effects": "none (opens nothing; the caller supplies the Table)"
+  },
+  "explain": {
+   "summary": "Render a decision artifact (Ingest Plan, full-cost ledger or schema artifact) as text plus its facts.",
+   "handler": "extension:aw_explain",
+   "side_effects": "none"
+  },
+  "execute": {
+   "summary": "Run a Task Specification against its NFS dataset: contract-aware, on the existing Chain, with an Evidence Report.",
+   "handler": "adapter:execute",
+   "side_effects": "reads the dataset; optionally writes the result NFS file and compute-cache entries"
+  },
+  "validate": {
+   "summary": "Validate one artifact: Task Specification, Evidence Report or Logical Schema Artifact.",
+   "handler": "extension:aw_validate",
+   "side_effects": "none"
+  },
+  "report": {
+   "summary": "Read back one Evidence Report (from disk or the payload) and state what it actually confirms.",
+   "handler": "adapter:report",
+   "side_effects": "reads one JSON file"
+  },
+  "design_schema": {
+   "summary": "Produce the complete machine-readable logical schema artifact (tables, relations, every field) from a profile.",
+   "handler": "extension:aw_schema_variants",
+   "side_effects": "none"
+  },
+  "compare_variants": {
+   "summary": "Compare the schema variants (wide / split / physical) by the costs that are actually known.",
+   "handler": "extension:aw_compare_variants",
+   "side_effects": "none"
+  }
+ },
+ "versions": {
+  "workflow": "s26-workflow-v1",
+  "contracts": "s26-contracts-v1",
+  "task_spec": "numfast-task-spec-v1",
+  "evidence": "execution-evidence-v1",
+  "schema_artifact": "logical-schema-v1",
+  "interpretation": "data-interpretation-v1",
+  "full_cost": "s26-full-cost-v1",
+  "backend_matrix": "s26-backend-matrix-v1"
+ },
+ "backends": {
+  "engine": {
+   "cpu_ops": [
+    "series",
+    "map",
+    "cast",
+    "compare",
+    "filter",
+    "mask",
+    "where",
+    "gather",
+    "sort",
+    "slice",
+    "reduce",
+    "rolling_sum",
+    "rolling_agg",
+    "shift",
+    "cumsum",
+    "groupby",
+    "groupby_multi",
+    "group_count_distinct",
+    "pack_keys",
+    "encode_pattern",
+    "text_length",
+    "text_contains",
+    "text_startswith",
+    "text_endswith",
+    "text_equals",
+    "text_regex_replace",
+    "rng_fill_i32",
+    "rng_fill_f64",
+    "rng_sample_no_replace",
+    "rng_permutation",
+    "rng_compat",
+    "map_round",
+    "unique_inverse",
+    "unique",
+    "lookup",
+    "isin",
+    "is_null",
+    "datetime_extract",
+    "expanding_agg",
+    "ewm_agg",
+    "text_decode"
+   ],
+   "gpu_ops": [
+    "series",
+    "pack_keys",
+    "compare",
+    "mask",
+    "filter",
+    "gather",
+    "reduce",
+    "groupby",
+    "groupby_multi",
+    "sort",
+    "slice",
+    "shift",
+    "map",
+    "cumsum",
+    "rng_fill_i32"
+   ],
+   "gpu_available": true,
+   "gpu_note": "the GPU driver's measured op list"
+  },
+  "executor": {
+   "tableexpr_chain": "cpu",
+   "why": "TableExpr.compile executes on the CPU oracle; the GPU is reachable through primitive ops, not through this chain",
+   "no_main_thread_fallback": "browser compute stays in the Worker: this module never suggests moving it"
+  },
+  "reach": {
+   "cpu": [
+    "python",
+    "node",
+    "browser-worker"
+   ],
+   "wasm": [
+    "node",
+    "browser",
+    "browser-worker"
+   ],
+   "worker": [
+    "browser-worker"
+   ],
+   "webgpu": [
+    "python (wgpu-py)",
+    "browser"
+   ]
+  }
+ },
+ "generated_from": "AgentWorkflow aw_registry"
+}

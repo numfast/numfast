@@ -99,11 +99,56 @@ def _compare(src_cols, got):
     return bad
 
 
-def execute_ingest_plan(records, plan, path, *, sort=True):
+def _applied_encodings(handle, columns):
+    """Per-column page encodings actually present in the written file.
+
+    The writer chooses per-page encodings (plain / bitmap / offsets /
+    dictionary / rle / constant / delta / shuffled / null); the plan's
+    per-field encoding is a request. This reads the file's own page metadata
+    so the result can say what was applied instead of what was asked.
+    """
+    pages = getattr(handle, "pages", None) or []
+    by_col = {c["name"]: {"value_pages": [], "dictionary": False,
+                         "validity_pages": 0, "encodings": []}
+              for c in columns}
+    names = [c["name"] for c in columns]
+    for p in pages:
+        ci = p.get("column")
+        if ci is None or not (0 <= int(ci) < len(names)):
+            continue
+        name = names[int(ci)]
+        role = p.get("role")
+        enc = p.get("encoding")
+        rec = by_col[name]
+        if role == "dictionary_offsets" or role == "dictionary_data":
+            rec["dictionary"] = True
+        elif role == "validity":
+            rec["validity_pages"] += 1
+        elif role in ("data", "offsets"):
+            # A TEXT utf8 column is an offsets layout: its offsets page has
+            # encoding 'plain' but the column-level encoding is 'offsets'.
+            enc = "offsets" if role == "offsets" else p.get("encoding")
+            rec["value_pages"].append({"role": role, "encoding": enc,
+                                       "page_encoding": p.get("encoding"),
+                                       "physical": p.get("physical"),
+                                       "count": p.get("count"),
+                                       "stored_bytes": p.get("stored_bytes"),
+                                       "codec": p.get("codec")})
+            if enc not in rec["encodings"]:
+                rec["encodings"].append(enc)
+    for name, rec in by_col.items():
+        if rec["dictionary"]:
+            rec["encodings"] = ["dictionary"] + [e for e in rec["encodings"]
+                                                if e != "dictionary"]
+    return by_col
+
+
+def execute_ingest_plan(records, plan, path, *, sort=True, metadata=None):
     """Write the plan's NFS v1 file at ``path`` and verify it.
 
     Returns {"path", "rows", "columns", "bytes", "profile", "sort_key",
-    "verification": {"exact", "mismatches"}, "plan_digest"}.
+    "verification": {"exact", "mismatches"}, "plan_digest",
+    "encoding_application"}.
     """
     a = context.kernel().alias
     info = a["nfs_snapshot_codec_info"]()
@@ -115,6 +160,12 @@ def execute_ingest_plan(records, plan, path, *, sort=True):
             "ingest plan is invalid: " + "; ".join(
                 f"{e['check']}: {e['why']}" for e in val["errors"]))
     cols, nrows, _meta = a["profile_normalize"](records)
+    if isinstance(metadata, dict) and isinstance(
+            metadata.get("s26_provenance"), dict):
+        # the executor owns the row count: the provenance says how many rows
+        # were really written, not how many the caller expected
+        metadata = dict(metadata, s26_provenance=dict(
+            metadata["s26_provenance"], rows=int(nrows)))
     fields = {f["source_column"]: f for f in plan["fields"]}
     missing = [c["name"] for c in cols if c["name"] not in fields]
     if missing:
@@ -179,11 +230,13 @@ def execute_ingest_plan(records, plan, path, *, sort=True):
         codecs=codecs or None,
         page_bytes=chunk.get("page_bytes") or knobs.get("page_bytes"),
         page_rows=chunk.get("page_rows"),
-        block_rows=chunk.get("block_rows") or knobs.get("block_rows"))
+        block_rows=chunk.get("block_rows") or knobs.get("block_rows"),
+        metadata=metadata)
     handle = a["nfs_snapshot_open"](str(path))
     try:
         got = a["nfs_snapshot_read"](handle)
         finfo = a["nfs_snapshot_info"](handle)
+        applied = _applied_encodings(handle, cols)
     finally:
         a["nfs_snapshot_close"](handle)
     bad = _compare(cols, got)
@@ -191,6 +244,28 @@ def execute_ingest_plan(records, plan, path, *, sort=True):
         raise RuntimeError(
             "ingest plan round trip is not exact: " + "; ".join(
                 f"{b['column']}: {b['why']}" for b in bad))
+    encoding_application = []
+    for f in plan["fields"]:
+        name = f["source_column"]
+        rec = applied.get(name) or {}
+        got_enc = list(rec.get("encodings") or [])
+        requested = f.get("encoding")
+        supported = requested in got_enc
+        encoding_application.append({
+            "column": name,
+            "recommended_encoding": (f.get("provenance") or {}).get(
+                "encoding_advice_chosen"),
+            "requested_encoding": requested,
+            "plan_encoding": requested,
+            "applied_encoding": got_enc,
+            "writer_supported": supported,
+            "fallback_reason": None if supported else (
+                f"the NFS v1 writer applied {got_enc} for this column; "
+                f"{requested!r} was a plan request, not a writer command"),
+            "value_pages": len(rec.get("value_pages") or []),
+            "dictionary_section": bool(rec.get("dictionary")),
+            "verified_by": "page metadata read back from the written file",
+        })
     return {
         "path": str(path),
         "rows": int(nrows),
@@ -206,6 +281,10 @@ def execute_ingest_plan(records, plan, path, *, sort=True):
                          "compared": ["values", "validity", "dictionary"],
                          "row_order": "sorted by the plan's sort key"
                          if sort_key else "source order preserved"},
+        "encoding_application": encoding_application,
+        "encoding_application_all_applied": all(
+            e["writer_supported"] for e in encoding_application),
+        "metadata_written": bool(metadata),
         "plan_digest": plan.get("digest"),
         "writer_stats": stats if isinstance(stats, dict) else None,
     }

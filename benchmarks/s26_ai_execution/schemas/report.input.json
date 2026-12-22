@@ -1,0 +1,22 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/report/input",
+ "title": "numfast report input",
+ "description": "Read back one Evidence Report (from disk or the payload) and state what it actually confirms.",
+ "type": "object",
+ "properties": {
+  "path": {
+   "type": "string"
+  },
+  "evidence": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "allowed_roots": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ }
+}

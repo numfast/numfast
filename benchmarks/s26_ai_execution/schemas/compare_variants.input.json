@@ -1,0 +1,16 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/compare_variants/input",
+ "title": "numfast compare_variants input",
+ "description": "Compare the schema variants (wide / split / physical) by the costs that are actually known.",
+ "type": "object",
+ "required": [
+  "schema_artifact"
+ ],
+ "properties": {
+  "schema_artifact": {
+   "type": "object",
+   "additionalProperties": true
+  }
+ }
+}

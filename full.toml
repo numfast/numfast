@@ -156,5 +156,9 @@ name = "IngestPlanner"
 path = "src/Semantic/IngestPlanner"
 
 [[extensions]]
+name = "AgentWorkflow"
+path = "src/Semantic/AgentWorkflow"
+
+[[extensions]]
 name = "TensorGPU"
 path = "src/Runtime/TensorGPU"

@@ -1,0 +1,228 @@
+{
+ "evidence_version": "execution-evidence-v1",
+ "task_id": "w5.browser",
+ "spec_version": "numfast-task-spec-v1",
+ "spec_digest": "sha256:2650e9bd507a3d0de592d72a2b7b94ebbdc0c8e186daca26571f5430ef3bb2f5",
+ "input_identity": {
+  "kind": "file",
+  "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\orders.csv",
+  "format": "csv",
+  "sha256": "0046154aa63837cd231298f8264627c5d24968052470609bd04749d2dfa13d5d"
+ },
+ "profile_id": "sha256:fc220ccc2c5089d9fdd52c9c6fedc39d4788d43067e4ef20cc330cf036ae7720",
+ "ingest_plan_id": "sha256:e2d67850300703e27326d903f60019e5e2bc1221bd455d678bdcf09cb7272774",
+ "nfs_identity": {
+  "path": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w5\\orders.nfs",
+  "bytes": 93305,
+  "sha256": "c6e97c6a1035422b58263d93cf533ddb696c35da88a18631feed84fe125c0fec",
+  "identity_basis": "content hash after the exact round trip"
+ },
+ "schema_artifact_id": "sha256:3018cf275f55786a6bedec9606823241c531bad9b384c695716c31d6e056676e",
+ "operation_contracts": [
+  {
+   "id": "f1",
+   "kind": "filter"
+  },
+  {
+   "id": "d1",
+   "kind": "derive"
+  },
+  {
+   "id": "g1",
+   "kind": "group"
+  }
+ ],
+ "execution_graph": {
+  "representation": "Browser Worker request stream (WorkerExecutor)",
+  "nodes": [
+   {
+    "op": "filter",
+    "id": "f1"
+   },
+   {
+    "op": "derive",
+    "id": "d1"
+   },
+   {
+    "op": "group",
+    "id": "g1"
+   }
+  ],
+  "requests_sent": 4
+ },
+ "backend": {
+  "chosen": "wasm",
+  "used": [
+   "wasm"
+  ],
+  "executor": "BrowserExecutor",
+  "executorIsWorker": true,
+  "observed": {
+   "backend": "wasm",
+   "executor": "BrowserExecutor",
+   "runtime": "browser-main",
+   "is_worker": true,
+   "worker_handle_is_real_worker": true,
+   "worker": {
+    "backend": "wasm",
+    "runtime": "browser-worker",
+    "funcCount": 213,
+    "abiVersion": 1,
+    "memoryBytes": 2228224,
+    "ops": 22
+   },
+   "dispatch": {
+    "requests_sent": 4
+   }
+  },
+  "observed_from": "app.executor.describe() after the query, in the page",
+  "node_wasm_is_not_this": "W4 runs WasmExecutor in Node with is_worker=False; this run is the Browser Worker"
+ },
+ "cost": {
+  "estimate": null,
+  "measured_ms": 18.300000000745058,
+  "basis": "measured in the browser"
+ },
+ "cache_decisions": {},
+ "stages": [
+  {
+   "stage": "browser-query",
+   "ok": true
+  }
+ ],
+ "timings": {
+  "app_start_ms": 24.900000002235174,
+  "query_ms": 18.300000000745058,
+  "browser_total_ms": 3256.6938000018126
+ },
+ "peak_rss_bytes": null,
+ "output_schema": [
+  {
+   "name": "region",
+   "dtype": "str"
+  },
+  {
+   "name": "amount.sum",
+   "dtype": "float64"
+  },
+  {
+   "name": "amount.count",
+   "dtype": "int64"
+  },
+  {
+   "name": "amount.mean",
+   "dtype": "float64"
+  },
+  {
+   "name": "amount2.max",
+   "dtype": "float64"
+  }
+ ],
+ "output_checksum": {
+  "algorithm": "sha256",
+  "digest": "sha256:45980c6510748d14901d28a45a73a9258b68be05b9e1479a7e2920953374f6f7",
+  "exact": true
+ },
+ "validation": {
+  "structural": {
+   "ran": true,
+   "passed": true
+  },
+  "contract": {
+   "ran": true,
+   "passed": true
+  },
+  "differential": {
+   "ran": true,
+   "passed": true,
+   "detail": {
+    "region": {
+     "same": true
+    },
+    "amount.sum": {
+     "max_abs_err": 1.0477378964424133e-09,
+     "tolerance": 0.00064622108
+    },
+    "amount.count": {
+     "same": true
+    },
+    "amount.mean": {
+     "max_abs_err": 1.0231815394945443e-12,
+     "tolerance": 5.634195648389904e-07
+    },
+    "amount2.max": {
+     "max_abs_err": 0.0,
+     "tolerance": 2.00096e-06
+    }
+   }
+  },
+  "formal_proof": {
+   "ran": false,
+   "claimed": false,
+   "why": "ordinary testing is not a formal proof"
+  }
+ },
+ "warnings": [],
+ "limitations": [
+  "the browser computes from the exported logical fixture, not from NFS v1: the NFS reader is a Python-runtime component",
+  "the pandas oracle is an independent implementation, not a proof",
+  "peak RSS is not measured in the browser (None, never a fake 0)"
+ ],
+ "metadata": {
+  "browser": "159.0.4402.72",
+  "runtime": {
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+   "has_worker_global": true,
+   "hardware_concurrency": 40
+  }
+ },
+ "validation_summary": {
+  "structural": {
+   "ran": true,
+   "passed": true,
+   "detail": null
+  },
+  "contract": {
+   "ran": true,
+   "passed": true,
+   "detail": null
+  },
+  "differential": {
+   "ran": true,
+   "passed": true,
+   "detail": {
+    "region": {
+     "same": true
+    },
+    "amount.sum": {
+     "max_abs_err": 1.0477378964424133e-09,
+     "tolerance": 0.00064622108
+    },
+    "amount.count": {
+     "same": true
+    },
+    "amount.mean": {
+     "max_abs_err": 1.0231815394945443e-12,
+     "tolerance": 5.634195648389904e-07
+    },
+    "amount2.max": {
+     "max_abs_err": 0.0,
+     "tolerance": 2.00096e-06
+    }
+   }
+  },
+  "property": {
+   "ran": false,
+   "passed": null,
+   "detail": null
+  },
+  "formal_proof": {
+   "claimed": false,
+   "why": "ordinary testing is not a formal proof"
+  },
+  "level": "differential",
+  "confirmed": true,
+  "statement": "an independent oracle ran and passed"
+ },
+ "evidence_digest": "sha256:55c154752e258c9be31afa475b37e5d0352292a98e5b4cd535c995a6fee65162"
+}

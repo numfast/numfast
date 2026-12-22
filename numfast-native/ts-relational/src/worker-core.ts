@@ -144,9 +144,22 @@ export async function handleRequest(
             "Fix: rebuild @numfast/kernels from the current Rust crate.");
         }
         state.executor = new WasmExecutor(bridge, { mapI32, mapScalarI32 });
+        // The Worker reports what it really instantiated: a WebAssembly
+        // memory, the ABI handshake value and its own runtime identity.
+        const mem = (ex as { memory?: unknown }).memory;
+        const isWasm = typeof WebAssembly !== "undefined" &&
+          mem instanceof WebAssembly.Memory;
+        const abi = typeof ex.nf_abi_version === "function"
+          ? Number((ex.nf_abi_version as () => number)()) : null;
         state.capabilities = {
           funcCount: Object.keys(ex).filter((n) => n !== "memory").length,
           ops: [...OPS],
+          backend: (isWasm && abi !== null) ? "wasm" : "unknown",
+          runtime: (typeof (globalThis as { WorkerGlobalScope?: unknown })
+            .WorkerGlobalScope !== "undefined") ? "browser-worker" : "unknown",
+          abiVersion: abi,
+          memoryBytes: isWasm
+            ? (mem as WebAssembly.Memory).buffer.byteLength : null,
         };
         return ok(req.id, state.capabilities);
       }

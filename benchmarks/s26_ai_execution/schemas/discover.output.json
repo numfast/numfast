@@ -1,0 +1,46 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/discover/output",
+ "title": "numfast discover output",
+ "description": "Identify a source, hash it, and (CSV) propose an explicit schema from a bounded sample.",
+ "type": "object",
+ "required": [
+  "stage",
+  "source",
+  "proposed_schema",
+  "warnings"
+ ],
+ "properties": {
+  "stage": {
+   "type": "string"
+  },
+  "source": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "proposed_schema": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "{column: lane} for CSV, null otherwise"
+  },
+  "sniff": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "per-column sample evidence"
+  },
+  "warnings": {
+   "type": "array",
+   "items": {}
+  },
+  "next": {
+   "type": "string"
+  },
+  "note": {
+   "type": "string"
+  }
+ }
+}

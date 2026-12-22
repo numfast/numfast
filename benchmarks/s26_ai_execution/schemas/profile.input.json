@@ -1,0 +1,70 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/profile/input",
+ "title": "numfast profile input",
+ "description": "Profile a source (fast by default; full only under an explicit policy with its cost in view) and interpret it.",
+ "type": "object",
+ "required": [
+  "source"
+ ],
+ "properties": {
+  "source": {
+   "type": "string"
+  },
+  "format": {
+   "type": "string"
+  },
+  "schema": {
+   "type": "object",
+   "description": "{column: lane}"
+  },
+  "mode_policy": {
+   "type": "string",
+   "enum": [
+    "off",
+    "read",
+    "explicit",
+    "auto",
+    "all"
+   ],
+   "default": "auto"
+  },
+  "mode": {
+   "type": "string",
+   "enum": [
+    "fast",
+    "full",
+    "streaming"
+   ]
+  },
+  "expected_gain_ms": {
+   "type": "number"
+  },
+  "profiling_cost_ms": {
+   "type": "number"
+  },
+  "cached_full": {
+   "type": "boolean"
+  },
+  "sample_rows": {
+   "type": "integer",
+   "default": 65536
+  },
+  "budget_bytes": {
+   "type": "integer"
+  },
+  "cache_dir": {
+   "type": "string"
+  },
+  "columns": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "interpret": {
+   "type": "boolean",
+   "default": true
+  }
+ }
+}

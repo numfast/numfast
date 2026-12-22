@@ -419,6 +419,76 @@ Large-scale and stress coverage is not claimed.
 
 ---
 
+### The AI-facing workflow (S26): `agent_workflow`, `agent_ops`, the CLI
+
+One JSON protocol over the whole AI-to-execution path. `nf.agent_ops()` is the
+machine-readable registry (13 operations, each with a formal input/output
+JSON schema, its side effects and its handler); `nf.agent_workflow(op,
+payload)` dispatches one operation and always returns a JSON-safe dict.
+These two names are the documented S26 interface; they are additive to
+`numfast.__all__` and are not entries of the 57-name v0 consumer registry.
+
+```python
+>>> reg = nf.agent_ops()
+>>> reg["count"], reg["protocol_version"]
+(13, 's26-agent-protocol-v1')
+>>> sorted(reg["operations"])[:4]
+['build_plan', 'compare_variants', 'design_schema', 'discover']
+>>> nf.agent_workflow("not_an_op", {})["code"]
+'UNKNOWN_OPERATION'
+```
+
+The JSON CLI is the same dispatch, with no second logic:
+
+```
+python -m numfast.agent_workflow_cli ops
+python -m numfast.agent_workflow_cli schema execute
+python -m numfast.agent_workflow_cli call discover --input payload.json
+python -m numfast.agent_workflow_cli call execute --input spec.json --allowed-root C:/data
+```
+
+`--allowed-root` (repeatable) is the caller's path policy; roots inside the
+specification are a request, and both are enforced. The input size is bounded
+before it is parsed, and duplicate JSON keys or NaN/Infinity are refused.
+
+**The Task Specification** (`numfast-task-spec-v1`) is the one document an
+agent fills in: source identity (`path` + `sha256`), Data Profile id, logical
+schema id + fields, Ingest Plan id, dataset path + content id (`dataset_id` =
+SHA-256 of the NFS file) + rows, the operations with their contracts, the
+compute/semantics policies, the validation requirements and the security
+bounds. `nf.agent_workflow("validate", {"artifact": spec, "kind": "task"})`
+checks it; a spec whose digest does not match its body is refused by name.
+
+**Identity is checked, not assumed.** At execution the specification's
+references are compared with the provenance recorded in the NFS file when it
+was prepared (source hash, profile id, schema id, plan id, contract registry)
+and with the bytes actually loaded (file SHA-256, row count, decoded columns
+and dtypes). A changed source, stale profile, foreign plan or swapped dataset
+is a named refusal BEFORE computation and BEFORE any output write.
+
+**The Execution Evidence Report** (`execution-evidence-v1`) records task and
+spec identity, every artifact id, the operation contracts, the execution
+graph, the chosen AND observed backend (read from the executor/result, never
+preset), cost with basis labels, cache decisions, stages, timings, memory,
+output schema and checksum, and the validation levels that really ran
+(structural / contract / differential / property). A formal proof is never
+claimed. `nf.agent_workflow("report", {"path": <json>})` reads one back and
+states what it confirms.
+
+Security is bounded, not a sandbox: size/depth/width/node/string limits,
+operation and graph-edge caps, parameter and expected-result caps, a memory
+budget, an operation allowlist and a path policy. The remaining trusted
+boundaries are the Python process and its modules, the OS identity, the
+caller's root policy, the readers, and the source bytes themselves --
+`nf.agent_ops()["trust_boundaries"]` states them.
+
+MCP status: what exists is an **MCP-compatible tool manifest generator**
+(`benchmarks/s26_ai_execution/schemas/mcp_tools.json`, generated from the same
+registry by `nf.get_kernel().alias["aw_mcp_tools"]()`). There is no MCP
+protocol server or adapter endpoint in this package, and none is claimed.
+
+---
+
 ### `join`
 
 ```python

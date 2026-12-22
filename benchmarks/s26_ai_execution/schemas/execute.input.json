@@ -1,0 +1,37 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/execute/input",
+ "title": "numfast execute input",
+ "description": "Run a Task Specification against its NFS dataset: contract-aware, on the existing Chain, with an Evidence Report.",
+ "type": "object",
+ "required": [
+  "task_spec"
+ ],
+ "properties": {
+  "task_spec": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "cache_dir": {
+   "type": "string"
+  },
+  "result_path": {
+   "type": "string"
+  },
+  "save_result": {
+   "type": "boolean",
+   "default": false
+  },
+  "allowed_roots": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "caller path policy, enforced together with the spec's roots"
+  },
+  "overwrite": {
+   "type": "boolean",
+   "default": false
+  }
+ }
+}

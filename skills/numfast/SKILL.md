@@ -44,6 +44,23 @@ contracts are in `contracts/`.
    `benchmarks/` with fixed seeds and recorded environments. Report the
    stage breakdown, never kernel-only speed as application speed.
 
+## The integrated workflow (S26)
+
+When the task starts from an unfamiliar source and must end in a checked
+result, use the one agent interface instead of stitching stages by hand:
+`nf.agent_ops()` lists the operations with their JSON input/output formats,
+and `nf.agent_workflow(op, payload)` runs one of them. The order is Data
+Intelligence first (`discover`, `profile`, `recommend`), then a validated
+`plan_ingest`, `prepare` into NFS v1 plus the persistent cache,
+`design_schema` for the complete logical schema artifact, a `build_plan` of
+the Task Specification, `execute`, `validate` and `report`. The analysis is
+deterministic; an AI only interprets and chooses among priced variants. The
+same dispatch is available as a JSON CLI
+(`python -m numfast.agent_workflow_cli`) and as an MCP-compatible tool
+manifest generated from the same registry (`schemas/mcp_tools.json` in
+`benchmarks/s26_ai_execution`); there is no MCP protocol server in this
+package and none is claimed.
+
 ## Refusals are the contract
 
 An error names the column, the row and a Fix. A refused operation means the

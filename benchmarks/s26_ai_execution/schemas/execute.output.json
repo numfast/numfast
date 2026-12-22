@@ -1,0 +1,55 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/execute/output",
+ "title": "numfast execute output",
+ "description": "Run a Task Specification against its NFS dataset: contract-aware, on the existing Chain, with an Evidence Report.",
+ "type": "object",
+ "required": [
+  "status",
+  "result_summary",
+  "evidence"
+ ],
+ "properties": {
+  "status": {
+   "type": "string"
+  },
+  "partial_reasons": {
+   "type": "array",
+   "items": {}
+  },
+  "failed_levels": {
+   "type": "array",
+   "items": {}
+  },
+  "result_summary": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "evidence": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "evidence_check": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "stages": {
+   "type": "array",
+   "items": {}
+  },
+  "timings": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "code": {
+   "type": "string"
+  },
+  "message": {
+   "type": "string"
+  },
+  "errors": {
+   "type": "array",
+   "items": {}
+  }
+ }
+}

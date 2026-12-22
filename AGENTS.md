@@ -20,6 +20,19 @@ Read `llms.txt` for the one-paragraph "when to use / when not to use",
 then `docs/AGENT_GUIDE.md` for the paradigm and recipes; `docs/API.md`
 is the exact surface and `KNOWN_LIMITATIONS.md` is what is not supported.
 
+## The integrated agent workflow (S26)
+
+For an unfamiliar source that must end in a checked result, use the one
+protocol instead of stitching stages: `nf.agent_ops()` returns the 13
+operations with their JSON input/output formats and
+`nf.agent_workflow(op, payload)` runs one (`discover`, `profile`,
+`recommend`, `plan_ingest`, `prepare`, `design_schema`, `build_plan`,
+`execute`, `validate`, `report`, ...). The same dispatch is the JSON CLI
+`python -m numfast.agent_workflow_cli`. `execute` consumes a Task
+Specification whose identifiers are bound to the loaded dataset, and
+`report` reads back an Execution Evidence Report. `docs/API.md` has the
+field-level description.
+
 ## Before writing code
 
 1. Check that the API you need exists (`docs/API.md`) and that the

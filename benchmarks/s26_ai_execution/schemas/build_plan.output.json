@@ -1,0 +1,64 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/build_plan/output",
+ "title": "numfast build_plan output",
+ "description": "Validate a Task Specification, preview the existing IR, choose the backend and price the full path (no execution).",
+ "type": "object",
+ "required": [
+  "stage",
+  "status",
+  "validation",
+  "cost",
+  "backend"
+ ],
+ "properties": {
+  "stage": {
+   "type": "string"
+  },
+  "status": {
+   "type": "string"
+  },
+  "validation": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "graph": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "graph_note": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "cost": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "backend": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "backend_matrix": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "profile_mode": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "next": {
+   "type": "string"
+  },
+  "code": {
+   "type": "string"
+  },
+  "errors": {
+   "type": "array",
+   "items": {}
+  }
+ }
+}

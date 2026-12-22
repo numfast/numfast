@@ -1,0 +1,23 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/validate/output",
+ "title": "numfast validate output",
+ "description": "Validate one artifact: Task Specification, Evidence Report or Logical Schema Artifact.",
+ "type": "object",
+ "required": [
+  "valid"
+ ],
+ "properties": {
+  "valid": {
+   "type": "boolean"
+  },
+  "errors": {
+   "type": "array",
+   "items": {}
+  },
+  "warnings": {
+   "type": "array",
+   "items": {}
+  }
+ }
+}

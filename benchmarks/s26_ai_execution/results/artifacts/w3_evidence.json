@@ -1,0 +1,585 @@
+{
+ "evidence_version": "execution-evidence-v1",
+ "task_id": "w3.numeric",
+ "spec_version": "numfast-task-spec-v1",
+ "spec_digest": "sha256:70b07a81daaea4a89433b18b587482b955d8885babe92a3bd7fdd5e68f49a056",
+ "input_identity": {
+  "kind": "file",
+  "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\numeric.csv",
+  "format": "csv",
+  "sha256": "6020a3c4f7813058c06e71b60d7d63c341971b129c6f12cda597a984b80b801e"
+ },
+ "profile_id": "sha256:a0e87e5165589e0129429b9fc7c3d9ff82e25e751b99d7edb679df718aa89369",
+ "ingest_plan_id": "sha256:8ea11b92f565e09dd8648b2c0b03787085337ca28f40e8c6fe748e801983eca4",
+ "nfs_identity": {
+  "path": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w3\\numeric.nfs",
+  "bytes": 187053,
+  "sha256": "c78678c4716cc96eeca7528f73b59703074d2798d7ade8131b8e03c7c701fa5d",
+  "identity_basis": "content hash"
+ },
+ "schema_artifact_id": "sha256:2e1dcb79cb56779e92149904c33152b2f82389e6c66835cf16f193472041e8b9",
+ "operation_contracts": [
+  {
+   "id": "d1",
+   "kind": "derive",
+   "contract": "numfast.derive.v1",
+   "version": "1.0"
+  },
+  {
+   "id": "f1",
+   "kind": "filter",
+   "contract": "numfast.filter.v1",
+   "version": "1.0"
+  },
+  {
+   "id": "g1",
+   "kind": "group",
+   "contract": "numfast.group.v1",
+   "version": "1.0"
+  }
+ ],
+ "execution_graph": {
+  "representation": "TableExpr Chain jobs[] (the existing compute IR)",
+  "nodes": [
+   {
+    "op": "series",
+    "inputs": [],
+    "params": {
+     "values": "[0.06876825 0.53745451 0.72345555 ... 0.87888794 0.14416171 0.25448714]",
+     "dtype": "float64"
+    },
+    "out": "s_ratio_1"
+   },
+   {
+    "op": "map",
+    "inputs": [
+     "s_ratio_1"
+    ],
+    "params": {
+     "fn": "mul",
+     "value": 1000000
+    },
+    "out": "m_2"
+   },
+   {
+    "op": "series",
+    "inputs": [],
+    "params": {
+     "values": "[ 0.          0.39202661  0.11434911 ...  1.54129047 -1.02928892\n  1.02170361]",
+     "dtype": "float64",
+     "validity": "[False  True  True ...  True  True  True]"
+    },
+    "out": "s_noisy_3"
+   },
+   {
+    "op": "compare",
+    "inputs": [
+     "s_noisy_3"
+    ],
+    "params": {
+     "op": ">",
+     "value": -10
+    },
+    "out": "cmp_4"
+   }
+  ]
+ },
+ "backend": {
+  "chosen": "cpu",
+  "used": [
+   "cpu"
+  ],
+  "observed": "cpu",
+  "observed_from": "the result columns' own Series.backend after execution",
+  "executor": {
+   "module": "_lib.chain",
+   "class": "Chain"
+  },
+  "declared_executor": "cpu",
+  "disagreement": null,
+  "allowed": [
+   "cpu"
+  ],
+  "reason": "the measured TableExpr chain executor is CPU; no backend is assumed",
+  "preparation_cost_ms": 0.0,
+  "conversion_ms": 0.0,
+  "transfer_ms": 0.0,
+  "initialization_ms": 0.0,
+  "actual_time_ms": 52.576499998394866,
+  "accuracy": "oracle-checked"
+ },
+ "cost": {
+  "estimate": null,
+  "note": "the execution cost is measured here, not estimated",
+  "measured_ms": 52.576499998394866,
+  "confidence": "measured"
+ },
+ "cache_decisions": {
+  "stage_cache": null,
+  "adaptive": {
+   "version": "adaptive-plan-v1",
+   "profile": {
+    "known": true,
+    "path": "C:\\App\\numfast\\numfast\\src\\Semantic\\AdaptivePlanner\\_lib\\profiles\\s24_measured_v1.json",
+    "model_version": "s24-measured-v1",
+    "numfast_version": "0.3.0",
+    "generated": "2026-12-21T00:00:00+00:00",
+    "age_days": 1.51,
+    "stale": false,
+    "stale_reasons": [],
+    "entries": 15,
+    "categories": {
+     "block": 1,
+     "cache": 2,
+     "op": 8,
+     "source": 4
+    },
+    "hardware": {
+     "cpu": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+     "machine": "AMD64",
+     "numpy": "2.5.1",
+     "pandas": "3.0.3",
+     "platform": "Windows-11-10.0.26100-SP0",
+     "python": "3.14.6"
+    }
+   },
+   "stale": false,
+   "stale_reasons": [],
+   "input": {
+    "nrows": 100,
+    "stages": 0,
+    "cacheable": 0,
+    "hits_available": 0,
+    "roots": 0,
+    "targets": 0
+   },
+   "forecast": {
+    "repeats": 1,
+    "evidence": "none",
+    "confidence": "low",
+    "note": "no frequency evidence: the conservative horizon is 1"
+   },
+   "horizon": 1,
+   "plan": {
+    "hits": [],
+    "writes": []
+   },
+   "stages": [],
+   "pipeline": {
+    "baseline_ms": 0.0,
+    "chosen_ms": 0.0,
+    "first_run_ms": null,
+    "later_run_ms": null,
+    "raw_chosen_ms": 0.0,
+    "raw_first_run_ms": null,
+    "raw_later_run_ms": null,
+    "run_ms": 0.0,
+    "gain_ms": 0.0,
+    "repeats": 1,
+    "alternatives": [
+     {
+      "name": "recompute-all",
+      "cost": {
+       "ms": 0.0,
+       "known": true,
+       "executed": [],
+       "reused": [],
+       "written": [],
+       "unknown": [],
+       "repeats": 1,
+       "plan": {
+        "hits": [],
+        "writes": []
+       }
+      },
+      "known": true,
+      "ms": 0.0
+     },
+     {
+      "name": "reuse-only",
+      "cost": {
+       "ms": 0.0,
+       "known": true,
+       "executed": [],
+       "reused": [],
+       "written": [],
+       "unknown": [],
+       "repeats": 1,
+       "plan": {
+        "hits": [],
+        "writes": []
+       }
+      },
+      "known": true,
+      "ms": 0.0
+     },
+     {
+      "name": "materialize-all",
+      "cost": {
+       "ms": 0.0,
+       "known": true,
+       "executed": [],
+       "reused": [],
+       "written": [],
+       "unknown": [],
+       "repeats": 1,
+       "plan": {
+        "hits": [],
+        "writes": []
+       }
+      },
+      "known": true,
+      "ms": 0.0
+     },
+     {
+      "name": "adaptive",
+      "cost": {
+       "ms": 0.0,
+       "known": true,
+       "executed": [],
+       "reused": [],
+       "written": [],
+       "unknown": [],
+       "repeats": 1,
+       "plan": {
+        "hits": [],
+        "writes": []
+       }
+      },
+      "known": true,
+      "ms": 0.0
+     }
+    ],
+    "best_alternative": "recompute-all",
+    "method": "greedy-first-improvement over whole-DAG horizon cost",
+    "steps": [],
+    "dropped_hits": [],
+    "calibration": null
+   },
+   "chunking": {
+    "mode": "full",
+    "block_rows": null,
+    "reason": "no RAM limit and no measured advantage",
+    "full_ms": 0.0,
+    "blocked_ms": null,
+    "peak_bytes": 0,
+    "budget": null,
+    "options": [
+     {
+      "option": "recompute",
+      "ms": 0.0,
+      "known": true,
+      "peak_bytes": 0,
+      "admissible": true,
+      "why": null
+     }
+    ],
+    "memory_forced": false,
+    "confidence": "medium"
+   },
+   "source": null,
+   "budget": {
+    "ram_bytes": null,
+    "ram_estimate_bytes": 0,
+    "ram_fits": true,
+    "disk_max_bytes": null,
+    "note": "estimated working set, not measured RSS",
+    "admissible": true
+   },
+   "unknown": [],
+   "knobs": {
+    "cache": {
+     "enabled": false,
+     "policy": "off",
+     "reason": "no profitable reuse or write"
+    },
+    "policy": "auto",
+    "block_rows": null,
+    "source": null,
+    "source_decision": null,
+    "incremental": null
+   },
+   "dropped_writes": [],
+   "incremental": null,
+   "elapsed_ms": 52.519,
+   "applied": {
+    "cache": {
+     "enabled": false
+    },
+    "block_rows": null,
+    "incremental": null,
+    "source": {
+     "applied": false,
+     "why": "no measured source option"
+    }
+   }
+  },
+  "policy": "off",
+  "adaptive_policy": "auto"
+ },
+ "stages": [
+  {
+   "stage": "spec-validation",
+   "ok": true,
+   "detail": "0 error(s), 0 warning(s)",
+   "ms": 2.289399999426678
+  },
+  {
+   "stage": "security",
+   "ok": true,
+   "detail": "paths inside 2 spec root(s) (no caller root policy supplied)",
+   "ms": null
+  },
+  {
+   "stage": "identity",
+   "ok": true,
+   "detail": "dataset 8000 rows, 6 fields, 6 binding(s) matched; source re-hashed",
+   "ms": 4.755399997520726
+  },
+  {
+   "stage": "null-preconditions",
+   "ok": true,
+   "detail": "no NULL group key",
+   "ms": 0.009399998816661537
+  },
+  {
+   "stage": "backend-selection",
+   "ok": true,
+   "detail": "chosen cpu: the measured chain executor; alternatives ['cpu', 'cpu', 'cpu']",
+   "ms": null
+  },
+  {
+   "stage": "graph-build",
+   "ok": true,
+   "detail": "4 IR node(s)",
+   "ms": 4.1196000020136125
+  },
+  {
+   "stage": "execute",
+   "ok": true,
+   "detail": "52.6 ms on cpu",
+   "ms": 52.576499998394866
+  },
+  {
+   "stage": "validation",
+   "ok": true,
+   "detail": "levels: ['structural', 'contract', 'differential', 'property']",
+   "ms": null
+  }
+ ],
+ "timings": {
+  "build_ms": 4.1196000020136125,
+  "execute_ms": 52.576499998394866,
+  "total_ms": 147.39399999962188,
+  "per_operation": [
+   {
+    "id": "d1",
+    "kind": "derive",
+    "ms": 0.09810000119614415,
+    "nrows": 8000
+   },
+   {
+    "id": "f1",
+    "kind": "filter",
+    "ms": 0.13580000086221844,
+    "nrows": 7968
+   },
+   {
+    "id": "g1",
+    "kind": "group",
+    "ms": 2.1783000011055265,
+    "nrows": 100
+   }
+  ]
+ },
+ "peak_rss_bytes": {
+  "peak_rss_bytes": 216793088,
+  "basis": "psutil current RSS (a sample, not a peak)",
+  "measured": true
+ },
+ "output_schema": [
+  {
+   "name": "small",
+   "dtype": "int64",
+   "backend": "cpu"
+  },
+  {
+   "name": "decimals.mean",
+   "dtype": "float64",
+   "backend": "cpu"
+  },
+  {
+   "name": "decimals.sum",
+   "dtype": "float64",
+   "backend": "cpu"
+  },
+  {
+   "name": "ratio_scaled.mean",
+   "dtype": "float64",
+   "backend": "cpu"
+  },
+  {
+   "name": "noisy.mean",
+   "dtype": "float64",
+   "backend": "cpu"
+  }
+ ],
+ "output_checksum": {
+  "algorithm": "sha256",
+  "digest": "sha256:76340df3f5607eaaf93ef03f02c5acf625d361d7b1491e22d50d03f2c2dd9739",
+  "exact": true
+ },
+ "validation": {
+  "structural": {
+   "ran": true,
+   "passed": true,
+   "detail": "shape and schema are valid"
+  },
+  "contract": {
+   "ran": true,
+   "passed": true,
+   "detail": "postconditions (columns, row invariants) hold"
+  },
+  "differential": {
+   "ran": true,
+   "passed": true,
+   "detail": "the independent pandas implementation agrees",
+   "oracle": "pandas-csv",
+   "ms": 62.5225000003411
+  },
+  "property": {
+   "ran": true,
+   "passed": true,
+   "detail": [
+    {
+     "name": "group-keys-unique",
+     "ran": true,
+     "passed": true,
+     "detail": "duplicate keys: 0"
+    }
+   ]
+  },
+  "formal_proof": {
+   "ran": false,
+   "claimed": false,
+   "why": "ordinary testing is not a formal proof"
+  }
+ },
+ "warnings": [],
+ "limitations": [
+  "the TableExpr chain executor is CPU; WebGPU is reachable only through primitive ops, WASM/Worker only through the TS runtime",
+  "RSS is a sampled value, not a peak, when psutil is absent",
+  "the memory budget is a validated planning input, not a hard runtime cap: no allocator is intercepted",
+  "ordinary testing is not a formal proof",
+  "the pandas oracle is an independent implementation, not a proof"
+ ],
+ "metadata": {
+  "result_path": null,
+  "rows": 100,
+  "identity": {
+   "dataset": {
+    "dataset_id": "sha256:c78678c4716cc96eeca7528f73b59703074d2798d7ade8131b8e03c7c701fa5d",
+    "actual_content_sha256": "sha256:c78678c4716cc96eeca7528f73b59703074d2798d7ade8131b8e03c7c701fa5d",
+    "rows": 8000,
+    "schema_fields": 6,
+    "all_bound": true
+   },
+   "source_binding": {
+    "checked": true,
+    "path": "c:\\app\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\numeric.csv",
+    "sha256": "6020a3c4f7813058c06e71b60d7d63c341971b129c6f12cda597a984b80b801e"
+   },
+   "path_policy": {
+    "spec_roots": [
+     "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s26\\w3",
+     "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures"
+    ],
+    "caller_roots": [],
+    "source": "task-spec (caller supplied none)",
+    "note": "the spec's roots are a request; a caller root policy is the real boundary when supplied"
+   },
+   "bindings": [
+    {
+     "binding": "source.sha256",
+     "ok": true,
+     "want": "6020a3c4f7813058c06e71b60d7d63c341971b129c6f12cda597a984b80b801e",
+     "got": "6020a3c4f7813058c06e71b60d7d63c341971b129c6f12cda597a984b80b801e"
+    },
+    {
+     "binding": "source.path",
+     "ok": true,
+     "want": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\numeric.csv",
+     "got": "c:\\app\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\numeric.csv"
+    },
+    {
+     "binding": "profile.id",
+     "ok": true,
+     "want": "sha256:a0e87e5165589e0129429b9fc7c3d9ff82e25e751b99d7edb679df718aa89369",
+     "got": "sha256:a0e87e5165589e0129429b9fc7c3d9ff82e25e751b99d7edb679df718aa89369"
+    },
+    {
+     "binding": "schema.id",
+     "ok": true,
+     "want": "sha256:2e1dcb79cb56779e92149904c33152b2f82389e6c66835cf16f193472041e8b9",
+     "got": "sha256:2e1dcb79cb56779e92149904c33152b2f82389e6c66835cf16f193472041e8b9"
+    },
+    {
+     "binding": "ingest_plan.id",
+     "ok": true,
+     "want": "sha256:8ea11b92f565e09dd8648b2c0b03787085337ca28f40e8c6fe748e801983eca4",
+     "got": "sha256:8ea11b92f565e09dd8648b2c0b03787085337ca28f40e8c6fe748e801983eca4"
+    },
+    {
+     "binding": "ingest_plan.contract_registry_version",
+     "ok": null,
+     "want": null,
+     "got": "s26-contracts-v1",
+     "why": "not claimed by the spec"
+    },
+    {
+     "binding": "dataset.rows",
+     "ok": true,
+     "want": 8000,
+     "got": 8000
+    }
+   ]
+  }
+ },
+ "validation_summary": {
+  "structural": {
+   "ran": true,
+   "passed": true,
+   "detail": "shape and schema are valid"
+  },
+  "contract": {
+   "ran": true,
+   "passed": true,
+   "detail": "postconditions (columns, row invariants) hold"
+  },
+  "differential": {
+   "ran": true,
+   "passed": true,
+   "detail": "the independent pandas implementation agrees"
+  },
+  "property": {
+   "ran": true,
+   "passed": true,
+   "detail": [
+    {
+     "name": "group-keys-unique",
+     "ran": true,
+     "passed": true,
+     "detail": "duplicate keys: 0"
+    }
+   ]
+  },
+  "formal_proof": {
+   "claimed": false,
+   "why": "ordinary testing is not a formal proof"
+  },
+  "level": "differential",
+  "confirmed": true,
+  "statement": "an independent oracle ran and passed"
+ },
+ "evidence_digest": "sha256:48139bc2350d6bc6f13db98ab713ba95a11a73a1f9530c7276024f1f10e6cc37"
+}

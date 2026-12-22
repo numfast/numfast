@@ -1,0 +1,1438 @@
+{
+ "artifact_version": "logical-schema-v1",
+ "source": {
+  "kind": "memory"
+ },
+ "profile": {
+  "profile_version": "data-profile-v1",
+  "mode": "fast",
+  "exactness": "exact",
+  "rows_profiled": 6000,
+  "row_count": 6000
+ },
+ "tables": [
+  {
+   "name": "main",
+   "role": "source",
+   "rows": 6000,
+   "columns": 4,
+   "fields": [
+    {
+     "name": "ts",
+     "position": 0,
+     "logical_type": "timestamp",
+     "observed_logical": "timestamp",
+     "role": "time_index",
+     "status": "confirmed",
+     "nullable": false,
+     "null_count": 0,
+     "null_share": 0.0,
+     "dictionary": {
+      "size": null,
+      "bytes": null
+     },
+     "confidence": 1.0,
+     "stats": {
+      "row_count": {
+       "value": 6000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "full-scan"
+      },
+      "null_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "validity-mask"
+      },
+      "min": {
+       "value": 1767225660000000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-min"
+      },
+      "max": {
+       "value": 1768481940000000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-max"
+      },
+      "mean": {
+       "value": 1767854152370000.2,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "welford-mean"
+      },
+      "std": {
+       "value": 362400693206.26733,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "welford"
+      },
+      "zero_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-count"
+      },
+      "negative_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-count"
+      },
+      "nan_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "isfinite-count"
+      },
+      "monotonic": {
+       "value": {
+        "non_decreasing": true,
+        "non_increasing": false,
+        "strict_increasing": true,
+        "strict_decreasing": false
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "pairwise-compare"
+      },
+      "integral_values": {
+       "value": true,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "rint-equality"
+      },
+      "quantiles": {
+       "value": {
+        "p01": 1767239156400000.0,
+        "p25": 1767541860000000.0,
+        "p50": 1767854850000000.0,
+        "p75": 1768166415000000.0,
+        "p99": 1768469041200000.0
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "whole-column"
+      },
+      "time": {
+       "value": {
+        "ordered": true,
+        "out_of_order_pairs": 0,
+        "duplicate_timestamps": 0,
+        "span_us": 1256280000000,
+        "median_step_us": 180000000,
+        "min_step_us": 60000000,
+        "max_step_us": 360000000,
+        "irregular_share": 0.833639,
+        "step_sample": 5999
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "timestamp-diff"
+      },
+      "distinct_count": {
+       "value": 6000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "exact-set"
+      },
+      "cardinality_ratio": {
+       "value": 1.0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "distinct/rows"
+      },
+      "top_values": {
+       "value": [],
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "counter"
+      },
+      "repetition": {
+       "value": {
+        "runs": 6000,
+        "run_share": 1.0,
+        "estimated_bytes": {
+         "raw": 48000,
+         "rle": 72000
+        },
+        "best_ratio": 1.0,
+        "code_entropy_bits": null
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "one-pass-runs"
+      }
+     },
+     "physical": {
+      "physical_type": "int64",
+      "encoding": "plain",
+      "compression": "zstd",
+      "null_strategy": "none",
+      "offsets_width": 4,
+      "dictionary": null,
+      "chunk": {
+       "block_rows": 262144,
+       "page_rows": 4096,
+       "page_bytes": 1048576
+      },
+      "expected_disk_bytes": 48496,
+      "expected_memory_bytes": 48000,
+      "transforms": [],
+      "provenance": {
+       "stat_source": "data-profile",
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "encoding_basis": "8 bytes per value",
+       "encoding_basis_accuracy": "estimate",
+       "encoding_basis_algorithm": "rows*itemsize",
+       "encoding_advice_chosen": "plain",
+       "dictionary_bytes": 0
+      }
+     },
+     "encoding": {
+      "recommended_encoding": "plain",
+      "requested_encoding": "plain",
+      "plan_encoding": "plain",
+      "applied_encoding": null,
+      "writer_supported": null,
+      "fallback_reason": "only known after execution: read back from prepare.encoding_application",
+      "basis": "the Ingest Plan is a request; the NFS writer chooses per page and the written file is the evidence"
+     },
+     "description": "timestamp; time_index; 6000 rows; no NULLs; distinct=6000 (exact); range [1767225660000000, 1768481940000000]; monotonic non-decreasing; dictionary TEXT D=None; role confirmed."
+    },
+    {
+     "name": "entity",
+     "position": 1,
+     "logical_type": "text",
+     "observed_logical": "text",
+     "role": "category",
+     "status": "confirmed",
+     "nullable": false,
+     "null_count": 0,
+     "null_share": 0.0,
+     "dictionary": {
+      "size": null,
+      "bytes": null
+     },
+     "confidence": 1.0,
+     "stats": {
+      "row_count": {
+       "value": 6000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "full-scan"
+      },
+      "null_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "validity-mask"
+      },
+      "text": {
+       "value": {
+        "dictionary_size": 3,
+        "dictionary_bytes": 6,
+        "distinct_codes_seen": 3,
+        "min_len": 2,
+        "max_len": 2,
+        "mean_bytes_per_row": 2.0,
+        "total_value_bytes": 12000,
+        "length_histogram": {
+         "bands": [
+          "0-0",
+          "1-1",
+          "2-3",
+          "4-7",
+          "8-15",
+          "16-31",
+          "32-63",
+          "64-127",
+          "128-255",
+          "256-1023",
+          "1024-4095",
+          ">=4096"
+         ],
+         "counts": [
+          0,
+          0,
+          6000,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+         ]
+        }
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "dictionary-offsets"
+      },
+      "distinct_count": {
+       "value": 3,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "exact-set"
+      },
+      "cardinality_ratio": {
+       "value": 0.0005,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "distinct/rows"
+      },
+      "top_values": {
+       "value": [
+        {
+         "value": "AA",
+         "count": 2000
+        },
+        {
+         "value": "BB",
+         "count": 2000
+        },
+        {
+         "value": "CC",
+         "count": 2000
+        }
+       ],
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "code-counter+decode"
+      },
+      "repetition": {
+       "value": {
+        "runs": 6000,
+        "run_share": 1.0,
+        "estimated_bytes": {
+         "raw": 12000,
+         "rle": 30000,
+         "dictionary": 24022
+        },
+        "best_ratio": 1.0,
+        "code_entropy_bits": 1.585
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "one-pass-runs"
+      }
+     },
+     "physical": {
+      "physical_type": "dictionary",
+      "encoding": "dictionary",
+      "compression": "zstd",
+      "null_strategy": "none",
+      "offsets_width": 4,
+      "dictionary": {
+       "d": 3,
+       "code_type": "int32",
+       "offset_width": 4,
+       "dictionary_bytes": 6
+      },
+      "chunk": {
+       "block_rows": 262144,
+       "page_rows": 4096,
+       "page_bytes": 1048576
+      },
+      "expected_disk_bytes": 24518,
+      "expected_memory_bytes": 36022,
+      "transforms": [],
+      "provenance": {
+       "stat_source": "data-profile",
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "encoding_basis": "D=3 codes int32 + UTF-8 body (code type int32)",
+       "encoding_basis_accuracy": "exact",
+       "encoding_basis_algorithm": "codes+offsets+bytes",
+       "encoding_advice_chosen": "dictionary",
+       "dictionary_bytes": 6
+      }
+     },
+     "encoding": {
+      "recommended_encoding": "dictionary",
+      "requested_encoding": "dictionary",
+      "plan_encoding": "dictionary",
+      "applied_encoding": null,
+      "writer_supported": null,
+      "fallback_reason": "only known after execution: read back from prepare.encoding_application",
+      "basis": "the Ingest Plan is a request; the NFS writer chooses per page and the written file is the evidence"
+     },
+     "description": "text; category; 6000 rows; no NULLs; distinct=3 (exact); dictionary TEXT D=None; role confirmed."
+    },
+    {
+     "name": "value",
+     "position": 2,
+     "logical_type": "float64",
+     "observed_logical": "float64",
+     "role": "measure",
+     "status": "confirmed",
+     "nullable": true,
+     "null_count": 60,
+     "null_share": 0.01,
+     "dictionary": {
+      "size": null,
+      "bytes": null
+     },
+     "confidence": 1.0,
+     "stats": {
+      "row_count": {
+       "value": 6000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "full-scan"
+      },
+      "null_count": {
+       "value": 60,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "validity-mask"
+      },
+      "min": {
+       "value": 34.163281,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-min"
+      },
+      "max": {
+       "value": 160.387361,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-max"
+      },
+      "mean": {
+       "value": 100.10468941060607,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "welford-mean"
+      },
+      "std": {
+       "value": 14.954987124165669,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "welford"
+      },
+      "zero_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-count"
+      },
+      "negative_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-count"
+      },
+      "nan_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "isfinite-count"
+      },
+      "monotonic": {
+       "value": {
+        "non_decreasing": false,
+        "non_increasing": false,
+        "strict_increasing": false,
+        "strict_decreasing": false
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "pairwise-compare"
+      },
+      "integral_values": {
+       "value": false,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "rint-equality"
+      },
+      "quantiles": {
+       "value": {
+        "p01": 64.67607471000001,
+        "p25": 90.19805325,
+        "p50": 99.879349,
+        "p75": 110.00576300000002,
+        "p99": 134.82363092999992
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "whole-column"
+      },
+      "distinct_count": {
+       "value": 5940,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "exact-set"
+      },
+      "cardinality_ratio": {
+       "value": 0.99,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "distinct/rows"
+      },
+      "top_values": {
+       "value": [],
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "counter"
+      },
+      "repetition": {
+       "value": {
+        "runs": 5940,
+        "run_share": 0.99,
+        "estimated_bytes": {
+         "raw": 48000,
+         "rle": 71280
+        },
+        "best_ratio": 1.0,
+        "code_entropy_bits": null
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "one-pass-runs"
+      }
+     },
+     "physical": {
+      "physical_type": "float64",
+      "encoding": "shuffled",
+      "compression": "zstd",
+      "null_strategy": "validity-bitmap",
+      "offsets_width": 4,
+      "dictionary": null,
+      "chunk": {
+       "block_rows": 262144,
+       "page_rows": 4096,
+       "page_bytes": 1048576
+      },
+      "expected_disk_bytes": 49246,
+      "expected_memory_bytes": 48750,
+      "transforms": [
+       {
+        "column": "value",
+        "transform": "offset",
+        "status": "rejected-without-tolerance",
+        "reversible": false,
+        "applied": false,
+        "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+       },
+       {
+        "column": "value",
+        "transform": "reduced-precision",
+        "status": "requires-tolerance",
+        "reversible": false,
+        "applied": false,
+        "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+       },
+       {
+        "column": "value",
+        "transform": "normalization",
+        "status": "not-a-storage-transform",
+        "reversible": true,
+        "applied": false,
+        "why": "feature preparation is never applied by the storage advisor"
+       }
+      ],
+      "provenance": {
+       "stat_source": "data-profile",
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "encoding_basis": "byte transpose before the codec",
+       "encoding_basis_accuracy": "estimate",
+       "encoding_basis_algorithm": "lane-split",
+       "encoding_advice_chosen": "shuffled",
+       "dictionary_bytes": 0
+      }
+     },
+     "encoding": {
+      "recommended_encoding": "shuffled",
+      "requested_encoding": "shuffled",
+      "plan_encoding": "shuffled",
+      "applied_encoding": null,
+      "writer_supported": null,
+      "fallback_reason": "only known after execution: read back from prepare.encoding_application",
+      "basis": "the Ingest Plan is a request; the NFS writer chooses per page and the written file is the evidence"
+     },
+     "description": "float64; measure; 6000 rows; 60 NULLs (1.0%); distinct=5940 (exact); range [34.1633, 160.387]; dictionary TEXT D=None; role confirmed."
+    },
+    {
+     "name": "qty",
+     "position": 3,
+     "logical_type": "int64",
+     "observed_logical": "int64",
+     "role": "measure",
+     "status": "confirmed",
+     "nullable": false,
+     "null_count": 0,
+     "null_share": 0.0,
+     "dictionary": {
+      "size": null,
+      "bytes": null
+     },
+     "confidence": 1.0,
+     "stats": {
+      "row_count": {
+       "value": 6000,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "full-scan"
+      },
+      "null_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "validity-mask"
+      },
+      "min": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-min"
+      },
+      "max": {
+       "value": 49,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-max"
+      },
+      "mean": {
+       "value": 24.478833333333334,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "welford-mean"
+      },
+      "std": {
+       "value": 14.463709251279754,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "welford"
+      },
+      "zero_count": {
+       "value": 131,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-count"
+      },
+      "negative_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "running-count"
+      },
+      "nan_count": {
+       "value": 0,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "isfinite-count"
+      },
+      "monotonic": {
+       "value": {
+        "non_decreasing": false,
+        "non_increasing": false,
+        "strict_increasing": false,
+        "strict_decreasing": false
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "pairwise-compare"
+      },
+      "integral_values": {
+       "value": true,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "rint-equality"
+      },
+      "quantiles": {
+       "value": {
+        "p01": 0.0,
+        "p25": 12.0,
+        "p50": 25.0,
+        "p75": 37.0,
+        "p99": 49.0
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "whole-column"
+      },
+      "distinct_count": {
+       "value": 50,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "exact-set"
+      },
+      "cardinality_ratio": {
+       "value": 0.008333,
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "distinct/rows"
+      },
+      "top_values": {
+       "value": [],
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "counter"
+      },
+      "repetition": {
+       "value": {
+        "runs": 5885,
+        "run_share": 0.980833,
+        "estimated_bytes": {
+         "raw": 48000,
+         "rle": 70620
+        },
+        "best_ratio": 1.0,
+        "code_entropy_bits": null
+       },
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "algorithm": "one-pass-runs"
+      }
+     },
+     "physical": {
+      "physical_type": "int64",
+      "encoding": "plain",
+      "compression": "zstd",
+      "null_strategy": "none",
+      "offsets_width": 4,
+      "dictionary": null,
+      "chunk": {
+       "block_rows": 262144,
+       "page_rows": 4096,
+       "page_bytes": 1048576
+      },
+      "expected_disk_bytes": 48496,
+      "expected_memory_bytes": 48000,
+      "transforms": [
+       {
+        "column": "qty",
+        "transform": "offset",
+        "status": "recommended",
+        "reversible": true,
+        "applied": false,
+        "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+       },
+       {
+        "column": "qty",
+        "transform": "normalization",
+        "status": "not-a-storage-transform",
+        "reversible": true,
+        "applied": false,
+        "why": "feature preparation is never applied by the storage advisor"
+       }
+      ],
+      "provenance": {
+       "stat_source": "data-profile",
+       "accuracy": "exact",
+       "confidence": 1.0,
+       "encoding_basis": "8 bytes per value; the encoding advice's smallest candidate was 'frame-of-reference', the plan writes 'plain' because that is what the writer can produce for this type",
+       "encoding_basis_accuracy": "estimate",
+       "encoding_basis_algorithm": "rows*itemsize",
+       "encoding_advice_chosen": "frame-of-reference",
+       "dictionary_bytes": 0
+      }
+     },
+     "encoding": {
+      "recommended_encoding": "frame-of-reference",
+      "requested_encoding": "plain",
+      "plan_encoding": "plain",
+      "applied_encoding": null,
+      "writer_supported": null,
+      "fallback_reason": "only known after execution: read back from prepare.encoding_application",
+      "basis": "the Ingest Plan is a request; the NFS writer chooses per page and the written file is the evidence"
+     },
+     "description": "int64; measure; 6000 rows; no NULLs; distinct=50 (exact); range [0, 49]; dictionary TEXT D=None; role confirmed."
+    }
+   ],
+   "candidate_keys": [
+    {
+     "columns": [
+      "ts"
+     ],
+     "basis": "measured",
+     "status": "confirmed",
+     "why": "confirmed by the profiler"
+    }
+   ],
+   "functional_dependencies": [],
+   "sort_key": [],
+   "indexes": [
+    {
+     "column": "ts",
+     "kind": "sort",
+     "why": "time index: range filters and rolling windows read contiguous time blocks",
+     "status": "confirmed"
+    },
+    {
+     "column": "entity",
+     "kind": "sort-or-hash",
+     "why": "low-cardinality category: grouping and equality filters benefit from clustering",
+     "status": "confirmed"
+    }
+   ]
+  }
+ ],
+ "relations": [],
+ "dimension_fact": [
+  {
+   "table": "self",
+   "rows": 6000,
+   "columns": 4,
+   "likely_kind": "time_series",
+   "kind_hypothesis": true,
+   "key_candidates": [
+    [
+     "ts"
+    ]
+   ],
+   "dimension_candidate": true,
+   "fact_candidate": true,
+   "why": "an ordered time index plus measures"
+  }
+ ],
+ "variants": [
+  {
+   "id": "wide",
+   "kind": "logical",
+   "description": "one table, every field kept together",
+   "tables": [
+    {
+     "name": "main",
+     "role": "wide",
+     "rows": 6000,
+     "fields": [
+      {
+       "name": "ts",
+       "logical_type": "timestamp",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "entity",
+       "logical_type": "text",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "value",
+       "logical_type": "float64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "qty",
+       "logical_type": "int64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      }
+     ],
+     "candidate_keys": [
+      {
+       "columns": [
+        "ts"
+       ],
+       "basis": "measured",
+       "why": "the profiler confirmed uniqueness and non-nullness on the profiled rows",
+       "status": "confirmed"
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "storage_bytes_est": 170756,
+   "join_lookups_per_query": 0,
+   "measured": false,
+   "tradeoffs": [
+    "no join",
+    "widest rows",
+    "one sort key only"
+   ],
+   "validation": {
+    "valid": true,
+    "errors": [],
+    "tables": 1,
+    "fields": 4,
+    "relations": 0
+   }
+  },
+  {
+   "id": "physical-compact-storage",
+   "kind": "physical",
+   "description": "storage and transfer bound: per-page encoding plus measured compression",
+   "tables": [
+    {
+     "name": "main",
+     "role": "physical",
+     "rows": 6000,
+     "fields": [
+      {
+       "name": "ts",
+       "logical_type": "timestamp",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "entity",
+       "logical_type": "text",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "value",
+       "logical_type": "float64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "qty",
+       "logical_type": "int64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      }
+     ],
+     "candidate_keys": []
+    }
+   ],
+   "relations": [],
+   "storage_bytes_est": null,
+   "measured": false,
+   "tradeoffs": [
+    "slowest ingest (encode + compress)",
+    "smallest files",
+    "extra CPU on every read (decompress)"
+   ],
+   "physical_profile": "compact-storage",
+   "validation": {
+    "valid": true,
+    "errors": [],
+    "tables": 1,
+    "fields": 4,
+    "relations": 0
+   }
+  },
+  {
+   "id": "physical-fast-ingest",
+   "kind": "physical",
+   "description": "write once, read rarely: no encoding pass, no codec, pages are memory-mappable and zero-copy on little-endian hosts",
+   "tables": [
+    {
+     "name": "main",
+     "role": "physical",
+     "rows": 6000,
+     "fields": [
+      {
+       "name": "ts",
+       "logical_type": "timestamp",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "entity",
+       "logical_type": "text",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "value",
+       "logical_type": "float64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "qty",
+       "logical_type": "int64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      }
+     ],
+     "candidate_keys": []
+    }
+   ],
+   "relations": [],
+   "storage_bytes_est": null,
+   "measured": false,
+   "tradeoffs": [
+    "largest files (no compression)",
+    "slowest cold scans (no codec)",
+    "fastest ingest, lowest ingest CPU"
+   ],
+   "physical_profile": "fast-ingest",
+   "validation": {
+    "valid": true,
+    "errors": [],
+    "tables": 1,
+    "fields": 4,
+    "relations": 0
+   }
+  },
+  {
+   "id": "physical-mixed",
+   "kind": "physical",
+   "description": "both ingest and repeated reads matter: compression on, no sort, medium blocks",
+   "tables": [
+    {
+     "name": "main",
+     "role": "physical",
+     "rows": 6000,
+     "fields": [
+      {
+       "name": "ts",
+       "logical_type": "timestamp",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "entity",
+       "logical_type": "text",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "value",
+       "logical_type": "float64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "qty",
+       "logical_type": "int64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      }
+     ],
+     "candidate_keys": []
+    }
+   ],
+   "relations": [],
+   "storage_bytes_est": null,
+   "measured": false,
+   "tradeoffs": [
+    "no workload-specific clustering",
+    "balanced write/read cost"
+   ],
+   "physical_profile": "mixed",
+   "validation": {
+    "valid": true,
+    "errors": [],
+    "tables": 1,
+    "fields": 4,
+    "relations": 0
+   }
+  },
+  {
+   "id": "physical-repeated-analytics",
+   "kind": "physical",
+   "description": "many queries over the same data: cluster rows by the filter columns, keep blocks small enough for selective reads, keep pages compressed",
+   "tables": [
+    {
+     "name": "main",
+     "role": "physical",
+     "rows": 6000,
+     "fields": [
+      {
+       "name": "ts",
+       "logical_type": "timestamp",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "entity",
+       "logical_type": "text",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "value",
+       "logical_type": "float64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "qty",
+       "logical_type": "int64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      }
+     ],
+     "candidate_keys": []
+    }
+   ],
+   "relations": [],
+   "storage_bytes_est": null,
+   "measured": false,
+   "tradeoffs": [
+    "one sort at ingest",
+    "slightly slower writes",
+    "best selective-read behaviour"
+   ],
+   "physical_profile": "repeated-analytics",
+   "validation": {
+    "valid": true,
+    "errors": [],
+    "tables": 1,
+    "fields": 4,
+    "relations": 0
+   }
+  },
+  {
+   "id": "physical-time-series",
+   "kind": "physical",
+   "description": "time-range filters and rolling/EWM windows: sort by time, one block per time chunk, delta-friendly monotonic columns",
+   "tables": [
+    {
+     "name": "main",
+     "role": "physical",
+     "rows": 6000,
+     "fields": [
+      {
+       "name": "ts",
+       "logical_type": "timestamp",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "entity",
+       "logical_type": "text",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "value",
+       "logical_type": "float64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      },
+      {
+       "name": "qty",
+       "logical_type": "int64",
+       "table": "main",
+       "key_role": null,
+       "ref": null,
+       "moved_from": null
+      }
+     ],
+     "candidate_keys": []
+    }
+   ],
+   "relations": [],
+   "storage_bytes_est": null,
+   "measured": false,
+   "tradeoffs": [
+    "writes in time order required (or one sort)",
+    "blocks align to time chunks, not to entities"
+   ],
+   "physical_profile": "time-series",
+   "validation": {
+    "valid": true,
+    "errors": [],
+    "tables": 1,
+    "fields": 4,
+    "relations": 0
+   }
+  }
+ ],
+ "policy": {
+  "splitting": "never automatic; a split needs a measured storage win and a workload that does not always need the group",
+  "transforms": "advisory only: the restore path does not invert storage transforms",
+  "llm": "none required: every field and variant is derived from the profile deterministically"
+ },
+ "schema_id": "sha256:a8fa611941f372d16ccd308931d555cbddda745c8adc60a7778887d4ff111dbd",
+ "validation": {
+  "valid": true,
+  "errors": [],
+  "warnings": [],
+  "checked": 40,
+  "checks": [
+   {
+    "check": "artifact-version",
+    "ok": true,
+    "why": "artifact_version is 'logical-schema-v1'",
+    "level": "error"
+   },
+   {
+    "check": "schema-id",
+    "ok": true,
+    "why": "schema_id recomputes over the deterministic body",
+    "level": "error"
+   },
+   {
+    "check": "has-tables",
+    "ok": true,
+    "why": "at least one table",
+    "level": "error"
+   },
+   {
+    "check": "table-name:main",
+    "ok": true,
+    "why": "table names are non-empty and unique",
+    "level": "error"
+   },
+   {
+    "check": "fields:main",
+    "ok": true,
+    "why": "a table has at least one field",
+    "level": "error"
+   },
+   {
+    "check": "field-unique:('main', 'ts')",
+    "ok": true,
+    "why": "field 'ts' appears once",
+    "level": "error"
+   },
+   {
+    "check": "field-type:('main', 'ts')",
+    "ok": true,
+    "why": "every field has a logical type",
+    "level": "error"
+   },
+   {
+    "check": "field-desc:('main', 'ts')",
+    "ok": true,
+    "why": "every field has a description",
+    "level": "error"
+   },
+   {
+    "check": "field-stats:('main', 'ts')",
+    "ok": true,
+    "why": "every field carries its statistic provenance",
+    "level": "error"
+   },
+   {
+    "check": "field-unique:('main', 'entity')",
+    "ok": true,
+    "why": "field 'entity' appears once",
+    "level": "error"
+   },
+   {
+    "check": "field-type:('main', 'entity')",
+    "ok": true,
+    "why": "every field has a logical type",
+    "level": "error"
+   },
+   {
+    "check": "field-desc:('main', 'entity')",
+    "ok": true,
+    "why": "every field has a description",
+    "level": "error"
+   },
+   {
+    "check": "field-stats:('main', 'entity')",
+    "ok": true,
+    "why": "every field carries its statistic provenance",
+    "level": "error"
+   },
+   {
+    "check": "field-unique:('main', 'value')",
+    "ok": true,
+    "why": "field 'value' appears once",
+    "level": "error"
+   },
+   {
+    "check": "field-type:('main', 'value')",
+    "ok": true,
+    "why": "every field has a logical type",
+    "level": "error"
+   },
+   {
+    "check": "field-desc:('main', 'value')",
+    "ok": true,
+    "why": "every field has a description",
+    "level": "error"
+   },
+   {
+    "check": "field-stats:('main', 'value')",
+    "ok": true,
+    "why": "every field carries its statistic provenance",
+    "level": "error"
+   },
+   {
+    "check": "field-unique:('main', 'qty')",
+    "ok": true,
+    "why": "field 'qty' appears once",
+    "level": "error"
+   },
+   {
+    "check": "field-type:('main', 'qty')",
+    "ok": true,
+    "why": "every field has a logical type",
+    "level": "error"
+   },
+   {
+    "check": "field-desc:('main', 'qty')",
+    "ok": true,
+    "why": "every field has a description",
+    "level": "error"
+   },
+   {
+    "check": "field-stats:('main', 'qty')",
+    "ok": true,
+    "why": "every field carries its statistic provenance",
+    "level": "error"
+   },
+   {
+    "check": "variants-present",
+    "ok": true,
+    "why": "at least the wide variant",
+    "level": "error"
+   },
+   {
+    "check": "variant-valid:wide",
+    "ok": true,
+    "why": "0 structural error(s): []",
+    "level": "error"
+   },
+   {
+    "check": "main-fields-equal-profile",
+    "ok": true,
+    "why": "main fields ['ts', 'entity', 'value', 'qty'] equal profile columns ['ts', 'entity', 'value', 'qty']",
+    "level": "error"
+   },
+   {
+    "check": "plan-has-field:ts",
+    "ok": true,
+    "why": "every schema field is in the Ingest Plan",
+    "level": "error"
+   },
+   {
+    "check": "plan-logical:ts",
+    "ok": true,
+    "why": "plan logical timestamp equals schema timestamp",
+    "level": "error"
+   },
+   {
+    "check": "plan-encoding:ts",
+    "ok": true,
+    "why": "the physical encoding in the artifact is the plan's",
+    "level": "error"
+   },
+   {
+    "check": "plan-has-field:entity",
+    "ok": true,
+    "why": "every schema field is in the Ingest Plan",
+    "level": "error"
+   },
+   {
+    "check": "plan-logical:entity",
+    "ok": true,
+    "why": "plan logical text equals schema text",
+    "level": "error"
+   },
+   {
+    "check": "plan-encoding:entity",
+    "ok": true,
+    "why": "the physical encoding in the artifact is the plan's",
+    "level": "error"
+   },
+   {
+    "check": "plan-has-field:value",
+    "ok": true,
+    "why": "every schema field is in the Ingest Plan",
+    "level": "error"
+   },
+   {
+    "check": "plan-logical:value",
+    "ok": true,
+    "why": "plan logical float64 equals schema float64",
+    "level": "error"
+   },
+   {
+    "check": "plan-encoding:value",
+    "ok": true,
+    "why": "the physical encoding in the artifact is the plan's",
+    "level": "error"
+   },
+   {
+    "check": "plan-has-field:qty",
+    "ok": true,
+    "why": "every schema field is in the Ingest Plan",
+    "level": "error"
+   },
+   {
+    "check": "plan-logical:qty",
+    "ok": true,
+    "why": "plan logical int64 equals schema int64",
+    "level": "error"
+   },
+   {
+    "check": "plan-encoding:qty",
+    "ok": true,
+    "why": "the physical encoding in the artifact is the plan's",
+    "level": "error"
+   },
+   {
+    "check": "schema-has-field:ts",
+    "ok": true,
+    "why": "every plan field is described by the schema",
+    "level": "error"
+   },
+   {
+    "check": "schema-has-field:entity",
+    "ok": true,
+    "why": "every plan field is described by the schema",
+    "level": "error"
+   },
+   {
+    "check": "schema-has-field:value",
+    "ok": true,
+    "why": "every plan field is described by the schema",
+    "level": "error"
+   },
+   {
+    "check": "schema-has-field:qty",
+    "ok": true,
+    "why": "every plan field is described by the schema",
+    "level": "error"
+   }
+  ]
+ }
+}

@@ -92,6 +92,20 @@ else runs, and the `kernels.ts` products are the helper itself.
 No Rust library source changed for this audit: the limit tests are a new
 integration test file, so the shipped DLL/SO/WASM stay the S18 artifacts.
 
+## S26 AI-to-execution evidence (what is and is not shown)
+
+| Claim | Evidence | What is NOT shown |
+|---|---|---|
+| the Task Specification is bounded and machine-checked | adversarial tests over size/depth/width/strings/operations/graph edges/params/oracle; duplicate keys, NaN, oversized input refused before parsing | that a bound is the right *product* bound for every deployment; the numbers are policy, documented in `security.LIMITS` |
+| identity is bound, not assumed | mutation tests changing the source hash, path, profile id, schema id, plan id, dataset id, row count, contract registry -- and a swapped NFS file; each is a NAMED refusal before computation and before any output write | the NFS metadata is written by the same process that prepares the data: a compromised process could lie consistently; the chain is checkable, not signed |
+| the backend is observed, not labelled | Node/WASM descriptor read from the executor (WebAssembly memory, ABI handshake, kernel dispatch trace) with a swapped-expectation negative control; Browser Worker run in Chromium/Edge with `is_worker` from the real `Worker` and the worker's own handshake | other browsers; that every kernel call is visible to the counter (only the `_fn` dispatch path is counted) |
+| the encoding is what the file contains | per-field requested vs applied encodings read back from the written pages, plus the exact value/validity/dictionary round trip | that the writer's per-page heuristic is optimal -- it is a measurement, not a choice the plan commands |
+| the Browser Worker path is real | W5: main thread -> Web Worker -> WASM, result checked by an independent pandas oracle, Evidence Report validated | that the browser path is production-hardened: one Chromium engine, one fixture |
+
+The AI arms of the evaluation are **unconfirmed**: no real language model
+ran, and their calls are not simulated. Only the offline conformance arm is
+executed (54/54 tasks against the real library).
+
 ## Trusted boundaries (outside the proven part)
 
 - **FFI / native DLL**: the Rust kernels are trusted to implement the ABI;

@@ -1,0 +1,246 @@
+{
+ "stage": "S26",
+ "generated": "2026-12-22T12:10:21.464705+00:00",
+ "seed": 42,
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "commands": [
+  "generate.py",
+  "w1_tabular.py",
+  "w2_time_series.py",
+  "w3_numeric.py",
+  "w4_node_browser.py",
+  "w5_browser_worker.py",
+  "w6_schema_variants.py",
+  "evaluate_ai.py",
+  "consistency.py",
+  "check.py"
+ ],
+ "results": [
+  {
+   "step": "generate.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "generated 26 schemas + 13 MCP tools from 13 operations"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:31.280144+00:00"
+  },
+  {
+   "step": "w1_tabular.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "W1 OK (26/26 checks) result=4 rows query=159.7 ms"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:34.491700+00:00"
+  },
+  {
+   "step": "w2_time_series.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "W2 OK (12/12 checks) incremental=recompute cache_hits=5"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:39.145284+00:00"
+  },
+  {
+   "step": "w3_numeric.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "W3 OK (16/16 checks) gpu_backend=cpu err=2.220e-16"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:46.454954+00:00"
+  },
+  {
+   "step": "w4_node_browser.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "W4 OK (7/7 checks) node_query=11.8 ms backend=wasm runtime=node executorIsWorker=False"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:51.360123+00:00"
+  },
+  {
+   "step": "w5_browser_worker.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "W5 OK (14/14 checks) worker_runtime=browser-worker executorIsWorker=True query=18.300000000745058 ms"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:54.252082+00:00"
+  },
+  {
+   "step": "w6_schema_variants.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "W6 OK (6/6 checks) storage wide=1003725 split=805916 ratio=1.245 query wide=3.1 split=20.4 (join 7.3) winner=wide"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:09:59.984580+00:00"
+  },
+  {
+   "step": "evaluate_ai.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "AI evaluation: 54/54 conformance tasks pass; 3 AI arms unconfirmed (no real LLM)"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:10:03.739192+00:00"
+  },
+  {
+   "step": "consistency.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "consistency OK (31/31)"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:10:11.444448+00:00"
+  },
+  {
+   "step": "check.py",
+   "code": 0,
+   "ok": true,
+   "stdout_tail": [
+    "replay OK (17/17)"
+   ],
+   "stderr_tail": [],
+   "started": "2026-12-22T12:10:14.710741+00:00"
+  }
+ ],
+ "ok": true,
+ "files": {
+  "fixtures/messy.csv": "8c38752ac3acf61af45a7643eb671ec150c9dbafd8d27cb870ad2ca7191816f7",
+  "fixtures/numeric.csv": "6020a3c4f7813058c06e71b60d7d63c341971b129c6f12cda597a984b80b801e",
+  "fixtures/orders.csv": "0046154aa63837cd231298f8264627c5d24968052470609bd04749d2dfa13d5d",
+  "fixtures/series.csv": "5b4513883237f3907495fe51089a652d44a5aaf5e0d26eaf8cc0c8e60e0c7aa6",
+  "schemas/build_plan.input.json": "9c095639689c254e6fcfe724940646fd8b0d3a32dba326d9cff3082053e5c651",
+  "schemas/build_plan.output.json": "55e6c02f94565e856210d492b87eafd5672a669296b478809d21355900e15be8",
+  "schemas/compare_variants.input.json": "4f505c46b95d305e19d83b144e7494411db2373c73065034dd63cad0d1462064",
+  "schemas/compare_variants.output.json": "be4d7cfbd6042885f1cbdfc4702b9e44b168e3b80f696999f47219c09fe43cd4",
+  "schemas/design_schema.input.json": "6017cf097cbbfba09cbc22c7c1efb0e12451474eef982f1ae7c0e9abb112d903",
+  "schemas/design_schema.output.json": "5a27a7eba308da0dd254c289e31f4b94122770a1a2b85b6c13819d25270cdade",
+  "schemas/discover.input.json": "c711f7183b2771066cfd6dde3ee04defb79ec493ab4784700b047146691cf023",
+  "schemas/discover.output.json": "fc7792c5678aeea61656e57dbc27a6b0248d00acf9ad3c13fdc613023034a4da",
+  "schemas/execute.input.json": "c5fc816d07ef44ad143696f597ee42497b47ed877bb78afc4d105e057b2dc75e",
+  "schemas/execute.output.json": "93dcda5b89d944c6080876648dca8956d07cdb9b881d56c9df6d17eb024bcf79",
+  "schemas/explain.input.json": "6fed96274d5980a96ee0e7d090cb9de4655812f83285c4c4e571e96bcabe6b58",
+  "schemas/explain.output.json": "fe07cfd6a7f1f0e57caf5a4a45398054610a61d8b218144cf236c8475b8e09e8",
+  "schemas/inspect_contract.input.json": "00a34aa063aa1251164cd2ba61a6527e70ebd555b62cba95034ab5ba58a89f88",
+  "schemas/inspect_contract.output.json": "741343c36e9ef390356b4fe8cbeba4c3e54badb7d0a109891fd2432e20669a32",
+  "schemas/interface_registry.json": "c1d744aa56e6d8bd9fe6bb9644ba3031daf2943ee4fc9b039387e434c582d92d",
+  "schemas/mcp_tools.json": "23bf1578260fdf9f5e9cf53faf9b028f069080732652c3b642edc4fa3b572783",
+  "schemas/plan_ingest.input.json": "7be5213f47a9c82dce47350c8182a2f8df3d437f6a61e4217f976e37071788f5",
+  "schemas/plan_ingest.output.json": "4009a300588ec644312571bced824d08632426878c280731f639fee19753c0bb",
+  "schemas/prepare.input.json": "25de6d5bc928d000622ffa13c9b7c11c00bbb60cdfc98704edd9404b84e28493",
+  "schemas/prepare.output.json": "0988e9cc47629ce558db8985af43c442f50acd5b1f7da80523cfb8c65818103d",
+  "schemas/profile.input.json": "674f2d6db471f72b92e9705474e1e0d2c0c001dff85535c68f33af29ff9030ff",
+  "schemas/profile.output.json": "9e974db816c18d46517538d0951514eb7e007d7a4fad0ec9a9b00d8f2db30c13",
+  "schemas/recommend.input.json": "f7bad08bd9a9249328b07feb9edeac442482780a1d7d505e55bcc55f34122110",
+  "schemas/recommend.output.json": "fdca81d57886954e323c08ba329d64780d7109899497749010f057d65171bf23",
+  "schemas/report.input.json": "38f8894a3823309b199eb7c84e7d34310b43988766c7a8649e7e3380930d7edd",
+  "schemas/report.output.json": "b2b75b82832517593bd0cc8d6bd955941c475d29c3cb426ebd672a36e8d7eed6",
+  "schemas/validate.input.json": "c3be7deee2259fb7975b8b52aa644a09532395e52ef5812e64deb737d8075edb",
+  "schemas/validate.output.json": "1d780b54c0a9ef66143c18bc919c6be7dcc1c8bcd8df610dffeddf09c1c90008",
+  "results/ai_evaluation.json": "645713452bdbbbe013b9f91585c36e041296900b982d86bafd3523debdd670e4",
+  "results/artifacts/w1_evidence.json": "3123270d81aaf0025bb00bb39dd9514d22cee1d742a9aef3a0b37312945b0957",
+  "results/artifacts/w1_plan.json": "529913de3f971cf952d38679a0d112440ae66b6e756dd5279a43c09011bcd4fc",
+  "results/artifacts/w1_profile.json": "df3d1ec94a75661af14b04d407a4d50d8969e9e1b97351af8b1a2d16d5dc3f78",
+  "results/artifacts/w1_schema_artifact.json": "923cfc26de25fd8911e466078c5638e5e8618a60832541314f858fcb67223076",
+  "results/artifacts/w1_task_spec.json": "dfc44106653ef96789b607015ee9ac305eda56ec9812cbfb577268a9b8edeb0e",
+  "results/artifacts/w2_evidence.json": "292ade5b6ab491043ff04251e3197b1cfe342c0dbabc220353506017b18ea93e",
+  "results/artifacts/w2_plan.json": "dd93464d52f9d5cab71bc1a5dfd15665813b6ac61fdbdea00a02bf3e4e108314",
+  "results/artifacts/w2_profile.json": "86d87d6c05beb5025a02b8d5265b39f060beea355c85f142fded0369203b1601",
+  "results/artifacts/w2_schema_artifact.json": "90f77527ee4b21ec3ab74a39d60ede8871a53b53cc966c92e9f79f29cbf8fae3",
+  "results/artifacts/w2_task_spec.json": "13ae04df086b04eca421101bb7ce896a4dd1d2ca83ddd5077b5e8fe2fc303016",
+  "results/artifacts/w3_evidence.json": "433206098a2c0fc0a0a58fd42ad63c6c577c567682dbe0e9dcd19647b6741551",
+  "results/artifacts/w3_plan.json": "b299086464e148d9b9f43d58b4e90422c079d369a42e1917d2760bcd4785248a",
+  "results/artifacts/w3_profile.json": "e9b61d0b04ea08985ad5dbdf4fb56e0ebc6b65be93a097eff0ae968a56df3644",
+  "results/artifacts/w3_schema_artifact.json": "c27f07c8e4549c5b3d728c7c928d2aa19d436798b783fb283dc4e99960519708",
+  "results/artifacts/w3_task_spec.json": "df6cf8b6d68b39770386f173efc944a9da8c1e8f04ed5117f5dd911044e7fd23",
+  "results/artifacts/w5_evidence.json": "12d8606fc1120133d0e5be03d70e2c62357ecc384bb8130ea9120d5da8ce400a",
+  "results/consistency.json": "385a46509821f21685b2057389b0a1c0e3a20adafab6712b847fb3a42e222408",
+  "results/eval_tasks.json": "85afbf593a36aee81ae9f13843eb774538f8436e34fe66247bc33f07d855e7e0",
+  "results/generation.json": "68e003055118bcb0a8baca8f9a27b24b67b8c6bc5f2c3a32be6e2f0266e51b48",
+  "results/replay.json": "e5d1eba630076800b0fe6356294889be7443d06807c19b8ae8147391088a0926",
+  "results/w1_tabular.json": "6ca47bacdf6dbf33746fe01ac975e63d267448ae9ca11affa16ea74191b47356",
+  "results/w2_time_series.json": "0c558fde5116f4dd63f87227d1df7dce8fb4fd0fd6ffc74d970bb61ca976bda2",
+  "results/w3_numeric.json": "a67057b1094f96835cb1b378f2a2ccebf5ac32cb1ae7089a4da97ee14b96ced5",
+  "results/w4_fixture/amount.bin": "57f0f5fb81419c10034d2c71b2d96840c5952b6f89c82adbf2291c1c0b1950b5",
+  "results/w4_fixture/customer.bin": "191f73f8db08d54c54c1b87950ff8fd8bded5611638d089c95b91a0227349543",
+  "results/w4_fixture/customer.dict.json": "24ab5325ad755dd8fe74acb9d21b86c996cc131b01dc518c68364d5a636126f6",
+  "results/w4_fixture/customer.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w4_fixture/note.bin": "45fccfcdd229aff104641c139833fd2d28df971a14dcca222f8e204d11e56c23",
+  "results/w4_fixture/note.dict.json": "817c529654e08bd6b7836ae91a1aef7d5a9cbcf7cf7827c22bd86ccb5d4d9bf2",
+  "results/w4_fixture/note.valid": "9472eadffbae5374a3c9282118f5ec38914230bb4108564294e123bfe988e85e",
+  "results/w4_fixture/order_id.bin": "10e2915566724682455510f29e59a3bc2d137869910e40586db14c96ff3fc8b6",
+  "results/w4_fixture/order_id.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w4_fixture/region.bin": "71a858f64625c1b3060ad199280e81f0443fd6a620ccd9ad564fdc15aa476278",
+  "results/w4_fixture/region.dict.json": "1bba8bdfbafdbd9bbf2fd4e74060a5fb2783884bc7b33dfc00b129bd36c36b6a",
+  "results/w4_fixture/region.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w4_fixture/ts.bin": "10e2915566724682455510f29e59a3bc2d137869910e40586db14c96ff3fc8b6",
+  "results/w4_fixture/ts.dict.json": "4c31da055569c9edd2665518565c0db2ee330acbec8cacce548eb502370a1b1a",
+  "results/w4_fixture/ts.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w4_node.json": "acbd4eaf95b6b6ae61b09a4f6028cc3d73e5e300ab22179d30cbca93a970a190",
+  "results/w4_node_browser.json": "5f503305eb885c9704f9f4772d3c42017e4a820c17adcf8e3e1b498b03efaa90",
+  "results/w4_node_negative_control.json": "b11fefda8e9ed8462d314d9edc4354da024a14d159f4c879f29e6a02b47dd338",
+  "results/w4_node_replay.json": "d426cb439f9c6b42df93e3a0ca4c0d77be0552270ad7ba740bc945492930e61c",
+  "results/w5_browser_worker.json": "05095207eb36f1899a7d1b42e8400958b900e0c4c56d650434af092d01fb7822",
+  "results/w5_browser_worker_raw.json": "08c2e4be009c3951ca0d2a51fef954153a2d814746618fd0a1332c6ab7cb627d",
+  "results/w5_browser_worker_replay_raw.json": "303eacc34e9fa2ce5d5159a3575c364dc7140556b354dfbe5d1a5cd1bf6f5b90",
+  "results/w5_fixture/amount.bin": "57f0f5fb81419c10034d2c71b2d96840c5952b6f89c82adbf2291c1c0b1950b5",
+  "results/w5_fixture/customer.bin": "191f73f8db08d54c54c1b87950ff8fd8bded5611638d089c95b91a0227349543",
+  "results/w5_fixture/customer.dict.json": "24ab5325ad755dd8fe74acb9d21b86c996cc131b01dc518c68364d5a636126f6",
+  "results/w5_fixture/customer.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w5_fixture/note.bin": "45fccfcdd229aff104641c139833fd2d28df971a14dcca222f8e204d11e56c23",
+  "results/w5_fixture/note.dict.json": "817c529654e08bd6b7836ae91a1aef7d5a9cbcf7cf7827c22bd86ccb5d4d9bf2",
+  "results/w5_fixture/note.valid": "9472eadffbae5374a3c9282118f5ec38914230bb4108564294e123bfe988e85e",
+  "results/w5_fixture/order_id.bin": "10e2915566724682455510f29e59a3bc2d137869910e40586db14c96ff3fc8b6",
+  "results/w5_fixture/order_id.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w5_fixture/region.bin": "71a858f64625c1b3060ad199280e81f0443fd6a620ccd9ad564fdc15aa476278",
+  "results/w5_fixture/region.dict.json": "1bba8bdfbafdbd9bbf2fd4e74060a5fb2783884bc7b33dfc00b129bd36c36b6a",
+  "results/w5_fixture/region.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w5_fixture/ts.bin": "10e2915566724682455510f29e59a3bc2d137869910e40586db14c96ff3fc8b6",
+  "results/w5_fixture/ts.dict.json": "4c31da055569c9edd2665518565c0db2ee330acbec8cacce548eb502370a1b1a",
+  "results/w5_fixture/ts.valid": "56af11b445ea4ea0815f872bf60e792057c4bbaf2cf3afe285b6f2bda98a98ed",
+  "results/w6_schema_variants.json": "5090f7c58a050db81a7bff27ac359cc5fa6c0c93f84a119d5d5fc4eaeb998be6",
+  "generate.py": "d741f83dd2477349b26f83e62b8f596390e9cc7fed4502a8d385d5a931db3e86",
+  "w1_tabular.py": "8dfa81e265b20c8c19e12f84d2a16a54bc78ad4d382033437c0e9df8c9bc9bad",
+  "w2_time_series.py": "fef68210ff98cf8a6dfd011e7e0b98535e50db1b6181adea88e9674ae2684a22",
+  "w3_numeric.py": "320a1cc962e5e0798b7b557e48f84b68e6bf5e34201f8e13b818be57e6237f4a",
+  "w4_node_browser.py": "9c2bec21cf5b85deabda9728c20418e1f221560585494f26b94490351a8f52b2",
+  "w5_browser_worker.py": "8c0555843fc985cbba00d2c9092ed1a46820a643e4eef6b6a549daf316d211c7",
+  "w6_schema_variants.py": "39ba3fae7faa3097eea8a624c8ff84d35eaae6cbcd1fe3465b6e063c1dc47bd4",
+  "evaluate_ai.py": "9335d78d8bc6d90c5883d4481bd093920b6763030a50a77ef163f2f8a8e0a2b3",
+  "consistency.py": "85b29a97c0a4b1bce9bf14aebb568dbfe9e285e778e42fee1cc40901011b3ebc",
+  "check.py": "91459499cea176b17f90f395732d02f8220e6d710d6b86abd48de00db26c34e7",
+  "w4_node.mjs": "d849ab2a707b67f63caef27913b81b418fb7fba11699ece24fa192ea7d20cb90",
+  "w5_browser_run.mjs": "85a52330b3d285d8c6966ce0819ead20543fa8cf23f0c38308035d07c9cd48fc",
+  "browser/page_entry.mjs": "366008c64c9c630865390a8e64fbf21c8f70e1b948157503f8d8fb4dacaf5aa4",
+  "common.py": "c1b1df7f141c047121bb13ecdca6df7db5882c178baaa504466217b044580d8d",
+  "README.md": "e775359d9fe876f5a22df1aacd62e6ebb7862ad7818c7476a2278ec47167900c"
+ },
+ "layout": {
+  "fixtures/": "deterministic CSV inputs (seed 42)",
+  "schemas/": "generated from the protocol registry",
+  "results/": "workload, evaluation, consistency and replay JSON"
+ }
+}

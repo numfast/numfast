@@ -1,0 +1,625 @@
+{
+ "evidence_version": "execution-evidence-v1",
+ "task_id": "w2.timeseries",
+ "spec_version": "numfast-task-spec-v1",
+ "spec_digest": "sha256:dc03614d301a3925d16834b8a3ef7f2a6b3d7e8f242db04adc246b43faa9672e",
+ "input_identity": {
+  "kind": "file",
+  "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv",
+  "format": "csv",
+  "sha256": "5b4513883237f3907495fe51089a652d44a5aaf5e0d26eaf8cc0c8e60e0c7aa6"
+ },
+ "profile_id": "sha256:4221b421b8d07ea2f7e168b2424cba273d64cfa5ec98aa6e98ed8ec66929216e",
+ "ingest_plan_id": "sha256:c5b03d5877230d2609e74b059d17c5ea3a90920334fd57073e43399fa32a4a8a",
+ "nfs_identity": {
+  "path": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w2\\series.nfs",
+  "bytes": 53530,
+  "sha256": "b57dfb9693a094e2f47d87de3308be115c077995faea32b8f0a3873809b3ae4b",
+  "identity_basis": "content hash"
+ },
+ "schema_artifact_id": "sha256:a8fa611941f372d16ccd308931d555cbddda745c8adc60a7778887d4ff111dbd",
+ "operation_contracts": [
+  {
+   "id": "s1",
+   "kind": "sort",
+   "contract": "numfast.sort.v1",
+   "version": "1.0"
+  },
+  {
+   "id": "r1",
+   "kind": "derive",
+   "contract": "numfast.derive.v1",
+   "version": "1.0"
+  },
+  {
+   "id": "e1",
+   "kind": "derive",
+   "contract": "numfast.derive.v1",
+   "version": "1.0"
+  },
+  {
+   "id": "f1",
+   "kind": "filter",
+   "contract": "numfast.filter.v1",
+   "version": "1.0"
+  }
+ ],
+ "execution_graph": {
+  "representation": "TableExpr Chain jobs[] (the existing compute IR)",
+  "nodes": [
+   {
+    "op": "series",
+    "inputs": [],
+    "params": {
+     "values": "[0 1 2 ... 0 1 2]",
+     "dtype": "int32"
+    },
+    "out": "c_entity_2"
+   }
+  ]
+ },
+ "backend": {
+  "chosen": "cpu",
+  "used": [
+   "cpu",
+   "host"
+  ],
+  "observed": "mixed",
+  "observed_from": "the result columns' own Series.backend after execution",
+  "executor": {
+   "module": "_lib.chain",
+   "class": "Chain"
+  },
+  "declared_executor": "cpu",
+  "disagreement": null,
+  "allowed": [
+   "cpu"
+  ],
+  "reason": "the measured TableExpr chain executor is CPU; no backend is assumed",
+  "preparation_cost_ms": 0.0,
+  "conversion_ms": 0.0,
+  "transfer_ms": 0.0,
+  "initialization_ms": 0.0,
+  "actual_time_ms": 22.92490000036196,
+  "accuracy": "oracle-checked"
+ },
+ "cost": {
+  "estimate": null,
+  "note": "the execution cost is measured here, not estimated",
+  "measured_ms": 22.92490000036196,
+  "confidence": "measured"
+ },
+ "cache_decisions": {
+  "stage_cache": {
+   "version": "stage-plan-v1",
+   "policy": "all",
+   "cache_dir": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w2\\cache",
+   "counts": {
+    "jobs_before": 18,
+    "jobs_after": 8,
+    "jobs_skipped": 10,
+    "stages": 13,
+    "hits": 5,
+    "misses": 0,
+    "not_cached": 8,
+    "injected": 5
+   },
+   "stages": [
+    {
+     "out": "f_ewm5_18",
+     "op": "filter",
+     "key": "a7dcc2f4fffe5a09",
+     "key_full": "a7dcc2f4fffe5a09ab3945150491b7cdebd1c2fa9164992928f08792a73b89aa",
+     "dtype": "float64",
+     "explicit": false,
+     "candidate": true,
+     "state": "hit",
+     "reason": null,
+     "rows": null,
+     "bytes_read": 46952,
+     "bytes_written": 0,
+     "contract": "filter-v1"
+    },
+    {
+     "out": "f_roll7_17",
+     "op": "filter",
+     "key": "1be9adf027c728a3",
+     "key_full": "1be9adf027c728a3eeb9cdae3cfe7b789aac46ebffc8faed30690a1aaecf5533",
+     "dtype": "float64",
+     "explicit": false,
+     "candidate": true,
+     "state": "hit",
+     "reason": null,
+     "rows": null,
+     "bytes_read": 46952,
+     "bytes_written": 0,
+     "contract": "filter-v1"
+    },
+    {
+     "out": "f_qty_16",
+     "op": "filter",
+     "key": "271146abb24dfb00",
+     "key_full": "271146abb24dfb0012eafa5eef788225d94ba197a7097401b785421d26c0aecb",
+     "dtype": "int64",
+     "explicit": false,
+     "candidate": true,
+     "state": "hit",
+     "reason": null,
+     "rows": null,
+     "bytes_read": 46952,
+     "bytes_written": 0,
+     "contract": "filter-v1"
+    },
+    {
+     "out": "f_value_15",
+     "op": "filter",
+     "key": "5c87e495ed7d97aa",
+     "key_full": "5c87e495ed7d97aa1ed561330c30d824d1fdf8ab6b085ea2ae3de884bb45ec34",
+     "dtype": "float64",
+     "explicit": false,
+     "candidate": true,
+     "state": "hit",
+     "reason": null,
+     "rows": null,
+     "bytes_read": 46952,
+     "bytes_written": 0,
+     "contract": "filter-v1"
+    },
+    {
+     "out": "f_entity_14",
+     "op": "filter",
+     "key": "36a9162d1a9ac4e7",
+     "key_full": "36a9162d1a9ac4e7b09b02dece2625f9f5faf1bc6fd4e929a0b89ecbfa558884",
+     "dtype": "text",
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "dtype 'text' is not carried by the v1 payload (int32, int64, float32, float64, bool, timestamp)",
+     "rows": null,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "cmp_12",
+     "op": "compare",
+     "key": "e91131a368aa8330",
+     "key_full": "e91131a368aa83309926495165c63c5a4da78642b23c82a1ad8e7a2b217f75c0",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "logical dtype unknown to the chain: v1 only caches columns and explicitly marked stages",
+     "rows": null,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "srt_qty_8",
+     "op": "gather",
+     "key": "b30c56c611002161",
+     "key_full": "b30c56c6110021610e5b716cfacb613401ef2685806507dd648fb58e05979ed6",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "logical dtype unknown to the chain: v1 only caches columns and explicitly marked stages",
+     "rows": null,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "perm_1",
+     "op": "sort",
+     "key": "124f06a296746013",
+     "key_full": "124f06a296746013dad3820a8dacb6c98c5b81b0b5a970fbf3bc49dc3534107a",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "logical dtype unknown to the chain: v1 only caches columns and explicitly marked stages",
+     "rows": null,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "s_ts_3",
+     "op": "series",
+     "key": "a554c1acf820828f",
+     "key_full": "a554c1acf820828f1bc50b89248e53ffd1c9c0ff912863e3d2d9156410fa1058",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "source leaf: embeds its own values; an entry would duplicate the input, not reuse work",
+     "rows": 6000,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "c_entity_2",
+     "op": "series",
+     "key": "bbaef57ff12bc367",
+     "key_full": "bbaef57ff12bc367b5698c7c29d65f37fcb9c9dc0c87a0f10e6de81eac9e48d1",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "source leaf: embeds its own values; an entry would duplicate the input, not reuse work",
+     "rows": 6000,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "s_qty_9",
+     "op": "series",
+     "key": "219fadbcd7fc55bb",
+     "key_full": "219fadbcd7fc55bb9b502cea56d30b784145e695ae693eef172e488e8a8606eb",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "source leaf: embeds its own values; an entry would duplicate the input, not reuse work",
+     "rows": 6000,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "srt_entity_5",
+     "op": "gather",
+     "key": "9d67d3c7891df397",
+     "key_full": "9d67d3c7891df397cb7d28a754f7ed54a20391877d96ec9a21738d5febe7cbe8",
+     "dtype": null,
+     "explicit": false,
+     "candidate": false,
+     "state": "not-cached",
+     "reason": "logical dtype unknown to the chain: v1 only caches columns and explicitly marked stages",
+     "rows": null,
+     "bytes_read": 0,
+     "bytes_written": 0,
+     "contract": null
+    },
+    {
+     "out": "f_ts_13",
+     "op": "filter",
+     "key": "d0596b6f0d470ba8",
+     "key_full": "d0596b6f0d470ba8fd50e003b998584b21565bbd90581b21fb65039c800992cc",
+     "dtype": "timestamp",
+     "explicit": false,
+     "candidate": true,
+     "state": "hit",
+     "reason": null,
+     "rows": null,
+     "bytes_read": 46952,
+     "bytes_written": 0,
+     "contract": "filter-v1"
+    }
+   ],
+   "elapsed_ms": {
+    "identity": 0.984,
+    "lookup": 15.413,
+    "read": 5.392,
+    "write": 0.007,
+    "execute": 0.748
+   },
+   "bytes_read": 234760,
+   "bytes_written": 0,
+   "injections": [
+    {
+     "out": "f_ewm5_18",
+     "index": 17,
+     "dtype": "float64"
+    },
+    {
+     "out": "f_roll7_17",
+     "index": 16,
+     "dtype": "float64"
+    },
+    {
+     "out": "f_qty_16",
+     "index": 15,
+     "dtype": "int64"
+    },
+    {
+     "out": "f_value_15",
+     "index": 14,
+     "dtype": "float64"
+    },
+    {
+     "out": "f_ts_13",
+     "index": 12,
+     "dtype": "timestamp"
+    }
+   ],
+   "keep_jobs": 8,
+   "write_errors": [],
+   "concurrent_writers": [],
+   "evicted": null
+  },
+  "adaptive": null,
+  "policy": "all",
+  "adaptive_policy": "auto"
+ },
+ "stages": [
+  {
+   "stage": "spec-validation",
+   "ok": true,
+   "detail": "0 error(s), 0 warning(s)",
+   "ms": 2.249500001198612
+  },
+  {
+   "stage": "security",
+   "ok": true,
+   "detail": "paths inside 2 spec root(s) (no caller root policy supplied)",
+   "ms": null
+  },
+  {
+   "stage": "identity",
+   "ok": true,
+   "detail": "dataset 6000 rows, 4 fields, 6 binding(s) matched; source re-hashed",
+   "ms": 4.046099998959107
+  },
+  {
+   "stage": "null-preconditions",
+   "ok": true,
+   "detail": "no NULL group key",
+   "ms": 0.0020999978005420417
+  },
+  {
+   "stage": "backend-selection",
+   "ok": true,
+   "detail": "chosen cpu: the measured chain executor; alternatives ['cpu', 'cpu', 'cpu', 'cpu']",
+   "ms": null
+  },
+  {
+   "stage": "graph-build",
+   "ok": true,
+   "detail": "1 IR node(s)",
+   "ms": 5.923900000198046
+  },
+  {
+   "stage": "execute",
+   "ok": true,
+   "detail": "22.9 ms on cpu",
+   "ms": 22.92490000036196
+  },
+  {
+   "stage": "validation",
+   "ok": true,
+   "detail": "levels: ['structural', 'contract', 'differential', 'property']",
+   "ms": null
+  }
+ ],
+ "timings": {
+  "build_ms": 5.923900000198046,
+  "execute_ms": 22.92490000036196,
+  "total_ms": 643.0185999997775,
+  "per_operation": [
+   {
+    "id": "s1",
+    "kind": "sort",
+    "ms": 0.3314000023237895,
+    "nrows": 6000
+   },
+   {
+    "id": "r1",
+    "kind": "derive",
+    "ms": 0.13770000077784061,
+    "nrows": 6000
+   },
+   {
+    "id": "e1",
+    "kind": "derive",
+    "ms": 0.05859999873791821,
+    "nrows": 6000
+   },
+   {
+    "id": "f1",
+    "kind": "filter",
+    "ms": 0.0853000019560568,
+    "nrows": 5869
+   }
+  ]
+ },
+ "peak_rss_bytes": {
+  "peak_rss_bytes": 182616064,
+  "basis": "psutil current RSS (a sample, not a peak)",
+  "measured": true
+ },
+ "output_schema": [
+  {
+   "name": "ts",
+   "dtype": "timestamp",
+   "backend": "cpu"
+  },
+  {
+   "name": "entity",
+   "dtype": "text",
+   "backend": null
+  },
+  {
+   "name": "value",
+   "dtype": "float64",
+   "backend": "cpu"
+  },
+  {
+   "name": "qty",
+   "dtype": "int64",
+   "backend": "cpu"
+  },
+  {
+   "name": "roll7",
+   "dtype": "float64",
+   "backend": "cpu"
+  },
+  {
+   "name": "ewm5",
+   "dtype": "float64",
+   "backend": "cpu"
+  }
+ ],
+ "output_checksum": {
+  "algorithm": "sha256",
+  "digest": "sha256:cbd0a957b9f006aa9c27ba9c0c8e4634cad4d80466ff12fda953a9ffc10b5ff0",
+  "exact": true
+ },
+ "validation": {
+  "structural": {
+   "ran": true,
+   "passed": true,
+   "detail": "shape and schema are valid"
+  },
+  "contract": {
+   "ran": true,
+   "passed": true,
+   "detail": "postconditions (columns, row invariants) hold"
+  },
+  "differential": {
+   "ran": true,
+   "passed": true,
+   "detail": "the independent pandas implementation agrees",
+   "oracle": "pandas-csv",
+   "ms": 603.6017000005813
+  },
+  "property": {
+   "ran": true,
+   "passed": true,
+   "detail": [
+    {
+     "name": "filter-never-grows",
+     "ran": true,
+     "passed": true,
+     "detail": "5869 <= 6000"
+    }
+   ]
+  },
+  "formal_proof": {
+   "ran": false,
+   "claimed": false,
+   "why": "ordinary testing is not a formal proof"
+  }
+ },
+ "warnings": [],
+ "limitations": [
+  "the TableExpr chain executor is CPU; WebGPU is reachable only through primitive ops, WASM/Worker only through the TS runtime",
+  "RSS is a sampled value, not a peak, when psutil is absent",
+  "the memory budget is a validated planning input, not a hard runtime cap: no allocator is intercepted",
+  "ordinary testing is not a formal proof",
+  "the pandas oracle is an independent implementation, not a proof"
+ ],
+ "metadata": {
+  "result_path": null,
+  "rows": 5869,
+  "identity": {
+   "dataset": {
+    "dataset_id": "sha256:b57dfb9693a094e2f47d87de3308be115c077995faea32b8f0a3873809b3ae4b",
+    "actual_content_sha256": "sha256:b57dfb9693a094e2f47d87de3308be115c077995faea32b8f0a3873809b3ae4b",
+    "rows": 6000,
+    "schema_fields": 4,
+    "all_bound": true
+   },
+   "source_binding": {
+    "checked": true,
+    "path": "c:\\app\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv",
+    "sha256": "5b4513883237f3907495fe51089a652d44a5aaf5e0d26eaf8cc0c8e60e0c7aa6"
+   },
+   "path_policy": {
+    "spec_roots": [
+     "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s26\\w2",
+     "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures"
+    ],
+    "caller_roots": [],
+    "source": "task-spec (caller supplied none)",
+    "note": "the spec's roots are a request; a caller root policy is the real boundary when supplied"
+   },
+   "bindings": [
+    {
+     "binding": "source.sha256",
+     "ok": true,
+     "want": "5b4513883237f3907495fe51089a652d44a5aaf5e0d26eaf8cc0c8e60e0c7aa6",
+     "got": "5b4513883237f3907495fe51089a652d44a5aaf5e0d26eaf8cc0c8e60e0c7aa6"
+    },
+    {
+     "binding": "source.path",
+     "ok": true,
+     "want": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv",
+     "got": "c:\\app\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv"
+    },
+    {
+     "binding": "profile.id",
+     "ok": true,
+     "want": "sha256:4221b421b8d07ea2f7e168b2424cba273d64cfa5ec98aa6e98ed8ec66929216e",
+     "got": "sha256:4221b421b8d07ea2f7e168b2424cba273d64cfa5ec98aa6e98ed8ec66929216e"
+    },
+    {
+     "binding": "schema.id",
+     "ok": true,
+     "want": "sha256:a8fa611941f372d16ccd308931d555cbddda745c8adc60a7778887d4ff111dbd",
+     "got": "sha256:a8fa611941f372d16ccd308931d555cbddda745c8adc60a7778887d4ff111dbd"
+    },
+    {
+     "binding": "ingest_plan.id",
+     "ok": true,
+     "want": "sha256:c5b03d5877230d2609e74b059d17c5ea3a90920334fd57073e43399fa32a4a8a",
+     "got": "sha256:c5b03d5877230d2609e74b059d17c5ea3a90920334fd57073e43399fa32a4a8a"
+    },
+    {
+     "binding": "ingest_plan.contract_registry_version",
+     "ok": null,
+     "want": null,
+     "got": "s26-contracts-v1",
+     "why": "not claimed by the spec"
+    },
+    {
+     "binding": "dataset.rows",
+     "ok": true,
+     "want": 6000,
+     "got": 6000
+    }
+   ]
+  }
+ },
+ "validation_summary": {
+  "structural": {
+   "ran": true,
+   "passed": true,
+   "detail": "shape and schema are valid"
+  },
+  "contract": {
+   "ran": true,
+   "passed": true,
+   "detail": "postconditions (columns, row invariants) hold"
+  },
+  "differential": {
+   "ran": true,
+   "passed": true,
+   "detail": "the independent pandas implementation agrees"
+  },
+  "property": {
+   "ran": true,
+   "passed": true,
+   "detail": [
+    {
+     "name": "filter-never-grows",
+     "ran": true,
+     "passed": true,
+     "detail": "5869 <= 6000"
+    }
+   ]
+  },
+  "formal_proof": {
+   "claimed": false,
+   "why": "ordinary testing is not a formal proof"
+  },
+  "level": "differential",
+  "confirmed": true,
+  "statement": "an independent oracle ran and passed"
+ },
+ "evidence_digest": "sha256:f41a6c4ec0ced3c6ad434fe281646d09f4332621bcc4a87e74c1ae3e4a4d60df"
+}

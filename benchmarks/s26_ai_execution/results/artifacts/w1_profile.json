@@ -1,0 +1,1369 @@
+{
+ "profile_version": "data-profile-v1",
+ "profiler_version": "1.0.0",
+ "mode": "fast",
+ "exactness": "exact",
+ "seed": 42,
+ "options": {
+  "mode": "fast",
+  "sample_rows": 65536,
+  "seed": 42,
+  "max_distinct": 100000,
+  "top_k": 10,
+  "budget_bytes": 2147483648,
+  "is_stream": false,
+  "profiler_version": "1.0.0",
+  "profile_version": "data-profile-v1"
+ },
+ "source": {
+  "kind": "csv",
+  "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\orders.csv",
+  "sha256": "0046154aa63837cd231298f8264627c5d24968052470609bd04749d2dfa13d5d",
+  "bytes": 229564
+ },
+ "row_count": 5010,
+ "column_count": 6,
+ "rows_profiled": 5010,
+ "columns": [
+  {
+   "name": "order_id",
+   "logical": "int32",
+   "rows": 5010,
+   "null_count": 0,
+   "null_share": 0.0,
+   "stats": {
+    "row_count": {
+     "value": 5010,
+     "accuracy": "exact",
+     "algorithm": "full-scan",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "null_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "validity-mask",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "min": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "running-min",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "max": {
+     "value": 4999,
+     "accuracy": "exact",
+     "algorithm": "running-max",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "mean": {
+     "value": 2499.010978043912,
+     "accuracy": "exact",
+     "algorithm": "welford-mean",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0,
+     "note": "float64 accumulator over the integer lane; values beyond 2^53 lose precision"
+    },
+    "std": {
+     "value": 1443.4083696017453,
+     "accuracy": "exact",
+     "algorithm": "welford",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "zero_count": {
+     "value": 2,
+     "accuracy": "exact",
+     "algorithm": "running-count",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "negative_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "running-count",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "nan_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "isfinite-count",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "monotonic": {
+     "value": {
+      "non_decreasing": false,
+      "non_increasing": false,
+      "strict_increasing": false,
+      "strict_decreasing": false
+     },
+     "accuracy": "exact",
+     "algorithm": "pairwise-compare",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "integral_values": {
+     "value": true,
+     "accuracy": "exact",
+     "algorithm": "rint-equality",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "quantiles": {
+     "value": {
+      "p01": 49.09,
+      "p25": 1249.25,
+      "p50": 2499.5,
+      "p75": 3748.75,
+      "p99": 4948.91
+     },
+     "accuracy": "exact",
+     "algorithm": "whole-column",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "distinct_count": {
+     "value": 5000,
+     "accuracy": "exact",
+     "algorithm": "exact-set",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "cardinality_ratio": {
+     "value": 0.998004,
+     "accuracy": "exact",
+     "algorithm": "distinct/rows",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "top_values": {
+     "value": [],
+     "accuracy": "exact",
+     "algorithm": "counter",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0
+    },
+    "repetition": {
+     "value": {
+      "runs": 5010,
+      "run_share": 1.0,
+      "estimated_bytes": {
+       "raw": 20040,
+       "rle": 40080
+      },
+      "best_ratio": 1.0,
+      "code_entropy_bits": null
+     },
+     "accuracy": "exact",
+     "algorithm": "one-pass-runs",
+     "rows": 5010,
+     "bytes": 20040,
+     "confidence": 1.0,
+     "note": "entropy/ratio are one-pass ESTIMATES of compressibility potential, not measured compressed sizes"
+    }
+   },
+   "storage": {
+    "raw_bytes": 20040,
+    "valid_bytes": 20040,
+    "validity_bytes": 0,
+    "dictionary_bytes_est": null,
+    "rle_bytes_est": 40080
+   },
+   "physical_hint": "int32",
+   "dtype": "int32",
+   "dictionary": null
+  },
+  {
+   "name": "customer",
+   "logical": "text",
+   "rows": 5010,
+   "null_count": 0,
+   "null_share": 0.0,
+   "stats": {
+    "row_count": {
+     "value": 5010,
+     "accuracy": "exact",
+     "algorithm": "full-scan",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "null_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "validity-mask",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "text": {
+     "value": {
+      "min_len": 2,
+      "max_len": 4,
+      "total_value_bytes": 18197,
+      "length_histogram": {
+       "bands": [
+        "0-0",
+        "1-1",
+        "2-3",
+        "4-7",
+        "8-15",
+        "16-31",
+        "32-63",
+        "64-127",
+        "128-255",
+        "256-1023",
+        "1024-4095",
+        ">=4096"
+       ],
+       "counts": [
+        0,
+        0,
+        1692,
+        3318,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ]
+      }
+     },
+     "accuracy": "exact",
+     "algorithm": "string-lengths",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "distinct_count": {
+     "value": 300,
+     "accuracy": "exact",
+     "algorithm": "exact-set",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "cardinality_ratio": {
+     "value": 0.05988,
+     "accuracy": "exact",
+     "algorithm": "distinct/rows",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "top_values": {
+     "value": [
+      {
+       "value": "c288",
+       "count": 28
+      },
+      {
+       "value": "c159",
+       "count": 28
+      },
+      {
+       "value": "c46",
+       "count": 27
+      },
+      {
+       "value": "c220",
+       "count": 26
+      },
+      {
+       "value": "c140",
+       "count": 26
+      },
+      {
+       "value": "c56",
+       "count": 26
+      },
+      {
+       "value": "c156",
+       "count": 26
+      },
+      {
+       "value": "c240",
+       "count": 26
+      },
+      {
+       "value": "c278",
+       "count": 25
+      },
+      {
+       "value": "c86",
+       "count": 25
+      }
+     ],
+     "accuracy": "exact",
+     "algorithm": "counter",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "repetition": {
+     "value": {
+      "runs": 4988,
+      "run_share": 0.995609,
+      "estimated_bytes": {
+       "raw": 18197,
+       "rle": 24940,
+       "dictionary": 38237
+      },
+      "best_ratio": 1.0,
+      "code_entropy_bits": null
+     },
+     "accuracy": "exact",
+     "algorithm": "one-pass-runs",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0,
+     "note": "entropy/ratio are one-pass ESTIMATES of compressibility potential, not measured compressed sizes"
+    }
+   },
+   "distinct_values": [
+    "c0",
+    "c1",
+    "c10",
+    "c100",
+    "c101",
+    "c102",
+    "c103",
+    "c104",
+    "c105",
+    "c106",
+    "c107",
+    "c108",
+    "c109",
+    "c11",
+    "c110",
+    "c111",
+    "c112",
+    "c113",
+    "c114",
+    "c115",
+    "c116",
+    "c117",
+    "c118",
+    "c119",
+    "c12",
+    "c120",
+    "c121",
+    "c122",
+    "c123",
+    "c124",
+    "c125",
+    "c126",
+    "c127",
+    "c128",
+    "c129",
+    "c13",
+    "c130",
+    "c131",
+    "c132",
+    "c133",
+    "c134",
+    "c135",
+    "c136",
+    "c137",
+    "c138",
+    "c139",
+    "c14",
+    "c140",
+    "c141",
+    "c142",
+    "c143",
+    "c144",
+    "c145",
+    "c146",
+    "c147",
+    "c148",
+    "c149",
+    "c15",
+    "c150",
+    "c151",
+    "c152",
+    "c153",
+    "c154",
+    "c155",
+    "c156",
+    "c157",
+    "c158",
+    "c159",
+    "c16",
+    "c160",
+    "c161",
+    "c162",
+    "c163",
+    "c164",
+    "c165",
+    "c166",
+    "c167",
+    "c168",
+    "c169",
+    "c17",
+    "c170",
+    "c171",
+    "c172",
+    "c173",
+    "c174",
+    "c175",
+    "c176",
+    "c177",
+    "c178",
+    "c179",
+    "c18",
+    "c180",
+    "c181",
+    "c182",
+    "c183",
+    "c184",
+    "c185",
+    "c186",
+    "c187",
+    "c188",
+    "c189",
+    "c19",
+    "c190",
+    "c191",
+    "c192",
+    "c193",
+    "c194",
+    "c195",
+    "c196",
+    "c197",
+    "c198",
+    "c199",
+    "c2",
+    "c20",
+    "c200",
+    "c201",
+    "c202",
+    "c203",
+    "c204",
+    "c205",
+    "c206",
+    "c207",
+    "c208",
+    "c209",
+    "c21",
+    "c210",
+    "c211",
+    "c212",
+    "c213",
+    "c214",
+    "c215",
+    "c216",
+    "c217",
+    "c218",
+    "c219",
+    "c22",
+    "c220",
+    "c221",
+    "c222",
+    "c223",
+    "c224",
+    "c225",
+    "c226",
+    "c227",
+    "c228",
+    "c229",
+    "c23",
+    "c230",
+    "c231",
+    "c232",
+    "c233",
+    "c234",
+    "c235",
+    "c236",
+    "c237",
+    "c238",
+    "c239",
+    "c24",
+    "c240",
+    "c241",
+    "c242",
+    "c243",
+    "c244",
+    "c245",
+    "c246",
+    "c247",
+    "c248",
+    "c249",
+    "c25",
+    "c250",
+    "c251",
+    "c252",
+    "c253",
+    "c254",
+    "c255",
+    "c256",
+    "c257",
+    "c258",
+    "c259",
+    "c26",
+    "c260",
+    "c261",
+    "c262",
+    "c263",
+    "c264",
+    "c265",
+    "c266",
+    "c267",
+    "c268",
+    "c269",
+    "c27",
+    "c270",
+    "c271",
+    "c272",
+    "c273",
+    "c274",
+    "c275",
+    "c276",
+    "c277",
+    "c278",
+    "c279",
+    "c28",
+    "c280",
+    "c281",
+    "c282",
+    "c283",
+    "c284",
+    "c285",
+    "c286",
+    "c287",
+    "c288",
+    "c289",
+    "c29",
+    "c290",
+    "c291",
+    "c292",
+    "c293",
+    "c294",
+    "c295",
+    "c296",
+    "c297",
+    "c298",
+    "c299",
+    "c3",
+    "c30",
+    "c31",
+    "c32",
+    "c33",
+    "c34",
+    "c35",
+    "c36",
+    "c37",
+    "c38",
+    "c39",
+    "c4",
+    "c40",
+    "c41",
+    "c42",
+    "c43",
+    "c44",
+    "c45",
+    "c46",
+    "c47",
+    "c48",
+    "c49",
+    "c5",
+    "c50",
+    "c51",
+    "c52",
+    "c53",
+    "c54",
+    "c55",
+    "c56",
+    "c57",
+    "c58",
+    "c59",
+    "c6",
+    "c60",
+    "c61",
+    "c62",
+    "c63",
+    "c64",
+    "c65",
+    "c66",
+    "c67",
+    "c68",
+    "c69",
+    "c7",
+    "c70",
+    "c71",
+    "c72",
+    "c73",
+    "c74",
+    "c75",
+    "c76",
+    "c77",
+    "c78",
+    "c79",
+    "c8",
+    "c80",
+    "c81",
+    "c82",
+    "c83",
+    "c84",
+    "c85",
+    "c86",
+    "c87",
+    "c88",
+    "c89",
+    "c9",
+    "c90",
+    "c91",
+    "c92",
+    "c93",
+    "c94",
+    "c95",
+    "c96",
+    "c97",
+    "c98",
+    "c99"
+   ],
+   "storage": {
+    "raw_bytes": 18197,
+    "valid_bytes": 18197,
+    "validity_bytes": 0,
+    "dictionary_bytes_est": 38237,
+    "rle_bytes_est": 24940
+   },
+   "physical_hint": "utf8",
+   "dtype": "object",
+   "dictionary": null
+  },
+  {
+   "name": "region",
+   "logical": "text",
+   "rows": 5010,
+   "null_count": 0,
+   "null_share": 0.0,
+   "stats": {
+    "row_count": {
+     "value": 5010,
+     "accuracy": "exact",
+     "algorithm": "full-scan",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "null_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "validity-mask",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "text": {
+     "value": {
+      "min_len": 4,
+      "max_len": 5,
+      "total_value_bytes": 22577,
+      "length_histogram": {
+       "bands": [
+        "0-0",
+        "1-1",
+        "2-3",
+        "4-7",
+        "8-15",
+        "16-31",
+        "32-63",
+        "64-127",
+        "128-255",
+        "256-1023",
+        "1024-4095",
+        ">=4096"
+       ],
+       "counts": [
+        0,
+        0,
+        0,
+        5010,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ]
+      }
+     },
+     "accuracy": "exact",
+     "algorithm": "string-lengths",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "distinct_count": {
+     "value": 4,
+     "accuracy": "exact",
+     "algorithm": "exact-set",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "cardinality_ratio": {
+     "value": 0.000798,
+     "accuracy": "exact",
+     "algorithm": "distinct/rows",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "top_values": {
+     "value": [
+      {
+       "value": "west",
+       "count": 1283
+      },
+      {
+       "value": "north",
+       "count": 1271
+      },
+      {
+       "value": "south",
+       "count": 1266
+      },
+      {
+       "value": "east",
+       "count": 1190
+      }
+     ],
+     "accuracy": "exact",
+     "algorithm": "counter",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "repetition": {
+     "value": {
+      "runs": 3764,
+      "run_share": 0.751297,
+      "estimated_bytes": {
+       "raw": 22577,
+       "rle": 18820,
+       "dictionary": 42617
+      },
+      "best_ratio": 1.1996,
+      "code_entropy_bits": null
+     },
+     "accuracy": "exact",
+     "algorithm": "one-pass-runs",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0,
+     "note": "entropy/ratio are one-pass ESTIMATES of compressibility potential, not measured compressed sizes"
+    }
+   },
+   "distinct_values": [
+    "east",
+    "north",
+    "south",
+    "west"
+   ],
+   "storage": {
+    "raw_bytes": 22577,
+    "valid_bytes": 22577,
+    "validity_bytes": 0,
+    "dictionary_bytes_est": 42617,
+    "rle_bytes_est": 18820
+   },
+   "physical_hint": "utf8",
+   "dtype": "object",
+   "dictionary": null
+  },
+  {
+   "name": "amount",
+   "logical": "float64",
+   "rows": 5010,
+   "null_count": 0,
+   "null_share": 0.0,
+   "stats": {
+    "row_count": {
+     "value": 5010,
+     "accuracy": "exact",
+     "algorithm": "full-scan",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "null_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "validity-mask",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "min": {
+     "value": 1.31,
+     "accuracy": "exact",
+     "algorithm": "running-min",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "max": {
+     "value": 999.98,
+     "accuracy": "exact",
+     "algorithm": "running-max",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "mean": {
+     "value": 499.2051856287425,
+     "accuracy": "exact",
+     "algorithm": "welford-mean",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "std": {
+     "value": 287.58281576007715,
+     "accuracy": "exact",
+     "algorithm": "welford",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "zero_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "running-count",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "negative_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "running-count",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "nan_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "isfinite-count",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "monotonic": {
+     "value": {
+      "non_decreasing": false,
+      "non_increasing": false,
+      "strict_increasing": false,
+      "strict_decreasing": false
+     },
+     "accuracy": "exact",
+     "algorithm": "pairwise-compare",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "integral_values": {
+     "value": false,
+     "accuracy": "exact",
+     "algorithm": "rint-equality",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "quantiles": {
+     "value": {
+      "p01": 9.6736,
+      "p25": 249.0675,
+      "p50": 506.065,
+      "p75": 742.445,
+      "p99": 990.2482
+     },
+     "accuracy": "exact",
+     "algorithm": "whole-column",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "distinct_count": {
+     "value": 4900,
+     "accuracy": "exact",
+     "algorithm": "exact-set",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "cardinality_ratio": {
+     "value": 0.978044,
+     "accuracy": "exact",
+     "algorithm": "distinct/rows",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "top_values": {
+     "value": [],
+     "accuracy": "exact",
+     "algorithm": "counter",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "repetition": {
+     "value": {
+      "runs": 5010,
+      "run_share": 1.0,
+      "estimated_bytes": {
+       "raw": 40080,
+       "rle": 60120
+      },
+      "best_ratio": 1.0,
+      "code_entropy_bits": null
+     },
+     "accuracy": "exact",
+     "algorithm": "one-pass-runs",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0,
+     "note": "entropy/ratio are one-pass ESTIMATES of compressibility potential, not measured compressed sizes"
+    }
+   },
+   "storage": {
+    "raw_bytes": 40080,
+    "valid_bytes": 40080,
+    "validity_bytes": 0,
+    "dictionary_bytes_est": null,
+    "rle_bytes_est": 60120
+   },
+   "physical_hint": "float64",
+   "dtype": "float64",
+   "dictionary": null
+  },
+  {
+   "name": "ts",
+   "logical": "text",
+   "rows": 5010,
+   "null_count": 0,
+   "null_share": 0.0,
+   "stats": {
+    "row_count": {
+     "value": 5010,
+     "accuracy": "exact",
+     "algorithm": "full-scan",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "null_count": {
+     "value": 0,
+     "accuracy": "exact",
+     "algorithm": "validity-mask",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "text": {
+     "value": {
+      "min_len": 19,
+      "max_len": 19,
+      "total_value_bytes": 95190,
+      "length_histogram": {
+       "bands": [
+        "0-0",
+        "1-1",
+        "2-3",
+        "4-7",
+        "8-15",
+        "16-31",
+        "32-63",
+        "64-127",
+        "128-255",
+        "256-1023",
+        "1024-4095",
+        ">=4096"
+       ],
+       "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        5010,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ]
+      }
+     },
+     "accuracy": "exact",
+     "algorithm": "string-lengths",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "distinct_count": {
+     "value": 5000,
+     "accuracy": "exact",
+     "algorithm": "exact-set",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "cardinality_ratio": {
+     "value": 0.998004,
+     "accuracy": "exact",
+     "algorithm": "distinct/rows",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "top_values": {
+     "value": [
+      {
+       "value": "2026-01-01 00:00:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-02 01:03:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-03 02:06:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-04 03:09:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-05 04:12:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-06 05:15:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-07 06:18:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-08 07:21:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-09 08:24:00",
+       "count": 2
+      },
+      {
+       "value": "2026-01-10 09:27:00",
+       "count": 2
+      }
+     ],
+     "accuracy": "sampled",
+     "algorithm": "bounded-heavy-hitters",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0,
+     "note": "4960 distinct keys dropped by the bound; counts are lower bounds"
+    },
+    "repetition": {
+     "value": {
+      "runs": 5010,
+      "run_share": 1.0,
+      "estimated_bytes": {
+       "raw": 95190,
+       "rle": 25050,
+       "dictionary": 115230
+      },
+      "best_ratio": 3.8,
+      "code_entropy_bits": null
+     },
+     "accuracy": "exact",
+     "algorithm": "one-pass-runs",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0,
+     "note": "entropy/ratio are one-pass ESTIMATES of compressibility potential, not measured compressed sizes"
+    }
+   },
+   "storage": {
+    "raw_bytes": 95190,
+    "valid_bytes": 95190,
+    "validity_bytes": 0,
+    "dictionary_bytes_est": 115230,
+    "rle_bytes_est": 25050
+   },
+   "physical_hint": "utf8",
+   "dtype": "object",
+   "dictionary": null
+  },
+  {
+   "name": "note",
+   "logical": "text",
+   "rows": 5010,
+   "null_count": 296,
+   "null_share": 0.059082,
+   "stats": {
+    "row_count": {
+     "value": 5010,
+     "accuracy": "exact",
+     "algorithm": "full-scan",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "null_count": {
+     "value": 296,
+     "accuracy": "exact",
+     "algorithm": "validity-mask",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "text": {
+     "value": {
+      "min_len": 2,
+      "max_len": 3,
+      "total_value_bytes": 10514,
+      "length_histogram": {
+       "bands": [
+        "0-0",
+        "1-1",
+        "2-3",
+        "4-7",
+        "8-15",
+        "16-31",
+        "32-63",
+        "64-127",
+        "128-255",
+        "256-1023",
+        "1024-4095",
+        ">=4096"
+       ],
+       "counts": [
+        0,
+        0,
+        4714,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ]
+      }
+     },
+     "accuracy": "exact",
+     "algorithm": "string-lengths",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "distinct_count": {
+     "value": 13,
+     "accuracy": "exact",
+     "algorithm": "exact-set",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "cardinality_ratio": {
+     "value": 0.002595,
+     "accuracy": "exact",
+     "algorithm": "distinct/rows",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "top_values": {
+     "value": [
+      {
+       "value": "n1",
+       "count": 364
+      },
+      {
+       "value": "n2",
+       "count": 363
+      },
+      {
+       "value": "n3",
+       "count": 363
+      },
+      {
+       "value": "n4",
+       "count": 363
+      },
+      {
+       "value": "n5",
+       "count": 363
+      },
+      {
+       "value": "n7",
+       "count": 363
+      },
+      {
+       "value": "n9",
+       "count": 363
+      },
+      {
+       "value": "n10",
+       "count": 363
+      },
+      {
+       "value": "n6",
+       "count": 362
+      },
+      {
+       "value": "n8",
+       "count": 362
+      }
+     ],
+     "accuracy": "exact",
+     "algorithm": "counter",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0
+    },
+    "repetition": {
+     "value": {
+      "runs": 4713,
+      "run_share": 0.940719,
+      "estimated_bytes": {
+       "raw": 10514,
+       "rle": 23565,
+       "dictionary": 30554
+      },
+      "best_ratio": 1.0,
+      "code_entropy_bits": null
+     },
+     "accuracy": "exact",
+     "algorithm": "one-pass-runs",
+     "rows": 5010,
+     "bytes": 40080,
+     "confidence": 1.0,
+     "note": "entropy/ratio are one-pass ESTIMATES of compressibility potential, not measured compressed sizes"
+    }
+   },
+   "distinct_values": [
+    "n0",
+    "n1",
+    "n10",
+    "n11",
+    "n12",
+    "n2",
+    "n3",
+    "n4",
+    "n5",
+    "n6",
+    "n7",
+    "n8",
+    "n9"
+   ],
+   "storage": {
+    "raw_bytes": 10514,
+    "valid_bytes": 10514,
+    "validity_bytes": 627,
+    "dictionary_bytes_est": 30554,
+    "rle_bytes_est": 23565
+   },
+   "physical_hint": "utf8",
+   "dtype": "object",
+   "dictionary": null
+  }
+ ],
+ "rows": {
+  "duplicate_rows": {
+   "value": 10,
+   "accuracy": "exact",
+   "algorithm": "row-hash-64+value-verified",
+   "rows": 5010,
+   "bytes": 0,
+   "confidence": 1.0
+  },
+  "unique_rows": {
+   "value": 5000,
+   "accuracy": "exact",
+   "algorithm": "row-hash-64+value-verified",
+   "rows": 5010,
+   "bytes": 0,
+   "confidence": 1.0
+  }
+ },
+ "keys": {
+  "candidate_keys": [],
+  "functional_dependencies": []
+ },
+ "table": {
+  "likely_kind": "mixed",
+  "why": "no single dominating shape",
+  "hypothesis": true,
+  "confidence": 0.4,
+  "note": "a shape HYPOTHESIS from the profile, never a schema guarantee",
+  "n_columns": 6,
+  "n_rows": 5010,
+  "row_bytes_est": 41
+ },
+ "memory": {
+  "mode": "fits-memory",
+  "why": "433863 resident bytes fit the 2147483648-byte budget: one pass, no block bookkeeping",
+  "resident_bytes": 433863,
+  "budget_bytes": 2147483648,
+  "row_bytes": 41,
+  "block_rows": 4096,
+  "blocks": 2,
+  "page_bytes": 1048576,
+  "page_rows": 4096,
+  "is_stream": false,
+  "estimate_basis": "one-pass-column-sum"
+ },
+ "timing": {
+  "profile_ms": 264.148,
+  "total_ms": 325.587
+ },
+ "provenance": {
+  "what": "data profile",
+  "how": "one pass over the seen rows; every statistic carries its own provenance record",
+  "sample": "all rows",
+  "never": "a sampled inference is never labelled exact"
+ },
+ "reuse": {
+  "stored": true,
+  "cache_key": "26c54b66fd6f989a5b8cf21c13e03ad2fd812321b7a619d70602fcbda9bad57a"
+ }
+}

@@ -131,10 +131,52 @@ const _SCAN_OK = new Set<LogicalDType>(["int32", "float32", "float64"]);
 export class WasmExecutor implements Executor {
   private readonly _bridge: Bridge;
   private readonly _kernels: KernelApi;
+  private _kernelCalls = 0;
+  private readonly _kernelNames = new Set<string>();
 
   constructor(bridge: Bridge, kernels: KernelApi) {
     this._bridge = bridge;
     this._kernels = kernels;
+  }
+
+  /** What this executor really is, read from the loaded instance.
+   *
+   *  Not a label: the backend is "wasm" only when the bridge holds a real
+   *  WebAssembly.Memory and the ABI handshake answers; the runtime is the
+   *  global scope this code is executing in; the dispatch trace counts the
+   *  kernel functions actually resolved and called.
+   */
+  describe(): Record<string, unknown> {
+    const ex = this._bridge.ex as unknown as Record<string, unknown>;
+    const funcs = Object.keys(ex).filter((n) => typeof ex[n] === "function");
+    const mem = ex.memory as unknown;
+    const isWasm = typeof WebAssembly !== "undefined" &&
+      mem instanceof WebAssembly.Memory;
+    const abi = typeof ex.nf_abi_version === "function"
+      ? Number((ex.nf_abi_version as () => number)()) : null;
+    const g = globalThis as { WorkerGlobalScope?: unknown; window?: unknown;
+                              process?: unknown };
+    const runtime = typeof g.WorkerGlobalScope !== "undefined"
+      ? "browser-worker" : typeof g.window !== "undefined" ? "browser-main"
+        : typeof g.process !== "undefined" ? "node" : "unknown";
+    return {
+      backend: (isWasm && abi !== null) ? "wasm" : "unknown",
+      executor: "WasmExecutor",
+      runtime,
+      is_worker: typeof g.WorkerGlobalScope !== "undefined",
+      wasm: {
+        abi_version: abi,
+        function_exports: funcs.length,
+        memory_bytes: isWasm
+          ? (mem as WebAssembly.Memory).buffer.byteLength : null,
+        memory_is_webassembly: isWasm,
+      },
+      dispatch: {
+        kernel_calls: this._kernelCalls,
+        distinct_kernels: this._kernelNames.size,
+        trace: [...this._kernelNames].sort(),
+      },
+    };
   }
 
   // ------------------------------------------------------- memory helpers
@@ -155,6 +197,8 @@ export class WasmExecutor implements Executor {
         `WASM executor: kernel '${name}' is not exported by this WASM build. ` +
         "Fix: rebuild @numfast/kernels from the current Rust crate.");
     }
+    this._kernelCalls += 1;
+    this._kernelNames.add(name);
     return fn as (...args: unknown[]) => unknown;
   }
 

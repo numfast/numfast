@@ -1,0 +1,170 @@
+{
+ "spec_version": "numfast-task-spec-v1",
+ "task_id": "w2.timeseries",
+ "source": {
+  "kind": "file",
+  "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv",
+  "format": "csv",
+  "sha256": "5b4513883237f3907495fe51089a652d44a5aaf5e0d26eaf8cc0c8e60e0c7aa6"
+ },
+ "profile": {
+  "id": "sha256:4221b421b8d07ea2f7e168b2424cba273d64cfa5ec98aa6e98ed8ec66929216e",
+  "mode": "fast",
+  "exactness": "exact"
+ },
+ "schema": {
+  "id": "sha256:a8fa611941f372d16ccd308931d555cbddda745c8adc60a7778887d4ff111dbd",
+  "fields": {
+   "ts": "timestamp",
+   "entity": "text",
+   "value": "float64",
+   "qty": "int64"
+  }
+ },
+ "ingest_plan": {
+  "id": "sha256:c5b03d5877230d2609e74b059d17c5ea3a90920334fd57073e43399fa32a4a8a",
+  "plan_version": "ingest-plan-v1",
+  "storage_profile": "mixed"
+ },
+ "dataset": {
+  "nfs_path": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s26\\w2\\series.nfs",
+  "dataset_id": "sha256:b57dfb9693a094e2f47d87de3308be115c077995faea32b8f0a3873809b3ae4b",
+  "rows": 6000
+ },
+ "operations": [
+  {
+   "id": "s1",
+   "kind": "sort",
+   "depends_on": [],
+   "params": {
+    "keys": [
+     "entity",
+     "ts"
+    ]
+   }
+  },
+  {
+   "id": "r1",
+   "kind": "derive",
+   "depends_on": [
+    "s1"
+   ],
+   "params": {
+    "name": "roll7",
+    "expr": {
+     "op": "rolling",
+     "agg": "mean",
+     "window": 7,
+     "min_periods": 1,
+     "partition_by": "entity",
+     "args": [
+      {
+       "col": "value"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "e1",
+   "kind": "derive",
+   "depends_on": [
+    "r1"
+   ],
+   "params": {
+    "name": "ewm5",
+    "expr": {
+     "op": "ewm",
+     "span": 5,
+     "adjust": true,
+     "min_periods": 0,
+     "args": [
+      {
+       "col": "value"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "f1",
+   "kind": "filter",
+   "depends_on": [
+    "e1"
+   ],
+   "params": {
+    "expr": {
+     "op": "gt",
+     "args": [
+      {
+       "col": "qty"
+      },
+      {
+       "lit": 0
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "compute": {
+  "allowed_backends": [
+   "cpu"
+  ],
+  "backend_policy": "auto",
+  "memory_budget_bytes": 1073741824,
+  "block_rows": null,
+  "cache": {
+   "policy": "all",
+   "expected_runs": 3
+  },
+  "adaptive": {
+   "enabled": true,
+   "policy": "auto",
+   "expected_runs": 3
+  },
+  "seed": 42
+ },
+ "semantics": {
+  "null": "skip-null-measures",
+  "nan": "propagate",
+  "precision": {
+   "float": "float64",
+   "tolerance": null,
+   "lossy_allowed": false
+  }
+ },
+ "validation": {
+  "requirements": [
+   "structural",
+   "contract",
+   "differential",
+   "property"
+  ],
+  "oracle": {
+   "kind": "pandas-csv",
+   "source": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\series.csv",
+   "atol": 1e-09,
+   "rtol": 1e-09
+  },
+  "properties": [
+   "filter-never-grows"
+  ]
+ },
+ "security": {
+  "allowed_roots": [
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s26\\w2",
+   "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures"
+  ],
+  "operation_allowlist": [
+   "sort",
+   "derive",
+   "filter"
+  ],
+  "max_rows": 10000000,
+  "max_memory_bytes": 1073741824,
+  "max_operations": 32
+ },
+ "metadata": {},
+ "digest": "sha256:ca1a4f73424582741d94c2b42370f4a6a874d4212f0c369f75914327e9adb079"
+}

@@ -31,6 +31,21 @@
     python examples/quickstart.py
     python examples/quickstart_join.py
 
+## Agent workflow (S26): one JSON protocol
+`nf.agent_ops()` lists the 13 operations with their formal input/output
+schemas; `nf.agent_workflow(op, payload)` runs one. The path is Data
+Intelligence first (`discover`, `profile`, `recommend`), then `plan_ingest`,
+`prepare` (NFS v1 + dataset identity), `design_schema`, `build_plan`,
+`execute`, `validate`, `report`. It is deterministic and needs no LLM. The
+same dispatch is a JSON CLI
+(`python -m numfast.agent_workflow_cli ops|schema|call`). A Task
+Specification binds source hash, profile/schema/plan ids and the dataset
+content id; execution refuses by name when they do not match what was
+loaded. The Execution Evidence Report separates structural/contract/
+differential/property validation and never claims a formal proof. What
+exists for MCP is a tool MANIFEST generated from the same registry
+(`schemas/mcp_tools.json`), not a protocol server.
+
 ## Docs shipped inside the package (readable without the repository)
 - `python -m numfast.agent`            this page
 - `python -m numfast.agent --snippet`  copyable AGENTS.md block

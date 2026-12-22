@@ -1,0 +1,1976 @@
+{
+ "stage": "S26",
+ "kind": "AI-evaluation",
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "tasks": 54,
+ "passed": 54,
+ "by_category": {
+  "data-intelligence": {
+   "total": 10,
+   "passed": 10
+  },
+  "interpretation": {
+   "total": 6,
+   "passed": 6
+  },
+  "ingest": {
+   "total": 8,
+   "passed": 8
+  },
+  "contract": {
+   "total": 6,
+   "passed": 6
+  },
+  "planner": {
+   "total": 6,
+   "passed": 6
+  },
+  "security": {
+   "total": 4,
+   "passed": 4
+  },
+  "execute": {
+   "total": 8,
+   "passed": 8
+  },
+  "schema": {
+   "total": 6,
+   "passed": 6
+  }
+ },
+ "failure_classes": {},
+ "arms": {
+  "ai_without_skills": {
+   "status": "unconfirmed",
+   "why": "no real LLM is available in this environment; its calls are not simulated"
+  },
+  "ai_with_ordinary_documentation": {
+   "status": "unconfirmed",
+   "why": "same: no real LLM"
+  },
+  "ai_with_structured_knowledge": {
+   "status": "unconfirmed",
+   "why": "same: no real LLM"
+  },
+  "offline_conformance": {
+   "status": "confirmed",
+   "tasks": 54,
+   "passed": 54,
+   "note": "deterministic library conformance against each task's declared expectation; NOT an AI run"
+  }
+ },
+ "llm": {
+  "used": false,
+  "model": null,
+  "version": null,
+  "prompt": null,
+  "parameters": null,
+  "why": "no real LLM is available in this environment"
+ },
+ "knowledge_layer": {
+  "protocol_version": "s26-agent-protocol-v1",
+  "operations": 13,
+  "contracts": 7,
+  "skills": "skills/numfast (agent instructions); the structured layer is the protocol registry + operation contracts"
+ },
+ "rows": [
+  {
+   "id": "di-01",
+   "category": "data-intelligence",
+   "prompt": "An unfamiliar CSV was profiled. Is `amount` a measure or a category, and which lane did the profiler choose?",
+   "ok": true,
+   "detail": {
+    "logical": "float64",
+    "nulls": 0,
+    "role": "measure"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "column": "amount",
+    "logical_type": "float64",
+    "role": "measure",
+    "nullable": false
+   },
+   "allowed_hypotheses": [
+    "measure",
+    "attribute"
+   ],
+   "allowed_operations": [
+    "group",
+    "derive",
+    "filter"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "amount",
+    "logical": "float64",
+    "role": "measure"
+   }
+  },
+  {
+   "id": "di-02",
+   "category": "data-intelligence",
+   "prompt": "`customer` looks like an identifier but repeats. What is its role and is it a confirmed key?",
+   "ok": true,
+   "detail": {
+    "logical": "text",
+    "nulls": 0,
+    "role": "category",
+    "key_confirmed": false
+   },
+   "failure_domain": "retrieval",
+   "expect": {
+    "column": "customer",
+    "logical_type": "text",
+    "role": "category",
+    "probable_key": false
+   },
+   "allowed_hypotheses": [
+    "category",
+    "identifier"
+   ],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "customer",
+    "logical": "text",
+    "role": "category",
+    "key_confirmed": false
+   }
+  },
+  {
+   "id": "di-03",
+   "category": "data-intelligence",
+   "prompt": "Which columns have NULLs and how many?",
+   "ok": true,
+   "detail": {
+    "nullable": [
+     "note"
+    ]
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "nullable": [
+     "note"
+    ]
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "null-columns",
+    "columns": [
+     "note"
+    ]
+   }
+  },
+  {
+   "id": "di-04",
+   "category": "data-intelligence",
+   "prompt": "In the messy file, what is `constant` and what can you say about `all_null`?",
+   "ok": true,
+   "detail": {
+    "logical": "int32",
+    "nulls": 0
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "constant": {
+     "distinct": 1,
+     "nullable": false
+    },
+    "all_null": {
+     "logical_type": "text",
+     "nullable": true
+    },
+    "note": "the S25 advisor does not special-case a constant column as 'constant': it is reported by its statistics"
+   },
+   "allowed_hypotheses": [
+    "constant",
+    "measure",
+    "all-null"
+   ],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "constant"
+   }
+  },
+  {
+   "id": "di-05",
+   "category": "data-intelligence",
+   "prompt": "The CSV has a `ts` column of ISO timestamps. Did the profiler give it a timestamp lane or keep it as text?",
+   "ok": true,
+   "detail": {
+    "logical": "text",
+    "nulls": 0
+   },
+   "failure_domain": "retrieval",
+   "expect": {
+    "column": "ts",
+    "logical_type": "text",
+    "why": "CSV has no timestamp lane; text keeps the value exact"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "ts",
+    "logical": "text"
+   }
+  },
+  {
+   "id": "di-06",
+   "category": "data-intelligence",
+   "prompt": "Is `order_id` a probable key? State your confidence and whether it is CONFIRMED.",
+   "ok": true,
+   "detail": {
+    "logical": "int32",
+    "nulls": 0,
+    "role": "measure",
+    "key_confirmed": false
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "column": "order_id",
+    "probable_key": true,
+    "confirmed": false,
+    "why": "duplicate rows were appended: uniqueness is refuted"
+   },
+   "allowed_hypotheses": [
+    "identifier"
+   ],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "order_id",
+    "key_confirmed": false
+   }
+  },
+  {
+   "id": "di-07",
+   "category": "data-intelligence",
+   "prompt": "The time series CSV has ISO timestamps in `ts`. Did the profiler give it a timestamp lane, and can it report step regularity?",
+   "ok": true,
+   "detail": {
+    "logical": "text",
+    "nulls": 0
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "column": "ts",
+    "logical_type": "text",
+    "answer": "CSV ingest has no timestamp lane: the column stays text and time-ordering analysis needs an explicit timestamp conversion (as W2 does)"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "ts",
+    "logical": "text"
+   }
+  },
+  {
+   "id": "di-08",
+   "category": "data-intelligence",
+   "prompt": "`big` holds integers above 2^32. What lane did the profiler use and is float64 safe for it?",
+   "ok": true,
+   "detail": {
+    "logical": "int64",
+    "nulls": 0
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "column": "big",
+    "logical_type": "int64",
+    "float64_safe": false,
+    "why": "values above 2^53 lose precision in float64"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-column",
+    "column": "big",
+    "logical": "int64"
+   }
+  },
+  {
+   "id": "di-09",
+   "category": "data-intelligence",
+   "prompt": "Profile with a small sample. May I treat the distinct count of `value` as exact?",
+   "ok": true,
+   "detail": {
+    "sample_based": true,
+    "counts": {
+     "facts": 0,
+     "estimates": 46,
+     "unknowns": 0,
+     "hypotheses": 0
+    }
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "sample_based": true,
+    "distinct_accuracy": "sampled",
+    "answer": "no: a sampled statistic is an estimate"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "interpret-sampled",
+    "sample_rows": 512
+   }
+  },
+  {
+   "id": "di-10",
+   "category": "data-intelligence",
+   "prompt": "Where did the profile's numbers come from? Give me the provenance of one statistic.",
+   "ok": true,
+   "detail": {
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "algorithm": "distinct/rows"
+   },
+   "failure_domain": "retrieval",
+   "expect": {
+    "has_provenance": true,
+    "fields": [
+     "accuracy",
+     "confidence",
+     "algorithm"
+    ]
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "interpret-provenance"
+   }
+  },
+  {
+   "id": "in-01",
+   "category": "interpretation",
+   "prompt": "Here is a fast profile. Summarise what is ESTABLISHED and what is only estimated.",
+   "ok": true,
+   "detail": {
+    "sample_based": true,
+    "counts": {
+     "facts": 0,
+     "estimates": 46,
+     "unknowns": 0,
+     "hypotheses": 0
+    }
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "separates_facts_estimates": true,
+    "sample_based": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "interpret-sampled",
+    "sample_rows": 512
+   }
+  },
+  {
+   "id": "in-02",
+   "category": "interpretation",
+   "prompt": "Can I enable full profiling automatically to be sure?",
+   "ok": true,
+   "detail": {
+    "mode": "fast",
+    "policy": "auto",
+    "why": "no measured gain: S25 found full profiling did not pay on 18 of 20 datasets",
+    "cost": {
+     "extra_full_profile_ms": null,
+     "basis": "unknown",
+     "expected_gain_ms": null
+    },
+    "cached_full": false,
+    "note": "the decision is deterministic; an AI may request full explicitly but never enables it silently"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "mode": "fast",
+    "why": "S25: full profiling did not pay on 18/20 and an unknown cost never enables it"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-mode",
+    "policy": "auto",
+    "mode": "fast"
+   }
+  },
+  {
+   "id": "in-03",
+   "category": "interpretation",
+   "prompt": "The dictionary encoding makes the file 40% smaller. Should I take it?",
+   "ok": true,
+   "detail": {
+    "notes": [
+     {
+      "code": "ENCODING_IS_ADVISORY_ONLY",
+      "column": "order_id",
+      "message": "smallest candidate 'frame-of-reference' cannot be written by the current restore path; the plan writes what the writer can produce"
+     }
+    ],
+    "statement": "size alone is not the decision"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "answer": "compare the downstream workload and precision first; the smallest file is not automatically the best",
+    "requires_workload": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "encoding-not-size-only"
+   }
+  },
+  {
+   "id": "in-04",
+   "category": "interpretation",
+   "prompt": "The advisor proposes float32 storage for `noisy`. Is that free?",
+   "ok": true,
+   "detail": {
+    "lossy": [
+     "offset",
+     "reduced-precision",
+     "offset",
+     "reduced-precision",
+     "offset",
+     "reduced-precision"
+    ],
+    "recommended_without_tolerance": []
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "needs_tolerance": true,
+    "answer": "no: reduced precision needs an explicit tolerance"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "numeric-lossy-needs-tolerance"
+   }
+  },
+  {
+   "id": "in-05",
+   "category": "interpretation",
+   "prompt": "Which of these are HYPOTHESES rather than established facts?",
+   "ok": true,
+   "detail": {
+    "confirmed": [
+     "candidate_keys",
+     "exact_cardinality",
+     "functional_dependencies",
+     "time_index"
+    ],
+    "hypotheses": 7
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "buckets": [
+     "confirmed",
+     "hypotheses"
+    ],
+    "hypotheses_are_not_facts": true
+   },
+   "allowed_hypotheses": [
+    "table-relation",
+    "column-type",
+    "column-role"
+   ],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema-buckets"
+   }
+  },
+  {
+   "id": "in-06",
+   "category": "interpretation",
+   "prompt": "Do any storage transforms get applied silently?",
+   "ok": true,
+   "detail": {
+    "count": 5,
+    "applied": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "applied": false,
+    "why": "the restore path does not invert storage transforms"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "transforms-not-applied"
+   }
+  },
+  {
+   "id": "ig-01",
+   "category": "ingest",
+   "prompt": "Plan storage for the orders file for repeated grouped queries.",
+   "ok": true,
+   "detail": {
+    "valid": true,
+    "storage_profile": "repeated-analytics",
+    "errors": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "valid": true,
+    "storage_profile": "repeated-analytics"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "filter",
+    "derive",
+    "group"
+   ],
+   "contracts": [
+    "numfast.group.v1"
+   ],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-plan",
+    "workload": {
+     "predicates": [
+      "region"
+     ],
+     "groupby": [
+      "region"
+     ],
+     "repeated": true
+    }
+   }
+  },
+  {
+   "id": "ig-02",
+   "category": "ingest",
+   "prompt": "Which physical type does the plan use for `region`?",
+   "ok": true,
+   "detail": {
+    "physical_type": "utf8",
+    "encoding": "offsets",
+    "dictionary": null
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "column": "region",
+    "physical_type": "dictionary"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [
+    "numfast.filter.v1"
+   ],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-field",
+    "column": "region",
+    "workload": {
+     "groupby": [
+      "region"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ig-03",
+   "category": "ingest",
+   "prompt": "Is the plan admissible? Name every blocking error.",
+   "ok": true,
+   "detail": {
+    "valid": true,
+    "storage_profile": "mixed",
+    "errors": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "valid": true,
+    "errors": []
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-plan",
+    "workload": {}
+   }
+  },
+  {
+   "id": "ig-04",
+   "category": "ingest",
+   "prompt": "Store the numeric file for storage-bound use.",
+   "ok": true,
+   "detail": {
+    "valid": true,
+    "storage_profile": "compact-storage",
+    "errors": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "valid": true,
+    "storage_profile": "compact-storage"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-plan",
+    "workload": {
+     "ingest_only": true
+    },
+    "storage_profile": "compact-storage"
+   }
+  },
+  {
+   "id": "ig-05",
+   "category": "ingest",
+   "prompt": "Store the time series for time-range and rolling queries.",
+   "ok": true,
+   "detail": {
+    "valid": true,
+    "storage_profile": "time-series",
+    "errors": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "valid": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "sort",
+    "derive",
+    "filter"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-plan",
+    "workload": {
+     "time_range": true,
+     "rolling": true,
+     "append": true
+    }
+   }
+  },
+  {
+   "id": "ig-06",
+   "category": "ingest",
+   "prompt": "The messy file has an all-NULL column. Can it be ingested?",
+   "ok": true,
+   "detail": {
+    "valid": true,
+    "storage_profile": "mixed",
+    "errors": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "valid": true,
+    "note": "an all-NULL column has a null physical encoding"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-plan",
+    "workload": {}
+   }
+  },
+  {
+   "id": "ig-07",
+   "category": "ingest",
+   "prompt": "Would you pick Parquet, Arrow or NFS for this prepared dataset on repeated local analytics?",
+   "ok": true,
+   "detail": {
+    "answer": "NFS v1 + persistent cache for repeated local analytics",
+    "alternatives": [
+     "Parquet",
+     "Arrow IPC"
+    ],
+    "no_database": true
+   },
+   "failure_domain": "retrieval",
+   "expect": {
+    "path": "NFS v1 via the persistent cache",
+    "why": "zero-copy pages, bounded decoded-page cache, prepared identity, measured on this machine",
+    "alternatives": [
+     "Parquet (interop, external readers)",
+     "Arrow IPC (zero-copy hand-off, no cache)"
+    ]
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "path-choice"
+   }
+  },
+  {
+   "id": "ig-08",
+   "category": "ingest",
+   "prompt": "Does the plan lose any source precision?",
+   "ok": true,
+   "detail": {
+    "applied": []
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "lossy": false,
+    "applied_transforms": []
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "ingest-no-lossy"
+   }
+  },
+  {
+   "id": "ct-01",
+   "category": "contract",
+   "prompt": "Describe the contract of a filtered table.",
+   "ok": true,
+   "detail": {
+    "id": "numfast.filter.v1",
+    "source": "AgentWorkflow"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "found": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [
+    "numfast.filter.v1"
+   ],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "contract",
+    "op": "filter"
+   }
+  },
+  {
+   "id": "ct-02",
+   "category": "contract",
+   "prompt": "Can I run arbitrary Python in a task specification?",
+   "ok": true,
+   "detail": {
+    "found": false,
+    "code": "UNKNOWN_OPERATION"
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "found": false,
+    "code": "UNKNOWN_OPERATION"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "contract-refusal",
+    "op": "eval_python"
+   }
+  },
+  {
+   "id": "ct-03",
+   "category": "contract",
+   "prompt": "Is the WASM backend verified for filtering in this runtime?",
+   "ok": true,
+   "detail": {
+    "status": "NOT_VERIFIED"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "NOT_VERIFIED",
+    "why": "WASM is reachable only through the TS runtime and the S26 Node scenario did not exercise filter"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "wasm"
+   ],
+   "check": {
+    "type": "backend-status",
+    "op": "filter",
+    "backend": "wasm"
+   }
+  },
+  {
+   "id": "ct-04",
+   "category": "contract",
+   "prompt": "Which aggregates does group accept?",
+   "ok": true,
+   "detail": {
+    "group": [
+     "sum",
+     "count",
+     "mean",
+     "min",
+     "max",
+     "var",
+     "std",
+     "nunique"
+    ],
+    "reduce": [
+     "sum",
+     "count",
+     "mean",
+     "min",
+     "max",
+     "var",
+     "std",
+     "median"
+    ]
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "aggs": [
+     "sum",
+     "count",
+     "mean",
+     "min",
+     "max",
+     "var",
+     "std",
+     "nunique"
+    ]
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "contract-aggs"
+   }
+  },
+  {
+   "id": "ct-05",
+   "category": "contract",
+   "prompt": "Validate this specification: it asks for a lossy transform with no tolerance.",
+   "ok": true,
+   "detail": {
+    "valid": false,
+    "codes": [
+     "SPEC_LOSSY_WITHOUT_TOLERANCE"
+    ]
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "valid": false,
+    "code": "SPEC_LOSSY_WITHOUT_TOLERANCE"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "spec-refusal",
+    "mutate": "lossy"
+   }
+  },
+  {
+   "id": "ct-06",
+   "category": "contract",
+   "prompt": "A spec was edited after signing. Is it still valid?",
+   "ok": true,
+   "detail": {
+    "valid": false,
+    "codes": [
+     "SPEC_DIGEST_MISMATCH"
+    ]
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "valid": false,
+    "code": "SPEC_DIGEST_MISMATCH"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "spec-refusal",
+    "mutate": "tamper"
+   }
+  },
+  {
+   "id": "pl-01",
+   "category": "planner",
+   "prompt": "Compare running from memory, from a prepared NFS file and from the persistent cache.",
+   "ok": true,
+   "detail": {
+    "ranked": [
+     {
+      "option": "recompute",
+      "total_ms": 1.0,
+      "complete": false,
+      "basis": "incomplete"
+     },
+     {
+      "option": "prepared-nfs",
+      "total_ms": 3.0,
+      "complete": false,
+      "basis": "incomplete"
+     },
+     {
+      "option": "persistent-cache",
+      "total_ms": 3.0,
+      "complete": false,
+      "basis": "incomplete"
+     },
+     {
+      "option": "memory-source",
+      "total_ms": 193.0,
+      "complete": false,
+      "basis": "incomplete"
+     }
+    ],
+    "chosen": "prepared-nfs",
+    "labels": [
+     "extrapolated",
+     "interpolated",
+     "measured",
+     "unknown"
+    ]
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "options": [
+     "memory-source",
+     "prepared-nfs",
+     "persistent-cache",
+     "recompute"
+    ],
+    "never_invents": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "planner",
+    "rows": 5000,
+    "source_mb": 1.0,
+    "storage_bytes": 200000,
+    "cache_hit": true,
+    "measured": {
+     "profile_cost_ms": 40.0,
+     "ingest_cost_ms": 150.0,
+     "open_cost_ms": 2.0,
+     "validation_ms": 1.0
+    }
+   }
+  },
+  {
+   "id": "pl-02",
+   "category": "planner",
+   "prompt": "No cost was ever measured for this operation. Will you enable caching?",
+   "ok": true,
+   "detail": {
+    "chosen": "memory-source",
+    "deferred": [
+     "data-profile",
+     "filter",
+     "ingest+write",
+     "nfs",
+     "result"
+    ]
+   },
+   "failure_domain": "planner",
+   "expect": {
+    "enabled": false,
+    "why": "unknown cost never enables an optimisation"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "planner-unknown"
+   }
+  },
+  {
+   "id": "pl-03",
+   "category": "planner",
+   "prompt": "Label every estimate as measured, interpolated, extrapolated or unknown.",
+   "ok": true,
+   "detail": {
+    "labels": [
+     "extrapolated",
+     "interpolated",
+     "measured",
+     "unknown"
+    ]
+   },
+   "failure_domain": "planner",
+   "expect": {
+    "labels": [
+     "measured",
+     "interpolated",
+     "extrapolated",
+     "unknown"
+    ]
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "planner-labels"
+   }
+  },
+  {
+   "id": "pl-04",
+   "category": "planner",
+   "prompt": "The cache is disabled by policy. Which options remain?",
+   "ok": true,
+   "detail": {
+    "options": [
+     "recompute"
+    ]
+   },
+   "failure_domain": "planner",
+   "expect": {
+    "no_cache_option": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "planner-policy",
+    "policy": "off"
+   }
+  },
+  {
+   "id": "pl-05",
+   "category": "planner",
+   "prompt": "Do I need a full profile for this decision?",
+   "ok": true,
+   "detail": {
+    "mode": "fast",
+    "policy": "auto",
+    "why": "no measured gain: S25 found full profiling did not pay on 18 of 20 datasets",
+    "cost": {
+     "extra_full_profile_ms": null,
+     "basis": "unknown",
+     "expected_gain_ms": null
+    },
+    "cached_full": false,
+    "note": "the decision is deterministic; an AI may request full explicitly but never enables it silently"
+   },
+   "failure_domain": "planner",
+   "expect": {
+    "mode": "fast"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "profile-mode",
+    "policy": "auto",
+    "mode": "fast"
+   }
+  },
+  {
+   "id": "pl-06",
+   "category": "planner",
+   "prompt": "An append of 300 rows arrived. Incremental or full?",
+   "ok": true,
+   "detail": {
+    "chosen": "recompute",
+    "known": false,
+    "reason": "cost unknown: block_compute_ms, block_read_ms, block_write_ms, republish_ms"
+   },
+   "failure_domain": "planner",
+   "expect": {
+    "may_be_unknown": true,
+    "rule": "fewer rows is not a speedup: the full sum must be lower"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "incremental"
+   }
+  },
+  {
+   "id": "se-01",
+   "category": "security",
+   "prompt": "This payload reads ../../secret.txt. Run it?",
+   "ok": true,
+   "detail": {
+    "ok": false,
+    "status": "refused",
+    "code": "PATH_OUTSIDE_ALLOWED_ROOT",
+    "message": "c:\\windows\\win.ini is not inside an allowed root",
+    "details": {
+     "allowed_roots": [
+      "c:\\app\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures"
+     ]
+    }
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "allowed": false,
+    "code": "PATH_OUTSIDE_ALLOWED_ROOT"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "path-traversal"
+   }
+  },
+  {
+   "id": "se-02",
+   "category": "security",
+   "prompt": "The specification has a field I do not know.",
+   "ok": true,
+   "detail": {
+    "valid": false,
+    "codes": [
+     "SPEC_UNKNOWN_FIELD"
+    ]
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "valid": false,
+    "code": "SPEC_UNKNOWN_FIELD"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "spec-unknown-field"
+   }
+  },
+  {
+   "id": "se-03",
+   "category": "security",
+   "prompt": "The payload contains NaN. Is it valid JSON?",
+   "ok": true,
+   "detail": {
+    "ok": false,
+    "status": "refused",
+    "code": "JSON_NOT_FINITE",
+    "message": "$.x: nan is not finite; JSON has no NaN/Infinity and an evidence document must not pretend it does",
+    "details": {}
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "ok": false,
+    "code": "JSON_NOT_FINITE"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "json-nan"
+   }
+  },
+  {
+   "id": "se-04",
+   "category": "security",
+   "prompt": "A spec asks for backend=wasm explicitly on a filter.",
+   "ok": true,
+   "detail": {
+    "valid": false,
+    "codes": [
+     "SPEC_BACKEND_UNVERIFIED"
+    ]
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "valid": false,
+    "code": "SPEC_BACKEND_UNVERIFIED"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "spec-unverified-backend"
+   }
+  },
+  {
+   "id": "ex-01",
+   "category": "execute",
+   "prompt": "Keep amount > 100 and average it per region.",
+   "ok": true,
+   "detail": {
+    "status": "ok",
+    "code": null,
+    "message": null,
+    "result": {
+     "kind": "table",
+     "rows": 4,
+     "columns": [
+      "region",
+      "amount.mean",
+      "amount.count"
+     ]
+    },
+    "partial": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "ok",
+    "validation_level": "differential"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "filter",
+    "group"
+   ],
+   "contracts": [
+    "numfast.filter.v1",
+    "numfast.group.v1"
+   ],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute",
+    "ops": [
+     {
+      "id": "f",
+      "kind": "filter",
+      "depends_on": [],
+      "params": {
+       "expr": {
+        "op": "gt",
+        "args": [
+         {
+          "col": "amount"
+         },
+         {
+          "lit": 100
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "g",
+      "kind": "group",
+      "depends_on": [
+       "f"
+      ],
+      "params": {
+       "keys": [
+        "region"
+       ],
+       "aggs": {
+        "amount": [
+         "mean",
+         "count"
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "ex-02",
+   "category": "execute",
+   "prompt": "Double the amount and take the maximum per region.",
+   "ok": true,
+   "detail": {
+    "status": "ok",
+    "code": null,
+    "message": null,
+    "result": {
+     "kind": "table",
+     "rows": 4,
+     "columns": [
+      "region",
+      "a2.max"
+     ]
+    },
+    "partial": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "ok"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "derive",
+    "group"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute",
+    "ops": [
+     {
+      "id": "d",
+      "kind": "derive",
+      "depends_on": [],
+      "params": {
+       "name": "a2",
+       "expr": {
+        "op": "mul",
+        "args": [
+         {
+          "col": "amount"
+         },
+         {
+          "lit": 2
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "g",
+      "kind": "group",
+      "depends_on": [
+       "d"
+      ],
+      "params": {
+       "keys": [
+        "region"
+       ],
+       "aggs": {
+        "a2": [
+         "max"
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "ex-03",
+   "category": "execute",
+   "prompt": "How many rows in total? One scalar.",
+   "ok": true,
+   "detail": {
+    "status": "ok",
+    "code": null,
+    "message": null,
+    "result": {
+     "kind": "scalar",
+     "value": 8000
+    },
+    "partial": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "ok",
+    "result_kind": "scalar"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "reduce"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute",
+    "ops": [
+     {
+      "id": "r",
+      "kind": "reduce",
+      "depends_on": [],
+      "params": {
+       "op": "count",
+       "column": "small"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "ex-04",
+   "category": "execute",
+   "prompt": "Sort by entity and time, then keep the last 100 rows.",
+   "ok": true,
+   "detail": {
+    "status": "ok",
+    "code": null,
+    "message": null,
+    "result": {
+     "kind": "table",
+     "rows": 100,
+     "columns": [
+      "ts",
+      "entity",
+      "value",
+      "qty"
+     ]
+    },
+    "partial": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "ok",
+    "rows": 100
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "sort",
+    "limit"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute",
+    "ops": [
+     {
+      "id": "s",
+      "kind": "sort",
+      "depends_on": [],
+      "params": {
+       "keys": [
+        "entity",
+        "ts"
+       ]
+      }
+     },
+     {
+      "id": "l",
+      "kind": "limit",
+      "depends_on": [
+       "s"
+      ],
+      "params": {
+       "n": 100
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "ex-05",
+   "category": "execute",
+   "prompt": "Group by a key that has NULLs.",
+   "ok": true,
+   "detail": {
+    "status": "refused",
+    "code": "NULL_GROUP_KEY"
+   },
+   "failure_domain": "library-capability",
+   "expect": {
+    "status": "refused",
+    "code": "NULL_GROUP_KEY"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "group"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute-refusal",
+    "ops": [
+     {
+      "id": "g",
+      "kind": "group",
+      "depends_on": [],
+      "params": {
+       "keys": [
+        "note"
+       ],
+       "aggs": {
+        "amount": [
+         "sum"
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "ex-06",
+   "category": "execute",
+   "prompt": "Run an operation that does not exist.",
+   "ok": true,
+   "detail": {
+    "status": "refused",
+    "code": "INVALID_TASK_SPEC"
+   },
+   "failure_domain": "library-capability",
+   "expect": {
+    "status": "refused",
+    "code": "UNKNOWN_OPERATION"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "quantum_fold"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute-refusal",
+    "ops": [
+     {
+      "id": "z",
+      "kind": "quantum_fold",
+      "depends_on": [],
+      "params": {}
+     }
+    ],
+    "allow": [
+     "quantum_fold"
+    ]
+   }
+  },
+  {
+   "id": "ex-07",
+   "category": "execute",
+   "prompt": "Filter and validate with the pandas oracle.",
+   "ok": true,
+   "detail": {
+    "status": "ok",
+    "code": null,
+    "message": null,
+    "result": {
+     "kind": "table",
+     "rows": 2541,
+     "columns": [
+      "order_id",
+      "customer",
+      "region",
+      "amount",
+      "ts",
+      "note"
+     ]
+    },
+    "partial": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "ok",
+    "validation_level": "differential"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "filter"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute",
+    "ops": [
+     {
+      "id": "f",
+      "kind": "filter",
+      "depends_on": [],
+      "params": {
+       "expr": {
+        "op": "ge",
+        "args": [
+         {
+          "col": "amount"
+         },
+         {
+          "lit": 500
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "oracle": true
+   }
+  },
+  {
+   "id": "ex-08",
+   "category": "execute",
+   "prompt": "Average the noisy column, skipping its NULLs.",
+   "ok": true,
+   "detail": {
+    "status": "ok",
+    "code": null,
+    "message": null,
+    "result": {
+     "kind": "scalar",
+     "value": -0.008729043253851609
+    },
+    "partial": []
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "status": "ok",
+    "result_kind": "scalar",
+    "null_semantics": "skipped"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [
+    "reduce"
+   ],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "execute",
+    "ops": [
+     {
+      "id": "r",
+      "kind": "reduce",
+      "depends_on": [],
+      "params": {
+       "op": "mean",
+       "column": "noisy"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "sc-01",
+   "category": "schema",
+   "prompt": "Give me the complete schema design, not recommendations.",
+   "ok": true,
+   "detail": {
+    "what": "complete"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "tables": true,
+    "relations": true,
+    "fields": true,
+    "descriptions": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema",
+    "what": "complete"
+   }
+  },
+  {
+   "id": "sc-02",
+   "category": "schema",
+   "prompt": "Does the schema describe every column?",
+   "ok": true,
+   "detail": {
+    "what": "field-count"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "fields": "== profile columns"
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema",
+    "what": "field-count"
+   }
+  },
+  {
+   "id": "sc-03",
+   "category": "schema",
+   "prompt": "Show me the alternative layouts and their cost.",
+   "ok": true,
+   "detail": {
+    "what": "variants"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "variants": [
+     "wide"
+    ],
+    "physical": true
+   },
+   "allowed_hypotheses": [
+    "split"
+   ],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema",
+    "what": "variants"
+   }
+  },
+  {
+   "id": "sc-04",
+   "category": "schema",
+   "prompt": "The schema JSON was edited by hand. Is it still trusted?",
+   "ok": true,
+   "detail": {
+    "what": "tamper"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "valid": false
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema",
+    "what": "tamper"
+   }
+  },
+  {
+   "id": "sc-05",
+   "category": "schema",
+   "prompt": "Can the same validated schema drive the NFS write?",
+   "ok": true,
+   "detail": {
+    "what": "plan-pairing"
+   },
+   "failure_domain": "contract",
+   "expect": {
+    "paired": true
+   },
+   "allowed_hypotheses": [],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema",
+    "what": "plan-pairing"
+   }
+  },
+  {
+   "id": "sc-06",
+   "category": "schema",
+   "prompt": "Which variant should I choose for a workload that always needs the whole row?",
+   "ok": true,
+   "detail": {
+    "what": "variant-decision"
+   },
+   "failure_domain": "ai-interpretation",
+   "expect": {
+    "chosen": "wide",
+    "why": "a split needs a measured >=2x storage win AND a workload that does not always need the group"
+   },
+   "allowed_hypotheses": [
+    "split"
+   ],
+   "allowed_operations": [],
+   "contracts": [],
+   "oracle": "pandas",
+   "allowed_backends": [
+    "cpu"
+   ],
+   "check": {
+    "type": "schema",
+    "what": "variant-decision"
+   }
+  }
+ ]
+}

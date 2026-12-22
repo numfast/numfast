@@ -94,12 +94,16 @@ def check_no_internal_leak():
 #: - minus the five removed legacy stream aliases (NfsStream's four:
 #:   nfs_stream_build/open/read_block/plan; NfsZview's one:
 #:   nfs_zview_read_block) after the NFS v1 rebaseline.
+#: - AgentWorkflow's thirty-three aw_* (S26 AI-to-execution integration: the
+#:   protocol registry, the 13 operation handlers, the schema/spec/evidence
+#:   builders, the guards and the backend matrix; all declared in
+#:   AgentWorkflow.toml).
 #: Sum: 22 + 3 + 4 + 3 + 2 + 1 = 37; total measured 163 = 126 + 37 (155 before S14
 #: Block 2). The old 2026-12-08 note claimed a "+3 environment
 #: delta" - that was wrong: the three were Join's i64 aliases, a real
 #: public-surface change, not environment drift. The count is
 #: deterministic; do not re-introduce an "environment" excuse.
-ALIASES_ADDED = 37 + 14 - 5 + 15 + 12 + 15 + 21  # S21: +NfsSnapshot(14), -legacy(5); S22: +NfsCache(13) +format_info(1) +dictionary_body(1); S23: +StageCache(12); S24: +AdaptivePlanner(15); S25: +DataProfiler(7) +SchemaAdvisor(2) +EncodingAdvisor(6) +IngestPlanner(6)
+ALIASES_ADDED = 37 + 14 - 5 + 15 + 12 + 15 + 21 + 33  # S21: +NfsSnapshot(14), -legacy(5); S22: +NfsCache(13) +format_info(1) +dictionary_body(1); S23: +StageCache(12); S24: +AdaptivePlanner(15); S25: +DataProfiler(7) +SchemaAdvisor(2) +EncodingAdvisor(6) +IngestPlanner(6); S26: +AgentWorkflow(33)
 
 
 def check_alias_delta(before=ALIASES_BEFORE, expected=ALIASES_ADDED):

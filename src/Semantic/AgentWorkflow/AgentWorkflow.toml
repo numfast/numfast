@@ -1,0 +1,12 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "AgentWorkflow"
+version = "0.1.0"
+depends = ["Core", "IR", "Planner", "CPU", "GPU", "NFS", "NfsSnapshot", "NfsCache", "ColumnarIO", "TableExpr", "AdaptivePlanner", "DataProfiler", "SchemaAdvisor", "EncodingAdvisor", "IngestPlanner"]
+alias = ["aw_registry", "aw_protocol_schema", "aw_protocol_output_schema", "aw_mcp_tools", "aw_discover", "aw_profile_decision", "aw_recommend", "aw_plan_ingest", "aw_prepare", "aw_build_plan", "aw_explain", "aw_inspect_contract", "aw_backend_matrix", "aw_interpret_profile", "aw_schema_variants", "aw_compare_variants", "aw_validate", "aw_evidence_check", "aw_guard_json", "aw_guard_path", "aw_parse_json", "aw_versions", "aw_execute_task", "aw_lower_expression", "aw_apply_operations", "aw_planner_cost", "aw_source_choice", "aw_task_spec", "aw_task_spec_digest", "aw_schema_build", "aw_schema_validate", "aw_contract_index", "aw_evidence_build"]
+mods = ["aw_registry", "aw_protocol_schema", "aw_protocol_output_schema", "aw_mcp_tools", "aw_discover", "aw_profile_decision", "aw_recommend", "aw_plan_ingest", "aw_prepare", "aw_build_plan", "aw_explain", "aw_inspect_contract", "aw_backend_matrix", "aw_interpret_profile", "aw_schema_variants", "aw_compare_variants", "aw_validate", "aw_evidence_check", "aw_guard_json", "aw_guard_path", "aw_parse_json", "aw_versions", "aw_execute_task", "aw_lower_expression", "aw_apply_operations", "aw_planner_cost", "aw_source_choice", "aw_task_spec", "aw_task_spec_digest", "aw_schema_build", "aw_schema_validate", "aw_contract_index", "aw_evidence_build"]
+
+[metadata]
+description = "S26 AI-to-execution integration: one AI-facing JSON protocol over Data Intelligence, Ingest Plan, Logical Schema Artifact, Structured Task Specification, contract-aware execution on the existing Chain, AdaptivePlanner full-cost decisions and the Execution Evidence Report; deterministic and LLM-independent"
+level = "semantic"
+member = "provider"

@@ -1294,6 +1294,50 @@ def gpu_capabilities() -> dict[str, Any]:
     return app().gpu_capabilities()
 
 
+def agent_workflow(op: str, payload: dict[str, Any] | None = None) -> dict:
+    """One JSON operation of the S26 AI-facing workflow protocol.
+
+    The canonical interface for an external agent: ``agent_ops()`` lists the
+    operations with their formal input/output formats, and this function
+    dispatches one of them. Pure stages run in the AgentWorkflow Extension;
+    the stages that touch IO compose the same public adapters. No language
+    model is called and no operation falls back to NumPy/pandas -- the
+    pandas code in the workflow is an independent validation oracle only.
+
+    Parameters
+    ----------
+    op : str
+        One of ``discover``, ``profile``, ``recommend``, ``plan_ingest``,
+        ``prepare``, ``inspect_contract``, ``build_plan``, ``explain``,
+        ``execute``, ``validate``, ``report``, ``design_schema``,
+        ``compare_variants``.
+    payload : dict | None, optional
+        The operation's input (see ``agent_ops()``).
+
+    Returns
+    -------
+    dict
+        The operation's JSON output; a refusal is
+        ``{"status": "refused", "code": <NAMED>, ...}``.
+    """
+    with _IMPORT_LOCK:
+        from .adapters.agent_workflow import call as _c
+    return _c(get_kernel(), op, payload)
+
+
+def agent_ops() -> dict:
+    """The machine-readable S26 interface registry (operations + backends).
+
+    Each operation carries its summary, side effects and formal JSON
+    input/output schema. The registry is generated from the one protocol
+    table, so the Python API, the CLI and the MCP-compatible tool manifest
+    cannot drift.
+    """
+    with _IMPORT_LOCK:
+        from .adapters.agent_workflow import registry as _r
+    return _r(get_kernel())
+
+
 __all__ = [
     "__version__",
     "__version_source__",
@@ -1303,6 +1347,8 @@ __all__ = [
     "native_info",
     "app",
     "gpu_capabilities",
+    "agent_workflow",
+    "agent_ops",
     "from_numpy",
     "to_numpy",
     "from_pandas",

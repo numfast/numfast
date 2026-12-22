@@ -58,6 +58,7 @@ export class BrowserExecutor implements Executor {
   private readonly _pending = new Map<number, Pending>();
   private _capabilities: Capabilities | null = null;
   private _closed = false;
+  private _requests = 0;
   /** Table identity -> Worker handle (the Worker holds its own snapshot). */
   private readonly _tableIds = new WeakMap<Table, Promise<number>>();
   private readonly _releaseOnCollect =
@@ -105,8 +106,33 @@ export class BrowserExecutor implements Executor {
 
   get capabilities(): Capabilities | null { return this._capabilities; }
 
+  /** What this executor really is, from its own Worker handle and the
+   *  Worker's handshake -- never from a preset label. */
+  describe(): Record<string, unknown> {
+    const caps = this._capabilities;
+    const hasWorker = typeof Worker !== "undefined" &&
+      this._worker instanceof Worker;
+    return {
+      backend: caps?.backend ?? "unknown",
+      executor: "BrowserExecutor",
+      runtime: "browser-main",
+      is_worker: hasWorker,
+      worker_handle_is_real_worker: hasWorker,
+      worker: caps === null ? null : {
+        backend: caps.backend,
+        runtime: caps.runtime,
+        funcCount: caps.funcCount,
+        abiVersion: caps.abiVersion,
+        memoryBytes: caps.memoryBytes,
+        ops: caps.ops.length,
+      },
+      dispatch: { requests_sent: this._requests },
+    };
+  }
+
   private _send(req: RequestBody): Promise<unknown> {
     const id = this._nextId++;
+    this._requests += 1;
     const message = { ...req, id } as WorkerRequest;
     if (this._closed) {
       return Promise.reject(new RuntimeError("browser executor closed"));

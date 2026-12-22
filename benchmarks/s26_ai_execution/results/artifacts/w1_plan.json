@@ -1,0 +1,830 @@
+{
+ "plan_version": "ingest-plan-v1",
+ "profile_ref": {
+  "profile_version": "data-profile-v1",
+  "mode": "fast",
+  "exactness": "exact",
+  "rows_profiled": 5010,
+  "row_count": 5010,
+  "source": {
+   "kind": "csv",
+   "path": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\orders.csv",
+   "sha256": "0046154aa63837cd231298f8264627c5d24968052470609bd04749d2dfa13d5d",
+   "bytes": 229564
+  }
+ },
+ "workload": {
+  "predicates": [
+   "region"
+  ],
+  "groupby": [
+   "region"
+  ],
+  "repeated": true,
+  "joins": false,
+  "time_range": false,
+  "rolling": false,
+  "append": false,
+  "backend": "cpu"
+ },
+ "memory_mode": {
+  "mode": "fits-memory",
+  "why": "433863 resident bytes fit the 2147483648-byte budget: one pass, no block bookkeeping",
+  "resident_bytes": 433863,
+  "resident_basis": "one-pass-column-sum",
+  "budget_bytes": 2147483648
+ },
+ "storage_profile": {
+  "name": "repeated-analytics",
+  "knobs": {
+   "nfs_profile": "compact",
+   "codecs": [
+    "zstd"
+   ],
+   "page_bytes": 1048576,
+   "page_rows": null,
+   "block_rows": 131072,
+   "sort_key": [
+    "<filter columns>"
+   ],
+   "dictionary_code_type": "int32",
+   "offset_width": 4
+  },
+  "sort_key": [
+   "region",
+   "customer"
+  ],
+  "codec_fallback": null,
+  "codec_rule": "the codec is offered to the writer; a page keeps it only when it saves >= 64 bytes and 2%",
+  "decision": "measured-workload",
+  "why": "trait ['many_queries', 'selective_filters', 'groupby'] scores repeated-analytics at 8"
+ },
+ "fields": [
+  {
+   "source_column": "order_id",
+   "logical_type": "int32",
+   "physical_type": "int32",
+   "encoding": "plain",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "order_id",
+     "transform": "offset",
+     "status": "recommended",
+     "reversible": true,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "order_id",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "measure",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "4 bytes per value; the encoding advice's smallest candidate was 'frame-of-reference', the plan writes 'plain' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "rows*itemsize",
+    "encoding_advice_chosen": "frame-of-reference",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 20536,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 20040
+  },
+  {
+   "source_column": "customer",
+   "logical_type": "text",
+   "physical_type": "utf8",
+   "encoding": "offsets",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [],
+   "role": "category",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "raw UTF-8: one int32 offset per row plus the value bytes; the encoding advice's smallest candidate was 'dictionary', the plan writes 'offsets' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "exact",
+    "encoding_basis_algorithm": "offsets+bytes",
+    "encoding_advice_chosen": "dictionary",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 38733,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 56434
+  },
+  {
+   "source_column": "region",
+   "logical_type": "text",
+   "physical_type": "utf8",
+   "encoding": "offsets",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [],
+   "role": "category",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "raw UTF-8: one int32 offset per row plus the value bytes; the encoding advice's smallest candidate was 'dictionary', the plan writes 'offsets' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "exact",
+    "encoding_basis_algorithm": "offsets+bytes",
+    "encoding_advice_chosen": "dictionary",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 43113,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 65194
+  },
+  {
+   "source_column": "amount",
+   "logical_type": "float64",
+   "physical_type": "float64",
+   "encoding": "shuffled",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [
+    {
+     "column": "amount",
+     "transform": "offset",
+     "status": "rejected-without-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "amount",
+     "transform": "reduced-precision",
+     "status": "requires-tolerance",
+     "reversible": false,
+     "applied": false,
+     "why": "the numfast restore path does not invert storage transforms: writing one would change the value nf.open returns"
+    },
+    {
+     "column": "amount",
+     "transform": "normalization",
+     "status": "not-a-storage-transform",
+     "reversible": true,
+     "applied": false,
+     "why": "feature preparation is never applied by the storage advisor"
+    }
+   ],
+   "role": "measure",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "byte transpose before the codec",
+    "encoding_basis_accuracy": "estimate",
+    "encoding_basis_algorithm": "lane-split",
+    "encoding_advice_chosen": "shuffled",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 40576,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 40080
+  },
+  {
+   "source_column": "ts",
+   "logical_type": "text",
+   "physical_type": "utf8",
+   "encoding": "offsets",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "none",
+   "null_count": 0,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [],
+   "role": "identifier",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "raw UTF-8: one int32 offset per row plus the value bytes; the encoding advice's smallest candidate was 'dictionary', the plan writes 'offsets' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "exact",
+    "encoding_basis_algorithm": "offsets+bytes",
+    "encoding_advice_chosen": "dictionary",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 115726,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 210420
+  },
+  {
+   "source_column": "note",
+   "logical_type": "text",
+   "physical_type": "utf8",
+   "encoding": "offsets",
+   "compression": "zstd",
+   "compression_basis": "no trial measured the assigned codec(s) ['zstd']",
+   "null_strategy": "validity-bitmap",
+   "null_count": 296,
+   "dictionary": null,
+   "offsets_width": 4,
+   "chunk": {
+    "block_rows": 131072,
+    "page_rows": 4096,
+    "page_bytes": 1048576
+   },
+   "transforms": [],
+   "role": "category",
+   "provenance": {
+    "stat_source": "data-profile",
+    "accuracy": "exact",
+    "confidence": 1.0,
+    "encoding_basis": "raw UTF-8: one int32 offset per row plus the value bytes; the encoding advice's smallest candidate was 'dictionary', the plan writes 'offsets' because that is what the writer can produce for this type",
+    "encoding_basis_accuracy": "exact",
+    "encoding_basis_algorithm": "offsets+bytes",
+    "encoding_advice_chosen": "dictionary",
+    "dictionary_bytes": 0
+   },
+   "expected_disk_bytes": 31677,
+   "expected_disk_codec_bytes": null,
+   "expected_disk_basis": "uncompressed: no trial measured the assigned codec(s) ['zstd']",
+   "expected_memory_bytes": 41695
+  }
+ ],
+ "totals": {
+  "fields": 6,
+  "expected_disk_bytes": 290361,
+  "expected_disk_basis": "uncompressed encoding estimates (the codec is not priced per column)",
+  "expected_disk_codec_bytes": null,
+  "expected_disk_codec_basis": null,
+  "expected_memory_bytes": 433863,
+  "raw_bytes_est": 206598,
+  "ratio": 0.7115,
+  "ratio_with_codec": null
+ },
+ "tolerance": null,
+ "alternatives": [
+  {
+   "profile": "compact-storage",
+   "why": "storage and transfer bound: per-page encoding plus measured compression",
+   "tradeoffs": [
+    "slowest ingest (encode + compress)",
+    "smallest files",
+    "extra CPU on every read (decompress)"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "fast-ingest",
+   "why": "write once, read rarely: no encoding pass, no codec, pages are memory-mappable and zero-copy on little-endian hosts",
+   "tradeoffs": [
+    "largest files (no compression)",
+    "slowest cold scans (no codec)",
+    "fastest ingest, lowest ingest CPU"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "mixed",
+   "why": "both ingest and repeated reads matter: compression on, no sort, medium blocks",
+   "tradeoffs": [
+    "no workload-specific clustering",
+    "balanced write/read cost"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "repeated-analytics",
+   "why": "many queries over the same data: cluster rows by the filter columns, keep blocks small enough for selective reads, keep pages compressed",
+   "tradeoffs": [
+    "one sort at ingest",
+    "slightly slower writes",
+    "best selective-read behaviour"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  },
+  {
+   "profile": "time-series",
+   "why": "time-range filters and rolling/EWM windows: sort by time, one block per time chunk, delta-friendly monotonic columns",
+   "tradeoffs": [
+    "writes in time order required (or one sort)",
+    "blocks align to time chunks, not to entities"
+   ],
+   "measured_bytes": null,
+   "measured_variant": null,
+   "measured": false
+  }
+ ],
+ "decision": {
+  "chosen": "repeated-analytics",
+  "kind": "measured-workload",
+  "why": "trait ['many_queries', 'selective_filters', 'groupby'] scores repeated-analytics at 8",
+  "measured_best": {},
+  "note": "no trials were run: no measured optimum"
+ },
+ "digest": "2247ecb03a03670ba572a1e51f2f307ff021dd39d6c920dad346e60b65beffd6",
+ "validation": {
+  "valid": true,
+  "errors": [],
+  "warnings": [],
+  "checks": [
+   {
+    "check": "plan-version",
+    "ok": true,
+    "why": "plan_version is 'ingest-plan-v1', expected 'ingest-plan-v1'",
+    "level": "info"
+   },
+   {
+    "check": "fields-present",
+    "ok": true,
+    "why": "6 field(s)",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:order_id",
+    "ok": true,
+    "why": "logical 'int32' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:order_id",
+    "ok": true,
+    "why": "physical 'int32' allowed for 'int32': ['int32']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:order_id",
+    "ok": true,
+    "why": "encoding 'plain' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:order_id",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:order_id",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:order_id",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:order_id",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:order_id",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:order_id:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:order_id:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:order_id",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:customer",
+    "ok": true,
+    "why": "logical 'text' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:customer",
+    "ok": true,
+    "why": "physical 'utf8' allowed for 'text': ['dictionary', 'utf8']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:customer",
+    "ok": true,
+    "why": "encoding 'offsets' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:customer",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:customer",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:customer",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:customer",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:customer",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:customer",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:region",
+    "ok": true,
+    "why": "logical 'text' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:region",
+    "ok": true,
+    "why": "physical 'utf8' allowed for 'text': ['dictionary', 'utf8']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:region",
+    "ok": true,
+    "why": "encoding 'offsets' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:region",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:region",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:region",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:region",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:region",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:region",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:amount",
+    "ok": true,
+    "why": "logical 'float64' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:amount",
+    "ok": true,
+    "why": "physical 'float64' allowed for 'float64': ['float64']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:amount",
+    "ok": true,
+    "why": "encoding 'shuffled' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:amount",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:amount",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:amount",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:amount",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:amount",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:amount:offset",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:amount:reduced-precision",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "transform-not-applied:amount:normalization",
+    "ok": true,
+    "why": "transforms are advisory: the restore path does not invert them",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:amount",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:ts",
+    "ok": true,
+    "why": "logical 'text' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:ts",
+    "ok": true,
+    "why": "physical 'utf8' allowed for 'text': ['dictionary', 'utf8']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:ts",
+    "ok": true,
+    "why": "encoding 'offsets' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:ts",
+    "ok": true,
+    "why": "0 null(s): strategy 'none', expected 'none'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:ts",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:ts",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:ts",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:ts",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:ts",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "logical-type:note",
+    "ok": true,
+    "why": "logical 'text' is in the NFS v1 registry",
+    "level": "info"
+   },
+   {
+    "check": "physical-for-logical:note",
+    "ok": true,
+    "why": "physical 'utf8' allowed for 'text': ['dictionary', 'utf8']",
+    "level": "info"
+   },
+   {
+    "check": "encoding:note",
+    "ok": true,
+    "why": "encoding 'offsets' is a NFS v1 page encoding",
+    "level": "info"
+   },
+   {
+    "check": "null-strategy:note",
+    "ok": true,
+    "why": "296 null(s): strategy 'validity-bitmap', expected 'validity-bitmap'",
+    "level": "info"
+   },
+   {
+    "check": "offsets-width:note",
+    "ok": true,
+    "why": "offsets_width 4 is 4 or 8",
+    "level": "info"
+   },
+   {
+    "check": "chunk-block_rows:note",
+    "ok": true,
+    "why": "block_rows=131072 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page_rows:note",
+    "ok": true,
+    "why": "page_rows=4096 (None means the writer default)",
+    "level": "info"
+   },
+   {
+    "check": "chunk-page-bytes:note",
+    "ok": true,
+    "why": "page_bytes=1048576",
+    "level": "info"
+   },
+   {
+    "check": "expected-bytes:note",
+    "ok": true,
+    "why": "expected disk/memory are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "unique-column-names",
+    "ok": true,
+    "why": "no source column appears twice",
+    "level": "info"
+   },
+   {
+    "check": "chunk-consistent",
+    "ok": true,
+    "why": "every field records the same chunk parameters execution will use",
+    "level": "info"
+   },
+   {
+    "check": "totals-non-negative",
+    "ok": true,
+    "why": "plan totals are non-negative",
+    "level": "info"
+   },
+   {
+    "check": "totals-sum",
+    "ok": true,
+    "why": "the plan total equals the field sum",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:order_id",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:customer",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:region",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:amount",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:ts",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "codec-available:note",
+    "ok": true,
+    "why": "codec 'zstd' is available in this process",
+    "level": "info"
+   },
+   {
+    "check": "digest-matches",
+    "ok": true,
+    "why": "the canonical plan digest recomputes to the recorded value",
+    "level": "info"
+   },
+   {
+    "check": "alternatives-listed",
+    "ok": true,
+    "why": "5 storage alternative(s) recorded",
+    "level": "warning"
+   }
+  ],
+  "checked": 73
+ }
+}

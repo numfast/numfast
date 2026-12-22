@@ -292,9 +292,15 @@ def open_file(kernel, path, columns=None, rows=None, mmap=True,
         a["nfs_snapshot_close"](handle)
     obj = _obj_from_result(kernel, res)
     # Observability hook for benchmarks/diagnostics: exact page copy
-    # accounting of THIS read (zero-copy vs materialized bytes).
+    # accounting of THIS read (zero-copy vs materialized bytes) and the
+    # file's own metadata (used for identity binding by the agent workflow).
     try:
         obj._nfs_stats = info["stats"]
+        obj._nfs_info = {"path": info["path"], "metadata": info["metadata"],
+                         "row_count": info["row_count"],
+                         "file_bytes": info["file_bytes"],
+                         "profile": info["profile"],
+                         "columns": info["columns"]}
     except AttributeError:
         pass
     return obj

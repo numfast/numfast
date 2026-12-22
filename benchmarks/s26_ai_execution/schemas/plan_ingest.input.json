@@ -1,0 +1,42 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/plan_ingest/input",
+ "title": "numfast plan_ingest input",
+ "description": "Assemble, validate and explain the Ingest Plan from a profile and the advice (no write).",
+ "type": "object",
+ "required": [
+  "profile"
+ ],
+ "properties": {
+  "profile": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "schema_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "encoding_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "numeric_advice": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "workload": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "storage_profile": {
+   "type": "string"
+  },
+  "trials": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "tolerance": {
+   "type": "number"
+  }
+ }
+}

@@ -83,6 +83,39 @@ out = (nf.from_pandas(df).query()
        .compile())
 ```
 
+### From an unknown file to a checked result (S26)
+
+When the task starts from an unfamiliar source and must end in a checked
+result, use the one protocol instead of stitching stages by hand:
+
+```python
+reg = nf.agent_ops()             # 13 operations + their JSON schemas
+disc = nf.agent_workflow("discover", {"source": "x.csv",
+                                     "allowed_roots": ["C:/data"]})
+prof = nf.agent_workflow("profile", {"source": "x.csv",
+                                    "schema": disc["proposed_schema"],
+                                    "allowed_roots": ["C:/data"]})
+rec = nf.agent_workflow("recommend", {"profile": prof["profile"]})
+pl = nf.agent_workflow("plan_ingest", {"profile": prof["profile"],
+                                      "schema_advice": rec["schema_advice"],
+                                      "encoding_advice": rec["encoding_advice"],
+                                      "numeric_advice": rec["numeric_advice"]})
+prep = nf.agent_workflow("prepare", {
+    "plan": pl["plan"], "out_path": "C:/data/x.nfs",
+    "source": "C:/data/x.csv", "format": "csv",
+    "allowed_roots": ["C:/data"],
+    "profile_id": prof["profile_id"], "profile": prof["profile"]})
+# the spec binds prep["dataset_id"], the profile/schema/plan ids ...
+out = nf.agent_workflow("execute", {"task_spec": spec})
+nf.agent_workflow("report", {"evidence": out["evidence"]})
+```
+
+`allowed_roots` is the caller's path policy: a path inside the payload is
+never its own boundary. `execute` refuses by name when the specification's
+identifiers do not match the dataset that was loaded or its recorded
+provenance, before computing and before writing anything. A refusal is
+`{"status": "refused", "code": <NAMED>, ...}`.
+
 ## Numeric dtype rules (read before mixing int and float)
 
 NumFast arithmetic keeps the **left operand's dtype**: the

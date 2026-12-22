@@ -1,0 +1,71 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "numfast://s26/prepare/input",
+ "title": "numfast prepare input",
+ "description": "Execute a VALIDATED Ingest Plan into an NFS v1 file and prove the exact round trip; then register the dataset in the persistent cache.",
+ "type": "object",
+ "required": [
+  "plan",
+  "out_path"
+ ],
+ "properties": {
+  "plan": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "schema_artifact": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "out_path": {
+   "type": "string"
+  },
+  "records": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "source": {
+   "type": "string"
+  },
+  "format": {
+   "type": "string"
+  },
+  "schema": {
+   "type": "object"
+  },
+  "cache_dir": {
+   "type": "string"
+  },
+  "register_cache": {
+   "type": "boolean",
+   "default": true
+  },
+  "sort": {
+   "type": "boolean",
+   "default": true
+  },
+  "profile_id": {
+   "type": "string",
+   "description": "the Data Profile identity the plan was built from; recorded in the dataset provenance"
+  },
+  "profile": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "rows": {
+   "type": "integer"
+  },
+  "allowed_roots": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "caller path policy; the spec's roots are also enforced"
+  },
+  "overwrite": {
+   "type": "boolean",
+   "default": false,
+   "description": "an existing target is refused unless this is explicitly true"
+  }
+ }
+}

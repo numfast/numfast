@@ -1,0 +1,402 @@
+{
+ "stage": "S26",
+ "kind": "W3-numeric",
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "source": {
+  "csv": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\numeric.csv",
+  "rows": 8000,
+  "columns": [
+   "big",
+   "decimals",
+   "noisy",
+   "mono",
+   "small",
+   "ratio"
+  ]
+ },
+ "stages": {
+  "profile_fast": {
+   "exactness": "sampled",
+   "mode": "fast",
+   "counts": {
+    "facts": 0,
+    "estimates": 96,
+    "unknowns": 0,
+    "hypotheses": 0
+   }
+  },
+  "profile_full": {
+   "exactness": "exact",
+   "mode": "full",
+   "counts": {
+    "facts": 96,
+    "estimates": 0,
+    "unknowns": 0,
+    "hypotheses": 0
+   }
+  },
+  "numeric_advice": {
+   "columns": 6,
+   "transforms": [
+    {
+     "column": "big",
+     "transform": "offset",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-beneficial"
+    },
+    {
+     "column": "big",
+     "transform": "delta",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "recommended"
+    },
+    {
+     "column": "big",
+     "transform": "normalization",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-a-storage-transform"
+    },
+    {
+     "column": "decimals",
+     "transform": "offset",
+     "reversible": false,
+     "requires_tolerance": true,
+     "status": "rejected-without-tolerance"
+    },
+    {
+     "column": "decimals",
+     "transform": "reduced-precision",
+     "reversible": false,
+     "requires_tolerance": true,
+     "status": "requires-tolerance"
+    },
+    {
+     "column": "decimals",
+     "transform": "normalization",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-a-storage-transform"
+    },
+    {
+     "column": "noisy",
+     "transform": "offset",
+     "reversible": false,
+     "requires_tolerance": true,
+     "status": "rejected-without-tolerance"
+    },
+    {
+     "column": "noisy",
+     "transform": "reduced-precision",
+     "reversible": false,
+     "requires_tolerance": true,
+     "status": "requires-tolerance"
+    },
+    {
+     "column": "noisy",
+     "transform": "normalization",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-a-storage-transform"
+    },
+    {
+     "column": "mono",
+     "transform": "offset",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "recommended"
+    },
+    {
+     "column": "mono",
+     "transform": "delta",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "recommended"
+    },
+    {
+     "column": "mono",
+     "transform": "normalization",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-a-storage-transform"
+    },
+    {
+     "column": "small",
+     "transform": "offset",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "recommended"
+    },
+    {
+     "column": "small",
+     "transform": "normalization",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-a-storage-transform"
+    },
+    {
+     "column": "ratio",
+     "transform": "offset",
+     "reversible": false,
+     "requires_tolerance": true,
+     "status": "rejected-without-tolerance"
+    },
+    {
+     "column": "ratio",
+     "transform": "reduced-precision",
+     "reversible": false,
+     "requires_tolerance": true,
+     "status": "requires-tolerance"
+    },
+    {
+     "column": "ratio",
+     "transform": "normalization",
+     "reversible": true,
+     "requires_tolerance": false,
+     "status": "not-a-storage-transform"
+    }
+   ],
+   "admissible_now": [
+    "offset",
+    "delta",
+    "normalization",
+    "normalization",
+    "normalization",
+    "offset",
+    "delta",
+    "normalization",
+    "offset",
+    "normalization",
+    "normalization"
+   ],
+   "blocked_by_precision": [
+    "offset",
+    "reduced-precision",
+    "offset",
+    "reduced-precision",
+    "offset",
+    "reduced-precision"
+   ]
+  },
+  "plan": {
+   "plan_id": "sha256:8ea11b92f565e09dd8648b2c0b03787085337ca28f40e8c6fe748e801983eca4",
+   "storage_profile": "repeated-analytics"
+  },
+  "schema": {
+   "schema_id": "sha256:2e1dcb79cb56779e92149904c33152b2f82389e6c66835cf16f193472041e8b9"
+  },
+  "planner": {
+   "chosen": "prepared-nfs",
+   "reason": "prepared-nfs is the simplest working path",
+   "ranked": [
+    {
+     "option": "recompute",
+     "total_ms": 1.0,
+     "complete": false,
+     "basis": "incomplete"
+    },
+    {
+     "option": "memory-source",
+     "total_ms": 804.6974999991362,
+     "complete": false,
+     "basis": "incomplete"
+    },
+    {
+     "option": "prepared-nfs",
+     "total_ms": 2103.0,
+     "complete": false,
+     "basis": "incomplete"
+    }
+   ],
+   "labels": {
+    "measured": "the exact size was measured",
+    "interpolated": "inside the measured span, between points",
+    "extrapolated": "outside the measured span: low-confidence label, never a certainty",
+    "unknown": "never measured: not zero and never enabling a win"
+   },
+   "backend": {
+    "operation": "open_dataset",
+    "chosen": "cpu",
+    "status": "SUPPORTED",
+    "eligible": [
+     "cpu"
+    ],
+    "rejected": [],
+    "reason": "cpu is SUPPORTED"
+   }
+  },
+  "primitive_backend": {
+   "backend": "cpu",
+   "ms": 5.303699999785749,
+   "rows": 2000000
+  },
+  "execute": {
+   "result": {
+    "kind": "table",
+    "rows": 100,
+    "columns": [
+     "small",
+     "decimals.mean",
+     "decimals.sum",
+     "ratio_scaled.mean",
+     "noisy.mean"
+    ]
+   },
+   "validation": {
+    "structural": {
+     "ran": true,
+     "passed": true,
+     "detail": "shape and schema are valid"
+    },
+    "contract": {
+     "ran": true,
+     "passed": true,
+     "detail": "postconditions (columns, row invariants) hold"
+    },
+    "differential": {
+     "ran": true,
+     "passed": true,
+     "detail": "the independent pandas implementation agrees"
+    },
+    "property": {
+     "ran": true,
+     "passed": true,
+     "detail": [
+      {
+       "name": "group-keys-unique",
+       "ran": true,
+       "passed": true,
+       "detail": "duplicate keys: 0"
+      }
+     ]
+    },
+    "formal_proof": {
+     "claimed": false,
+     "why": "ordinary testing is not a formal proof"
+    },
+    "level": "differential",
+    "confirmed": true,
+    "statement": "an independent oracle ran and passed"
+   },
+   "checksum": {
+    "algorithm": "sha256",
+    "digest": "sha256:76340df3f5607eaaf93ef03f02c5acf625d361d7b1491e22d50d03f2c2dd9739",
+    "exact": true
+   }
+  }
+ },
+ "timings_ms": {
+  "profile_fast_ms": 651.4819000003627,
+  "profile_full_ms": 801.6974999991362,
+  "execute_ms": 159.09409999949276
+ },
+ "checks": [
+  {
+   "check": "fast-profile-is-sampled",
+   "ok": true,
+   "detail": "sampled"
+  },
+  {
+   "check": "fast-is-not-presented-as-full",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "full-profile-is-exact",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "full-was-explicit",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "transforms-are-advisory",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "lossy-needs-a-tolerance",
+   "ok": true,
+   "detail": [
+    "offset",
+    "reduced-precision",
+    "offset",
+    "reduced-precision",
+    "offset",
+    "reduced-precision"
+   ]
+  },
+  {
+   "check": "tolerance-changes-admissibility",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "plan-valid",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "schema-artifact-valid",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "roundtrip-exact",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "task-spec-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "gpu-bringup-is-priced",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "primitive-backend-recorded",
+   "ok": true,
+   "detail": {
+    "backend": "cpu",
+    "ms": 5.303699999785749
+   }
+  },
+  {
+   "check": "execution-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "differential-passed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "numerical-error-within-tolerance",
+   "ok": true,
+   "detail": {
+    "engine": -0.41770500000000027,
+    "numpy": -0.41770500000000005,
+    "abs_err": 2.220446049250313e-16
+   }
+  }
+ ],
+ "ok": true,
+ "reproduce": "python w3_numeric.py"
+}

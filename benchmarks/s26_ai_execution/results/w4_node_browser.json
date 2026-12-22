@@ -1,0 +1,322 @@
+{
+ "stage": "S26",
+ "kind": "W4-node",
+ "env": {
+  "platform": "Windows-11-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "python": "3.14.6",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "numfast": "0.3.0",
+  "node": "v26.4.0"
+ },
+ "nl_request": "On the orders file, keep rows with amount above 100, add a column amount2 = amount * 2, and summarise per region: amount sum/count/mean and amount2 max.",
+ "interpretation": {
+  "declared_query": {
+   "filter": {
+    "column": "amount",
+    "op": "gt",
+    "value": 100
+   },
+   "derives": [
+    {
+     "name": "amount2",
+     "column": "amount",
+     "op": "mul",
+     "value": 2
+    }
+   ],
+   "group": {
+    "key": "region",
+    "aggs": {
+     "amount": [
+      "sum",
+      "count",
+      "mean"
+     ],
+     "amount2": [
+      "max"
+     ]
+    }
+   }
+  },
+  "by": "deterministic mapping, no LLM called"
+ },
+ "source": {
+  "csv": "C:\\App\\numfast\\numfast\\benchmarks\\s26_ai_execution\\fixtures\\orders.csv",
+  "rows": 5010
+ },
+ "pipeline": {
+  "discover": "discover",
+  "profile_id": "sha256:59f47db94b6218b49ef0ae0cad0a95813b6fa3d2f1a881c7396574d49110f8fc",
+  "plan_id": "sha256:e2d67850300703e27326d903f60019e5e2bc1221bd455d678bdcf09cb7272774",
+  "schema_id": "sha256:3018cf275f55786a6bedec9606823241c531bad9b384c695716c31d6e056676e",
+  "nfs": {
+   "path": "c:\\users\\mikech\\appdata\\local\\temp\\opencode\\s26\\w4\\orders.nfs",
+   "bytes": 93305,
+   "sha256": "3866ff8b51f2226e904576c3a63d10b347fd8b3d94b20ec343ecd60457a4fe12",
+   "identity_basis": "content hash after the exact round trip"
+  }
+ },
+ "node": {
+  "runtime": "@numfast/core 0.1.0 on @numfast/kernels 0.3.0",
+  "backend": {
+   "backend": "wasm",
+   "executor": "WasmExecutor",
+   "runtime": "node",
+   "is_worker": false,
+   "wasm": {
+    "abi_version": 1,
+    "function_exports": 213,
+    "memory_bytes": 2228224,
+    "memory_is_webassembly": true
+   },
+   "dispatch": {
+    "kernel_calls": 49,
+    "distinct_kernels": 16,
+    "trace": [
+     "nf_all_valid",
+     "nf_cast_i32_i64",
+     "nf_cast_i64_i32",
+     "nf_compare_scalar_f64",
+     "nf_gather_f64",
+     "nf_gather_i32",
+     "nf_group_accum_f64",
+     "nf_group_id_sorted_i64",
+     "nf_group_mean_f64",
+     "nf_map_scalar_f64",
+     "nf_mask_and",
+     "nf_select_count",
+     "nf_select_scatter_f64",
+     "nf_select_scatter_i32",
+     "nf_select_scatter_u8",
+     "nf_sort_perm_i32"
+    ]
+   }
+  },
+  "executorIsWorker": false,
+  "backend_negative_control": {
+   "expected": "browser-worker",
+   "observed": "wasm",
+   "match": false,
+   "source": "a.executor.describe() in this process"
+  },
+  "table_ms": 6.686200000345707,
+  "query_ms": 11.802700001746416,
+  "result_sha256": "084c7f2c4b2014d7b5a47d99094b5fed50d4cdfa78129a1d570a198a821f397d",
+  "result": {
+   "names": [
+    "region",
+    "amount.sum",
+    "amount.count",
+    "amount.mean",
+    "amount2.max"
+   ],
+   "columns": {
+    "region": [
+     "east",
+     "north",
+     "south",
+     "west"
+    ],
+    "amount.sum": [
+     574841.4799999989,
+     646220.0800000004,
+     614388.4099999999,
+     641955.32
+    ],
+    "amount.count": [
+     1081,
+     1149,
+     1134,
+     1155
+    ],
+    "amount.mean": [
+     531.7682516188704,
+     562.4195648389908,
+     541.788721340388,
+     555.8054718614718
+    ],
+    "amount2.max": [
+     1999.04,
+     1999.72,
+     1997.78,
+     1999.96
+    ]
+   }
+  },
+  "versions": {
+   "node": "v26.4.0",
+   "core": "0.1.0",
+   "kernels": "0.3.0"
+  }
+ },
+ "oracle": {
+  "region": [
+   "east",
+   "north",
+   "south",
+   "west"
+  ],
+  "amount.sum": [
+   574841.48,
+   646220.08,
+   614388.41,
+   641955.32
+  ],
+  "amount.count": [
+   1081,
+   1149,
+   1134,
+   1155
+  ],
+  "amount.mean": [
+   531.7682516188714,
+   562.4195648389904,
+   541.7887213403881,
+   555.8054718614718
+  ],
+  "amount2.max": [
+   1999.04,
+   1999.72,
+   1997.78,
+   1999.96
+  ]
+ },
+ "comparison": {
+  "region": {
+   "same": true
+  },
+  "amount.sum": {
+   "max_abs_err": 1.0477378964424133e-09,
+   "tolerance": 0.00064622108
+  },
+  "amount.count": {
+   "same": true
+  },
+  "amount.mean": {
+   "max_abs_err": 1.0231815394945443e-12,
+   "tolerance": 5.634195648389904e-07
+  },
+  "amount2.max": {
+   "max_abs_err": 0.0,
+   "tolerance": 2.00096e-06
+  }
+ },
+ "timings_ms": {
+  "preflight_ms": 1047.6761999998416,
+  "node_ms": 225.10200000033365
+ },
+ "checks": [
+  {
+   "check": "ts-runtime-available",
+   "ok": true,
+   "detail": {
+    "rebuilt": false,
+    "dist": "C:\\App\\numfast\\numfast\\numfast-native\\ts-relational\\dist"
+   }
+  },
+  {
+   "check": "ingest-roundtrip-exact",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "node-runner-ok",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "node-compute-is-wasm",
+   "ok": true,
+   "detail": {
+    "backend": "wasm",
+    "executor": "WasmExecutor",
+    "runtime": "node",
+    "is_worker": false,
+    "wasm": {
+     "abi_version": 1,
+     "function_exports": 213,
+     "memory_bytes": 2228224,
+     "memory_is_webassembly": true
+    },
+    "dispatch": {
+     "kernel_calls": 49,
+     "distinct_kernels": 16,
+     "trace": [
+      "nf_all_valid",
+      "nf_cast_i32_i64",
+      "nf_cast_i64_i32",
+      "nf_compare_scalar_f64",
+      "nf_gather_f64",
+      "nf_gather_i32",
+      "nf_group_accum_f64",
+      "nf_group_id_sorted_i64",
+      "nf_group_mean_f64",
+      "nf_map_scalar_f64",
+      "nf_mask_and",
+      "nf_select_count",
+      "nf_select_scatter_f64",
+      "nf_select_scatter_i32",
+      "nf_select_scatter_u8",
+      "nf_sort_perm_i32"
+     ]
+    }
+   }
+  },
+  {
+   "check": "swapped-backend-is-detected",
+   "ok": true,
+   "detail": {
+    "exit": 3,
+    "check": {
+     "expected": "browser-worker",
+     "observed": "wasm",
+     "match": false,
+     "source": "a.executor.describe() in this process"
+    },
+    "stderr": "BACKEND MISMATCH detected: expected browser-worker, observed wasm"
+   }
+  },
+  {
+   "check": "independent-python-oracle",
+   "ok": true,
+   "detail": {
+    "region": {
+     "same": true
+    },
+    "amount.sum": {
+     "max_abs_err": 1.0477378964424133e-09,
+     "tolerance": 0.00064622108
+    },
+    "amount.count": {
+     "same": true
+    },
+    "amount.mean": {
+     "max_abs_err": 1.0231815394945443e-12,
+     "tolerance": 5.634195648389904e-07
+    },
+    "amount2.max": {
+     "max_abs_err": 0.0,
+     "tolerance": 2.00096e-06
+    }
+   }
+  },
+  {
+   "check": "rows-match",
+   "ok": true,
+   "detail": {
+    "node": 4,
+    "oracle": 4
+   }
+  }
+ ],
+ "limitations": [
+  "Node computes from the exported logical fixture, not from NFS v1: the NFS reader is a Python-runtime component.",
+  "This is Node/WASM (WasmExecutor, is_worker=false). The Browser Worker is a different backend and is covered by W5, not here.",
+  "The Node result is checked by an independent pandas oracle; that is differential testing, not a formal proof."
+ ],
+ "ok": true,
+ "reproduce": "python w4_node_browser.py"
+}

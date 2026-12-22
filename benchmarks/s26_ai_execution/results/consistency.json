@@ -1,0 +1,191 @@
+{
+ "stage": "S26",
+ "kind": "consistency",
+ "checks": [
+  {
+   "check": "schemas-generated-for-every-operation",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "mcp-tools-match-registry",
+   "ok": true,
+   "detail": {
+    "mcp": 13,
+    "ops": 13
+   }
+  },
+  {
+   "check": "extension-handlers-exist",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "manifest-aliases-loaded",
+   "ok": true,
+   "detail": {
+    "declared": 33,
+    "loaded": 33,
+    "missing": []
+   }
+  },
+  {
+   "check": "contract-ids-unique",
+   "ok": true,
+   "detail": [
+    "numfast.open_dataset.v1",
+    "numfast.filter.v1",
+    "numfast.derive.v1",
+    "numfast.group.v1",
+    "numfast.reduce.v1",
+    "numfast.sort.v1",
+    "numfast.limit.v1"
+   ]
+  },
+  {
+   "check": "contract-backend-vocabulary",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "every-contract-bound-to-a-kind",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "public-contracts-consistent",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "s26-and-public-ids-do-not-collide",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "every-operation-documented",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "no-phantom-operations",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "skill-names-the-interface",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "skill-operations-are-real",
+   "ok": true,
+   "detail": [
+    "build_plan",
+    "design_schema",
+    "discover",
+    "execute",
+    "plan_ingest",
+    "prepare",
+    "profile",
+    "recommend",
+    "report",
+    "validate"
+   ]
+  },
+  {
+   "check": "eval-at-least-50",
+   "ok": true,
+   "detail": 54
+  },
+  {
+   "check": "eval-ids-unique",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "eval-references-are-real",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "eval-three-ai-arms-unconfirmed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "w1_tabular-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w2_time_series-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w3_numeric-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w4_node_browser-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w5_browser_worker-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w6_schema_variants-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w1_evidence-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w2_evidence-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w3_evidence-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w5-embedded-evidence-valid",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w5-is-browser-worker-not-node-wasm",
+   "ok": true,
+   "detail": {
+    "browser_worker": true,
+    "node_wasm": false
+   }
+  },
+  {
+   "check": "w6-compares-logical-with-logical",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "w6-keeps-wide-unless-measured-win",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "results-are-strict-json",
+   "ok": true,
+   "detail": []
+  }
+ ],
+ "ok": true
+}

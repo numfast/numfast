@@ -1,0 +1,127 @@
+{
+ "stage": "S26",
+ "kind": "acceptance-replay",
+ "checks": [
+  {
+   "check": "w1_tabular-result-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w2_time_series-result-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w3_numeric-result-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w4_node_browser-result-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w5_browser_worker-result-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w6_schema_variants-result-ok",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "ai-eval-conformance-ok",
+   "ok": true,
+   "detail": {
+    "passed": 54,
+    "tasks": 54
+   }
+  },
+  {
+   "check": "ai-eval-arms-unconfirmed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "consistency-ok",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "check": "w1-replay-same-checksum",
+   "ok": true,
+   "detail": {
+    "checksum": "sha256:b990861fe4b0847262ae2ec7a72e17180564992aa04f28d933222a0f8fe2b151",
+    "saved": "sha256:b990861fe4b0847262ae2ec7a72e17180564992aa04f28d933222a0f8fe2b151"
+   }
+  },
+  {
+   "check": "w1-saved-plan-pairs-with-saved-schema",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w2-replay-same-checksum",
+   "ok": true,
+   "detail": {
+    "checksum": "sha256:cbd0a957b9f006aa9c27ba9c0c8e4634cad4d80466ff12fda953a9ffc10b5ff0",
+    "saved": "sha256:cbd0a957b9f006aa9c27ba9c0c8e4634cad4d80466ff12fda953a9ffc10b5ff0",
+    "cache": {
+     "jobs_before": 18,
+     "jobs_after": 8,
+     "jobs_skipped": 10,
+     "stages": 13,
+     "hits": 5,
+     "misses": 0,
+     "not_cached": 8,
+     "injected": 5
+    }
+   }
+  },
+  {
+   "check": "w3-replay-same-checksum",
+   "ok": true,
+   "detail": {
+    "checksum": "sha256:76340df3f5607eaaf93ef03f02c5acf625d361d7b1491e22d50d03f2c2dd9739",
+    "saved": "sha256:76340df3f5607eaaf93ef03f02c5acf625d361d7b1491e22d50d03f2c2dd9739"
+   }
+  },
+  {
+   "check": "w3-saved-plan-pairs-with-saved-schema",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "check": "w4-node-replay-same-result",
+   "ok": true,
+   "detail": {
+    "first": "084c7f2c4b2014d7b5a47d99094b5fed50d4cdfa78129a1d570a198a821f397d",
+    "again": "084c7f2c4b2014d7b5a47d99094b5fed50d4cdfa78129a1d570a198a821f397d"
+   }
+  },
+  {
+   "check": "w5-browser-replay-same-result",
+   "ok": true,
+   "detail": {
+    "same_columns": true,
+    "worker_runtime": "browser-worker",
+    "is_worker": true,
+    "stderr": ""
+   }
+  },
+  {
+   "check": "persistent-cache-has-entries",
+   "ok": true,
+   "detail": {
+    "entries": [],
+    "entry_count": 7,
+    "total_bytes": 693143
+   }
+  }
+ ],
+ "ok": true,
+ "reproduce": "python run_all.py && python check.py"
+}
