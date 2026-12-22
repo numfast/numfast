@@ -1,0 +1,133 @@
+{
+ "adaptive": {
+  "budget": {
+   "admissible": true,
+   "disk_max_bytes": null,
+   "note": "estimated working set, not measured RSS",
+   "ram_bytes": null,
+   "ram_estimate_bytes": 0,
+   "ram_fits": true
+  },
+  "horizon": 1,
+  "profile": {
+   "age_days": 0.78,
+   "categories": {
+    "block": 1,
+    "cache": 2,
+    "op": 8,
+    "source": 4
+   },
+   "entries": 15,
+   "generated": "2026-12-21T00:00:00+00:00",
+   "hardware": {
+    "cpu": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+    "machine": "AMD64",
+    "numpy": "2.5.1",
+    "pandas": "3.0.3",
+    "platform": "Windows-11-10.0.26100-SP0",
+    "python": "3.14.6"
+   },
+   "known": true,
+   "model_version": "s24-measured-v1",
+   "numfast_version": "0.3.0",
+   "path": "C:\\App\\numfast\\numfast\\src\\Semantic\\AdaptivePlanner\\_lib\\profiles\\s24_measured_v1.json",
+   "stale": false,
+   "stale_reasons": []
+  },
+  "staleness": null
+ },
+ "env": {
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "kind": "vertical_slice",
+ "plan": {
+  "decision": "measured-workload",
+  "digest": "9b1859a2a52f0c4eb240fed0ea13b00739045ca1bdff96db5ad3df15f702b40e",
+  "expected_disk_bytes": 849984,
+  "file_bytes": 449339,
+  "sort_key": [
+   "t",
+   "b"
+  ],
+  "storage_profile": "repeated-analytics",
+  "trials_best": {
+   "analytics": "fast-blocks",
+   "compact": "compact-zlib",
+   "fast-ingest": "fast-blocks"
+  }
+ },
+ "plan_ms": 3102.1278999978676,
+ "query_ms": 9.816499979933724,
+ "result": {
+  "columns": [
+   "t",
+   "f.sum",
+   "f.count",
+   "i.mean"
+  ],
+  "groups": 3,
+  "matched_oracle": true,
+  "rows": 3
+ },
+ "source": {
+  "columns": [
+   "i",
+   "f",
+   "b",
+   "t",
+   "ts"
+  ],
+  "csv": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s25_data_intelligence\\slice\\mixed.csv",
+  "rows": 30000,
+  "schema": {
+   "b": "bool",
+   "f": "float64",
+   "i": "int32",
+   "t": "text",
+   "ts": "timestamp"
+  }
+ },
+ "stage": "S25",
+ "stages": [
+  [
+   "discover+profile",
+   true
+  ],
+  [
+   "schema-advice",
+   true
+  ],
+  [
+   "encoding+numeric-advice",
+   true
+  ],
+  [
+   "encoding-trials",
+   true
+  ],
+  [
+   "ingest-plan",
+   true
+  ],
+  [
+   "contract-validation",
+   true
+  ],
+  [
+   "execute+verify",
+   true
+  ],
+  [
+   "adaptive-execution",
+   true
+  ]
+ ]
+}

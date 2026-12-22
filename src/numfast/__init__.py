@@ -782,6 +782,138 @@ def cache_clear(cache_dir: str | None = None, key: str | None = None,
                     older_than=older_than)
 
 
+def profile(source, *, format: str | None = None,
+            columns: list[str] | None = None,
+            schema: dict[str, str] | None = None, mode: str = "fast",
+            sample_rows: int = 65_536, seed: int = 42,
+            budget_bytes: int = 2 << 30, cache_dir: str | None = None,
+            reuse: bool = True, is_stream: bool = False) -> dict:
+    """Profile a dataset: WHAT the data is, with provenance and confidence.
+
+    One pass over the data (fused with the read): types, nulls, ranges,
+    distributions, cardinality, duplicates, candidate keys, functional
+    dependencies, time ordering and irregularity, text sizes and
+    compressibility potential. Every inferential statistic is labelled
+    ``exact`` (all rows), ``sampled`` (inference, never a full-row check)
+    or ``unknown`` (the value cannot be computed reliably - null, zero
+    confidence; an unrepresentable result is never labelled exact).
+
+    Parameters
+    ----------
+    source : str | pathlib.Path | Series | Table | numpy.ndarray
+        A file path (CSV/Parquet/NFS) or an in-memory object.
+    format, columns, schema : optional
+        Reader parameters for a path source (same meaning as from_csv).
+    mode : str, optional
+        "fast" (bias-aware stratified sample, default) or "full" (every
+        row). Block streams are profiled in streaming mode by the
+        DataProfiler's block entry (every row, bounded one-pass state).
+    sample_rows : int, optional
+        Sample size for "fast" (never only the head of the data).
+    seed : int, optional
+        Sampling seed (default 42: reproducible).
+    budget_bytes : int, optional
+        RAM budget for the memory-mode classification.
+    cache_dir : str | None, optional
+        Profile-reuse cache root (the managed cache; never user data).
+    reuse : bool, optional
+        Reuse a stored profile of the same source content.
+    is_stream : bool, optional
+        True when rows arrive over time and are not re-read: the memory
+        mode becomes "streaming" (one-pass state, no random access).
+
+    Returns
+    -------
+    dict
+        The profile (JSON-safe): columns with per-statistic provenance,
+        row/keys/table/memory sections.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import intelligence as _i
+    return _i.profile(get_kernel(), source, format=format, columns=columns,
+                      schema=schema, mode=mode, sample_rows=sample_rows,
+                      seed=seed, budget_bytes=budget_bytes,
+                      cache_dir=cache_dir, reuse=reuse, is_stream=is_stream)
+
+
+def ingest_plan(source, *, format: str | None = None,
+                columns: list[str] | None = None,
+                schema: dict[str, str] | None = None,
+                workload: dict | None = None, mode: str = "fast",
+                sample_rows: int = 65_536, budget_bytes: int = 2 << 30,
+                cache_dir: str | None = None, reuse: bool = True,
+                storage_profile: str | None = None, trials: bool = True,
+                trial_variants: list[dict] | None = None,
+                out_path: str | None = None,
+                tolerance: float | None = None,
+                keep_trials: bool = False,
+                trial_tmp_dir: str | None = None,
+                related_profiles: dict | None = None,
+                seed: int = 42) -> dict:
+    """The full preflight: profile -> schema/encoding advice -> Ingest Plan.
+
+    Runs the documented order (discover, profile, logical schema, physical
+    alternatives, trials, storage-profile decision, plan, contract
+    validation) and, when ``out_path`` is given, writes the plan's NFS v1
+    file and verifies the exact round trip. Returns every stage's artifact.
+
+    Parameters
+    ----------
+    source : str | pathlib.Path | Series | Table | numpy.ndarray
+        The dataset.
+    workload : dict | None, optional
+        Expected computations (column access, predicates, groupby, join
+        keys, time range, rolling, backend, memory budget). None means the
+        workload is unknown: several storage profiles are offered with
+        their trade-offs and a neutral default is recorded, never declared
+        optimal.
+    storage_profile : str | None, optional
+        Force one of the five storage profiles of NFS v1.
+    trials : bool, optional
+        Run the empirical encoding trials on a sample (real NFS v1 files,
+        measured sizes and times, deleted afterwards).
+    out_path : str | None, optional
+        When given, execute the validated plan and write NFS v1 there.
+    tolerance : float | None, optional
+        User tolerance for a lossy numeric transform; without it no lossy
+        transform is ever proposed.
+    related_profiles : dict | None, optional
+        Other tables' profiles (already computed with nf.profile) to check
+        probable relations between tables.
+
+    Returns
+    -------
+    dict
+        Stages, profile, schema/encoding/numeric advice, trials, plan,
+        validation, execution, explain and timing.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import intelligence as _i
+    return _i.ingest_plan(
+        get_kernel(), source, format=format, columns=columns, schema=schema,
+        workload=workload, mode=mode, sample_rows=sample_rows,
+        budget_bytes=budget_bytes, cache_dir=cache_dir, reuse=reuse,
+        storage_profile=storage_profile, trials=trials,
+        trial_variants=trial_variants, out_path=out_path,
+        tolerance=tolerance, keep_trials=keep_trials,
+        trial_tmp_dir=trial_tmp_dir, related_profiles=related_profiles,
+        seed=seed)
+
+
+def storage_profiles() -> dict:
+    """The five storage profiles of NFS v1 and their trade-offs.
+
+    Returns
+    -------
+    dict
+        ``{"profiles": {name: {"knobs", "why", "tradeoffs", "best_for"}}}``
+        -- one file format, five designs, no universal optimum.
+    """
+    with _IMPORT_LOCK:
+        from .adapters import intelligence as _i
+    return _i.storage_profiles(get_kernel())
+
+
 def rng_seed(seed: int) -> int:
     """Validate and return a uint64 seed (bool rejected).
 
@@ -1187,6 +1319,9 @@ __all__ = [
     "cache_check",
     "cache_info",
     "cache_clear",
+    "profile",
+    "ingest_plan",
+    "storage_profiles",
     "rng_seed",
     "rng_fill_i32",
     "rng_fill_f64",

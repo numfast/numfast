@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "EncodingAdvisor"
+version = "0.1.0"
+depends = ["Core", "DataProfiler", "NfsSnapshot"]
+alias = ["advise_encoding", "advise_numeric_transform", "run_encoding_trials", "storage_profile_catalogue", "choose_storage_profile", "encoding_versions"]
+mods = ["advise_encoding", "advise_numeric_transform", "run_encoding_trials", "storage_profile_catalogue", "choose_storage_profile", "encoding_versions"]
+
+[metadata]
+description = "Adaptive physical encoding advisor: per-column candidates (plain, dictionary, RLE, delta, frame-of-reference, offsets, codecs) with NULL bitmap and metadata overhead, dictionary code width and TEXT offset width from real counts, numeric transform analysis (offset/delta/fixed-point/reduced precision) with reversibility, error and overflow records, empirical NFS v1 encoding trials (size, ratio, write/read times, RSS, first query, round trip) and workload-aware storage profiles"
+level = "semantic"

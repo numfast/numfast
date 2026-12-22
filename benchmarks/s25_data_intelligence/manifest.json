@@ -1,0 +1,24 @@
+{
+ "stage": "S25",
+ "title": "Data Intelligence & Adaptive Physical Storage Design",
+ "seed": 42,
+ "sample_rows": 4096,
+ "variants": ["fast", "compact-zstd", "compact-zlib"],
+ "datasets": [
+  "narrow_int_range", "wide_int_range", "low_card_text", "high_card_text",
+  "repetitive_text", "regular_timestamps", "irregular_timestamps",
+  "nullable_columns", "mixed_types", "skewed_distribution",
+  "monotonic_increasing", "wide_table", "dimension_table", "fact_table",
+  "sorted_time_series", "unsorted_time_series", "float_rounded_decimals",
+  "float_noisy", "boolean_flags", "duplicate_rows"
+ ],
+ "scripts": {
+  "evaluate.py": "20 dataset profiles: sampling vs full, recommendation vs measurement, storage quality, net saving",
+  "vertical_slice.py": "CSV -> nf.ingest_plan -> NFS v1 -> nf.open -> adaptive Chain -> pandas oracle",
+  "check.py": "acceptance checks with thresholds (exit 1 on failure)",
+  "run_all.py": "runs the three above"
+ },
+ "artifacts": ["results/evaluation.json", "results/vertical_slice.json"],
+ "environment": "Windows 11, AMD64 40 logical cores, 137 GB RAM, Python 3.14.6, numpy 2.5.1, pandas 3.0.3, pyarrow 25.0.1, NumFast 0.3.0 checkout",
+ "note": "Every number is reproducible with the fixed seed; no cold-disk claim (OS file cache warm)."
+}

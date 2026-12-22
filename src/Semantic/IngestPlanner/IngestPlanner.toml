@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "IngestPlanner"
+version = "0.1.0"
+depends = ["Core", "DataProfiler", "SchemaAdvisor", "EncodingAdvisor", "NfsSnapshot", "NfsCache", "ColumnarIO"]
+alias = ["build_ingest_plan", "validate_ingest_plan", "explain_ingest_plan", "execute_ingest_plan", "intelligence_pipeline", "ingest_plan_versions"]
+mods = ["build_ingest_plan", "validate_ingest_plan", "explain_ingest_plan", "execute_ingest_plan", "intelligence_pipeline", "ingest_plan_versions"]
+
+[metadata]
+description = "Ingest Plan: per-field source column, logical/physical type, encoding, compression, NULL strategy, dictionary/offset parameters, chunk parameters, transforms, estimate provenance, confidence and expected disk/memory; validated before execution, explained with every alternative, executed into NFS v1 with an exact round-trip check, and the full preflight pipeline from source discovery to verified storage"
+level = "semantic"

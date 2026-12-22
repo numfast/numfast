@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "DataProfiler"
+version = "0.1.0"
+depends = ["Core", "ColumnarIO", "NfsSnapshot", "NfsCache"]
+alias = ["profile_records", "profile_blocks", "profile_source", "profile_memory_mode", "profile_versions", "profile_normalize", "profile_sample_indices"]
+mods = ["profile_records", "profile_blocks", "profile_source", "profile_memory_mode", "profile_versions", "profile_normalize", "profile_sample_indices"]
+
+[metadata]
+description = "Data intelligence profiler: types, nulls, ranges, distributions, cardinality, keys, functional dependencies, time ordering, text sizes, compressibility potential and memory-mode classification, each statistic with provenance, accuracy and confidence; fast stratified sampling, streaming full profiling and reuse through the persistent cache"
+level = "semantic"

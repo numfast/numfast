@@ -1,0 +1,2370 @@
+{
+ "datasets": {
+  "boolean_flags": {
+   "columns": 8,
+   "dataset": "boolean_flags",
+   "declared_profile": "all-boolean columns",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "mixed"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 0,
+    "exactness": "exact",
+    "table_kind": "mixed"
+   },
+   "net_saving": {
+    "break_even_reads": 1216.682,
+    "extra_ingest_ms": 40.15,
+    "per_read_saving_ms": 0.033,
+    "profile_ms": 39.19,
+    "verdict": "pays back only after many reads"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "b0": {
+      "measured": 3592,
+      "predicted": 3356,
+      "rel_err": 0.0657,
+      "roundtrip": true
+     },
+     "b1": {
+      "measured": 3591,
+      "predicted": 3356,
+      "rel_err": 0.0654,
+      "roundtrip": true
+     },
+     "b2": {
+      "measured": 3592,
+      "predicted": 3356,
+      "rel_err": 0.0657,
+      "roundtrip": true
+     },
+     "b3": {
+      "measured": 3592,
+      "predicted": 3356,
+      "rel_err": 0.0657,
+      "roundtrip": true
+     },
+     "b4": {
+      "measured": 3591,
+      "predicted": 3356,
+      "rel_err": 0.0654,
+      "roundtrip": true
+     },
+     "b5": {
+      "measured": 3592,
+      "predicted": 3356,
+      "rel_err": 0.0657,
+      "roundtrip": true
+     },
+     "b6": {
+      "measured": 3592,
+      "predicted": 3356,
+      "rel_err": 0.0657,
+      "roundtrip": true
+     },
+     "b7": {
+      "measured": 3592,
+      "predicted": 3356,
+      "rel_err": 0.0657,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0657,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": null,
+    "distinct_low_cardinality": {
+     "checked": 8,
+     "matched": 8,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 64,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "null_count": {
+      "checked": 8,
+      "matched": 8,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": null,
+    "min_max_within_5pct_span": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 1.0004,
+    "compact_zstd_bytes": 7959,
+    "fast_bytes": 7956,
+    "plan_bytes": 24319,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "dimension_table": {
+   "columns": 3,
+   "dataset": "dimension_table",
+   "declared_profile": "dimension/lookup shape with a unique key",
+   "fast_profile": {
+    "confirmed_keys": 1,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "lookup"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 1,
+    "exactness": "exact",
+    "table_kind": "lookup"
+   },
+   "net_saving": {
+    "break_even_reads": 59.025,
+    "extra_ingest_ms": 13.753,
+    "per_read_saving_ms": 0.233,
+    "profile_ms": 13.27,
+    "verdict": "pays back only after many reads"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "country": {
+      "measured": 4358,
+      "predicted": 3376,
+      "rel_err": 0.2253,
+      "roundtrip": true
+     },
+     "customer_id": {
+      "measured": 5125,
+      "predicted": 4376,
+      "rel_err": 0.1461,
+      "roundtrip": true
+     },
+     "segment": {
+      "measured": 4858,
+      "predicted": 3876,
+      "rel_err": 0.2021,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.2021,
+    "spearman_column_size": 0.9999999999999998,
+    "within_2x": 1.0
+   },
+   "rows": 500,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    },
+    "fast_exactness": "exact",
+    "fast_stats_labelled_exact": 30,
+    "fast_stats_total": 30,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 3,
+      "matched": 3,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 1.0,
+    "min_max_within_5pct_span": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.3701,
+    "compact_zstd_bytes": 4820,
+    "fast_bytes": 13023,
+    "plan_bytes": 5264,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "duplicate_rows": {
+   "columns": 2,
+   "dataset": "duplicate_rows",
+   "declared_profile": "many duplicate rows",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "fact"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 1,
+    "exactness": "exact",
+    "table_kind": "fact"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 86.226,
+    "per_read_saving_ms": -0.159,
+    "profile_ms": 85.724,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "k": {
+      "measured": 161118,
+      "predicted": 160856,
+      "rel_err": 0.0016,
+      "roundtrip": true
+     },
+     "payload": {
+      "measured": 161171,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0018,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 32,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.911,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 1,
+     "rate": 0.5
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.525,
+    "compact_zstd_bytes": 35239,
+    "fast_bytes": 67123,
+    "plan_bytes": 163346,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "fact_table": {
+   "columns": 4,
+   "dataset": "fact_table",
+   "declared_profile": "fact shape with an FK-like column",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "fact"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "fact"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 163.864,
+    "per_read_saving_ms": -0.195,
+    "profile_ms": 161.993,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "amount": {
+      "measured": 161167,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "customer_id": {
+      "measured": 161138,
+      "predicted": 160856,
+      "rel_err": 0.0018,
+      "roundtrip": true
+     },
+     "order_id": {
+      "measured": 161135,
+      "predicted": 160856,
+      "rel_err": 0.0017,
+      "roundtrip": true
+     },
+     "qty": {
+      "measured": 81116,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0018,
+    "spearman_column_size": 0.7745966692414834,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 64,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 4,
+      "matched": 4,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 4,
+      "matched": 4,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.9998,
+    "min_max_within_5pct_span": {
+     "checked": 4,
+     "matched": 3,
+     "rate": 0.75
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.3493,
+    "compact_zstd_bytes": 40920,
+    "fast_bytes": 117149,
+    "plan_bytes": 182975,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "float_noisy": {
+   "columns": 1,
+   "dataset": "float_noisy",
+   "declared_profile": "full-precision noisy floats",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "dimension"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 1,
+    "exactness": "exact",
+    "table_kind": "dimension"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 79.049,
+    "per_read_saving_ms": -0.044,
+    "profile_ms": 80.085,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "noise": {
+      "measured": 161174,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.002,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 16,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.789,
+    "min_max_within_5pct_span": {
+     "checked": 1,
+     "matched": 0,
+     "rate": 0.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.9412,
+    "compact_zstd_bytes": 31940,
+    "fast_bytes": 33937,
+    "plan_bytes": 147618,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "float_rounded_decimals": {
+   "columns": 1,
+   "dataset": "float_rounded_decimals",
+   "declared_profile": "two-decimal floats (fixed-point candidate)",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": false,
+    "table_kind": "mixed"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 0,
+    "exactness": "exact",
+    "table_kind": "mixed"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 57.31,
+    "per_read_saving_ms": -0.041,
+    "profile_ms": 57.617,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "money": {
+      "measured": 161142,
+      "predicted": 160856,
+      "rel_err": 0.0018,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0018,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 0.9149,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 16,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.7891,
+    "min_max_within_5pct_span": {
+     "checked": 1,
+     "matched": 0,
+     "rate": 0.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.6973,
+    "compact_zstd_bytes": 23642,
+    "fast_bytes": 33904,
+    "plan_bytes": 111053,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "high_card_text": {
+   "columns": 2,
+   "dataset": "high_card_text",
+   "declared_profile": "high-cardinality TEXT",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "lookup"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "lookup"
+   },
+   "net_saving": {
+    "break_even_reads": 442.367,
+    "extra_ingest_ms": 106.61,
+    "per_read_saving_ms": 0.241,
+    "profile_ms": 105.042,
+    "verdict": "pays back only after many reads"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "code": {
+      "measured": 81123,
+      "predicted": 80856,
+      "rel_err": 0.0033,
+      "roundtrip": true
+     },
+     "uid": {
+      "measured": 481362,
+      "predicted": 481916,
+      "rel_err": 0.0012,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0022,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 23,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.9997,
+    "min_max_within_5pct_span": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.2621,
+    "compact_zstd_bytes": 30603,
+    "fast_bytes": 116752,
+    "plan_bytes": 90732,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "irregular_timestamps": {
+   "columns": 2,
+   "dataset": "irregular_timestamps",
+   "declared_profile": "irregular timestamps with duplicates",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "time_series"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 1,
+    "exactness": "exact",
+    "table_kind": "time_series"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 145.212,
+    "per_read_saving_ms": -0.099,
+    "profile_ms": 144.172,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "ts": {
+      "measured": 161184,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     },
+     "x": {
+      "measured": 161159,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.002,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.005,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 33,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 1,
+      "matched": 0,
+      "rate": 0.0
+     }
+    },
+    "min_max_span_coverage_median": 0.9486,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 1,
+     "rate": 0.5
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.7761,
+    "compact_zstd_bytes": 52138,
+    "fast_bytes": 67177,
+    "plan_bytes": 237613,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "low_card_text": {
+   "columns": 2,
+   "dataset": "low_card_text",
+   "declared_profile": "low-cardinality TEXT, dictionary and raw carriers",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "mixed"
+   },
+   "full_profile": {
+    "confirmed_fds": 2,
+    "confirmed_keys": 0,
+    "exactness": "exact",
+    "table_kind": "mixed"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 33.818,
+    "per_read_saving_ms": -0.263,
+    "profile_ms": 33.813,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "cat": {
+      "measured": 81776,
+      "predicted": 80906,
+      "rel_err": 0.0106,
+      "roundtrip": true
+     },
+     "raw": {
+      "measured": 185091,
+      "predicted": 184557,
+      "rel_err": 0.0029,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0068,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": null,
+    "distinct_low_cardinality": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 14,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": null,
+    "min_max_within_5pct_span": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.3014,
+    "compact_zstd_bytes": 17017,
+    "fast_bytes": 56465,
+    "plan_bytes": 78335,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "mixed_types": {
+   "columns": 5,
+   "dataset": "mixed_types",
+   "declared_profile": "mixed column types",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "time_series"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "time_series"
+   },
+   "net_saving": {
+    "break_even_reads": 1810.225,
+    "extra_ingest_ms": 204.555,
+    "per_read_saving_ms": 0.113,
+    "profile_ms": 203.839,
+    "verdict": "pays back only after many reads"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "b": {
+      "measured": 3589,
+      "predicted": 3356,
+      "rel_err": 0.0649,
+      "roundtrip": true
+     },
+     "f": {
+      "measured": 161160,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "i": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "t": {
+      "measured": 161261,
+      "predicted": 160426,
+      "rel_err": 0.0052,
+      "roundtrip": true
+     },
+     "ts": {
+      "measured": 161185,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0032,
+    "spearman_column_size": 0.6668859288553503,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 64,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 3,
+      "matched": 3,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 5,
+      "matched": 5,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "time": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     }
+    },
+    "min_max_span_coverage_median": 0.9997,
+    "min_max_within_5pct_span": {
+     "checked": 3,
+     "matched": 2,
+     "rate": 0.6667
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.4886,
+    "compact_zstd_bytes": 57794,
+    "fast_bytes": 118277,
+    "plan_bytes": 247752,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "monotonic_increasing": {
+   "columns": 2,
+   "dataset": "monotonic_increasing",
+   "declared_profile": "monotonically increasing values",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": false,
+    "table_kind": "fact"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 1,
+    "exactness": "exact",
+    "table_kind": "fact"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 125.414,
+    "per_read_saving_ms": -0.1,
+    "profile_ms": 123.754,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "counter": {
+      "measured": 161133,
+      "predicted": 160856,
+      "rel_err": 0.0017,
+      "roundtrip": true
+     },
+     "seq": {
+      "measured": 161125,
+      "predicted": 160856,
+      "rel_err": 0.0017,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0017,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.2543,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 32,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.9997,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.1039,
+    "compact_zstd_bytes": 6972,
+    "fast_bytes": 67088,
+    "plan_bytes": 15130,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "narrow_int_range": {
+   "columns": 2,
+   "dataset": "narrow_int_range",
+   "declared_profile": "narrow numeric range, low entropy",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "mixed"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 0,
+    "exactness": "exact",
+    "table_kind": "mixed"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 19.533,
+    "per_read_saving_ms": -0.043,
+    "profile_ms": 19.136,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "flag": {
+      "measured": 3595,
+      "predicted": 3356,
+      "rel_err": 0.0665,
+      "roundtrip": true
+     },
+     "v": {
+      "measured": 81114,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0348,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": null,
+    "distinct_low_cardinality": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 24,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 1.0,
+    "min_max_within_5pct_span": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.3014,
+    "compact_zstd_bytes": 5548,
+    "fast_bytes": 18409,
+    "plan_bytes": 21244,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "nullable_columns": {
+   "columns": 3,
+   "dataset": "nullable_columns",
+   "declared_profile": "nullable int/float/text columns",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "fact"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 0,
+    "exactness": "exact",
+    "table_kind": "fact"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 85.813,
+    "per_read_saving_ms": -0.229,
+    "profile_ms": 85.195,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "f": {
+      "measured": 163945,
+      "predicted": 163356,
+      "rel_err": 0.0036,
+      "roundtrip": true
+     },
+     "i": {
+      "measured": 83897,
+      "predicted": 83356,
+      "rel_err": 0.0064,
+      "roundtrip": true
+     },
+     "t": {
+      "measured": 116874,
+      "predicted": 115563,
+      "rel_err": 0.0112,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0064,
+    "spearman_column_size": 0.9999999999999998,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.2225,
+    "distinct_low_cardinality": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 39,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 3,
+      "matched": 0,
+      "rate": 0.0
+     },
+     "text": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.8425,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 1,
+     "rate": 0.5
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.5643,
+    "compact_zstd_bytes": 43206,
+    "fast_bytes": 76559,
+    "plan_bytes": 205055,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "regular_timestamps": {
+   "columns": 2,
+   "dataset": "regular_timestamps",
+   "declared_profile": "sorted, perfectly regular timestamps",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "time_series"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "time_series"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 155.764,
+    "per_read_saving_ms": -0.176,
+    "profile_ms": 155.549,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "ts": {
+      "measured": 161185,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     },
+     "x": {
+      "measured": 161160,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.002,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 33,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     }
+    },
+    "min_max_span_coverage_median": 0.8944,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 1,
+     "rate": 0.5
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.5376,
+    "compact_zstd_bytes": 36112,
+    "fast_bytes": 67178,
+    "plan_bytes": 153615,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "repetitive_text": {
+   "columns": 2,
+   "dataset": "repetitive_text",
+   "declared_profile": "highly repetitive TEXT",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": false,
+    "table_kind": "mixed"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 0,
+    "exactness": "exact",
+    "table_kind": "mixed"
+   },
+   "net_saving": {
+    "break_even_reads": 1889.255,
+    "extra_ingest_ms": 88.795,
+    "per_read_saving_ms": 0.047,
+    "profile_ms": 88.93,
+    "verdict": "pays back only after many reads"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "runlen": {
+      "measured": 161130,
+      "predicted": 160856,
+      "rel_err": 0.0017,
+      "roundtrip": true
+     },
+     "state": {
+      "measured": 191389,
+      "predicted": 190856,
+      "rel_err": 0.0028,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0022,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 3.0424,
+    "distinct_low_cardinality": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 23,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 1.0,
+    "min_max_within_5pct_span": {
+     "checked": 1,
+     "matched": 1,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.1799,
+    "compact_zstd_bytes": 13224,
+    "fast_bytes": 73491,
+    "plan_bytes": 60831,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "skewed_distribution": {
+   "columns": 2,
+   "dataset": "skewed_distribution",
+   "declared_profile": "skewed (Zipf/Pareto) distributions",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "fact"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 1,
+    "exactness": "exact",
+    "table_kind": "fact"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 92.441,
+    "per_read_saving_ms": -0.076,
+    "profile_ms": 91.722,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "w": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "zipf": {
+      "measured": 161125,
+      "predicted": 160856,
+      "rel_err": 0.0017,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0018,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 0.9556,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 32,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.6935,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 1,
+     "rate": 0.5
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.5108,
+    "compact_zstd_bytes": 34284,
+    "fast_bytes": 67120,
+    "plan_bytes": 157988,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "sorted_time_series": {
+   "columns": 3,
+   "dataset": "sorted_time_series",
+   "declared_profile": "sorted time series",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "time_series"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "time_series"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 172.426,
+    "per_read_saving_ms": -0.219,
+    "profile_ms": 172.282,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "price": {
+      "measured": 161167,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "ts": {
+      "measured": 161185,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     },
+     "volume": {
+      "measured": 81124,
+      "predicted": 80856,
+      "rel_err": 0.0033,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.002,
+    "spearman_column_size": 0.8660254037844387,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 49,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 3,
+      "matched": 3,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 3,
+      "matched": 3,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     }
+    },
+    "min_max_span_coverage_median": 0.9997,
+    "min_max_within_5pct_span": {
+     "checked": 3,
+     "matched": 3,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.46,
+    "compact_zstd_bytes": 38642,
+    "fast_bytes": 83999,
+    "plan_bytes": 157994,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "unsorted_time_series": {
+   "columns": 2,
+   "dataset": "unsorted_time_series",
+   "declared_profile": "unsorted time series",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "time_series"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "time_series"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 154.351,
+    "per_read_saving_ms": -0.104,
+    "profile_ms": 153.787,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "price": {
+      "measured": 161168,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "ts": {
+      "measured": 161185,
+      "predicted": 160856,
+      "rel_err": 0.002,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.002,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 33,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 1,
+      "matched": 1,
+      "rate": 1.0
+     }
+    },
+    "min_max_span_coverage_median": 0.9963,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.71,
+    "compact_zstd_bytes": 47701,
+    "fast_bytes": 67182,
+    "plan_bytes": 227099,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "wide_int_range": {
+   "columns": 2,
+   "dataset": "wide_int_range",
+   "declared_profile": "wide signed int64 range",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "fact"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 3,
+    "exactness": "exact",
+    "table_kind": "fact"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 149.883,
+    "per_read_saving_ms": -0.115,
+    "profile_ms": 150.301,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "neg": {
+      "measured": 161146,
+      "predicted": 160856,
+      "rel_err": 0.0018,
+      "roundtrip": true
+     },
+     "v": {
+      "measured": 161140,
+      "predicted": 160856,
+      "rel_err": 0.0018,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0018,
+    "spearman_column_size": null,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 0,
+     "matched": 0,
+     "rate": null
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 32,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 2,
+      "matched": 2,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.9992,
+    "min_max_within_5pct_span": {
+     "checked": 2,
+     "matched": 2,
+     "rate": 1.0
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.6326,
+    "compact_zstd_bytes": 42458,
+    "fast_bytes": 67117,
+    "plan_bytes": 199455,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  },
+  "wide_table": {
+   "columns": 64,
+   "dataset": "wide_table",
+   "declared_profile": "64-column wide table",
+   "fast_profile": {
+    "confirmed_keys": 0,
+    "memory_mode": "fits-memory",
+    "roles_agree_with_full": true,
+    "table_kind": "wide"
+   },
+   "full_profile": {
+    "confirmed_fds": 0,
+    "confirmed_keys": 48,
+    "exactness": "exact",
+    "table_kind": "wide"
+   },
+   "net_saving": {
+    "break_even_reads": null,
+    "extra_ingest_ms": 4004.637,
+    "per_read_saving_ms": -3.797,
+    "profile_ms": 3992.569,
+    "verdict": "does not pay back at read time"
+   },
+   "recommendation_vs_measurement": {
+    "per_column": {
+     "c0": {
+      "measured": 161162,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c1": {
+      "measured": 161160,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c10": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c11": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c12": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c13": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c14": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c15": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c16": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c17": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c18": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c19": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c2": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c20": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c21": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c22": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c23": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c24": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c25": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c26": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c27": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c28": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c29": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c3": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c30": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c31": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c32": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c33": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c34": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c35": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c36": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c37": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c38": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c39": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c4": {
+      "measured": 161162,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c40": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c41": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c42": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c43": {
+      "measured": 161164,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c44": {
+      "measured": 161162,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c45": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c46": {
+      "measured": 161165,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c47": {
+      "measured": 161161,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c5": {
+      "measured": 161163,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c6": {
+      "measured": 161161,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c7": {
+      "measured": 161162,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c8": {
+      "measured": 161160,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "c9": {
+      "measured": 161162,
+      "predicted": 160856,
+      "rel_err": 0.0019,
+      "roundtrip": true
+     },
+     "k0": {
+      "measured": 81114,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k1": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k10": {
+      "measured": 81116,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k11": {
+      "measured": 81117,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k12": {
+      "measured": 81117,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k13": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k14": {
+      "measured": 81117,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k15": {
+      "measured": 81117,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k2": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k3": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k4": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k5": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k6": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k7": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k8": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     },
+     "k9": {
+      "measured": 81115,
+      "predicted": 80856,
+      "rel_err": 0.0032,
+      "roundtrip": true
+     }
+    },
+    "rel_err_median": 0.0019,
+    "spearman_column_size": 0.7622018797882867,
+    "within_2x": 1.0
+   },
+   "rows": 20000,
+   "sampling": {
+    "distinct_high_card_coverage_median": 1.0,
+    "distinct_low_cardinality": {
+     "checked": 16,
+     "matched": 16,
+     "rate": 1.0
+    },
+    "fast_exactness": "sampled",
+    "fast_stats_labelled_exact": 0,
+    "fast_stats_total": 1024,
+    "full_exactness": "exact",
+    "matches": {
+     "monotonic": {
+      "checked": 64,
+      "matched": 64,
+      "rate": 1.0
+     },
+     "null_count": {
+      "checked": 64,
+      "matched": 64,
+      "rate": 1.0
+     },
+     "text": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     },
+     "time": {
+      "checked": 0,
+      "matched": 0,
+      "rate": null
+     }
+    },
+    "min_max_span_coverage_median": 0.9308,
+    "min_max_within_5pct_span": {
+     "checked": 64,
+     "matched": 32,
+     "rate": 0.5
+    }
+   },
+   "storage_quality": {
+    "compact_ratio": 0.8081,
+    "compact_zstd_bytes": 1507087,
+    "fast_bytes": 1865088,
+    "plan_bytes": 7386243,
+    "plan_execution_exact": true,
+    "plan_valid": true,
+    "roundtrip_exact": true
+   }
+  }
+ },
+ "env": {
+  "machine": "AMD64",
+  "numfast": "0.3.0",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "processor": "Intel64 Family 6 Model 79 Stepping 1, GenuineIntel",
+  "pyarrow": "25.0.1",
+  "python": "3.14.6",
+  "seed": 42
+ },
+ "kind": "evaluation",
+ "sample_rows": 4096,
+ "stage": "S25",
+ "summary": {
+  "all_plans_valid": true,
+  "all_roundtrips_exact": true,
+  "datasets": 20,
+  "distinct_high_card_coverage_median": 1.0,
+  "distinct_low_card_rate": 1.0,
+  "fast_confirmed_keys_from_sampled_profiles": 0,
+  "fast_roles_agree": 17,
+  "full_confirmed_keys_total": 75,
+  "min_max_span_coverage_median": 0.9977499999999999,
+  "net_saving_break_even_median": 1216.682,
+  "net_saving_never_pays": 15,
+  "net_saving_verdicts": {
+   "does not pay back at read time": 15,
+   "pays back only after many reads": 5
+  },
+  "recommendation_size_rel_err_median": 0.0019,
+  "recommendation_spearman_median": 0.8203,
+  "recommendation_within_2x": 1.0,
+  "sampling_agreement": {
+   "monotonic": {
+    "checked": 96,
+    "matched": 96,
+    "rate": 1.0
+   },
+   "null_count": {
+    "checked": 114,
+    "matched": 111,
+    "rate": 0.9737
+   },
+   "text": {
+    "checked": 8,
+    "matched": 8,
+    "rate": 1.0
+   },
+   "time": {
+    "checked": 5,
+    "matched": 4,
+    "rate": 0.8
+   }
+  },
+  "storage_compact_ratio_median": 0.5179
+ },
+ "variants": [
+  "fast",
+  "compact-zstd",
+  "compact-zlib"
+ ]
+}

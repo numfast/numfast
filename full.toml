@@ -140,5 +140,21 @@ name = "AdaptivePlanner"
 path = "src/Semantic/AdaptivePlanner"
 
 [[extensions]]
+name = "DataProfiler"
+path = "src/Semantic/DataProfiler"
+
+[[extensions]]
+name = "SchemaAdvisor"
+path = "src/Semantic/SchemaAdvisor"
+
+[[extensions]]
+name = "EncodingAdvisor"
+path = "src/Semantic/EncodingAdvisor"
+
+[[extensions]]
+name = "IngestPlanner"
+path = "src/Semantic/IngestPlanner"
+
+[[extensions]]
 name = "TensorGPU"
 path = "src/Runtime/TensorGPU"

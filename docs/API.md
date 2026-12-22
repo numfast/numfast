@@ -110,6 +110,28 @@ used (zero budget), a positive value evicts LRU entries until the total
 fits. `nf.cache_check` is read-only in both `verify` modes. Design and
 lifecycle: `benchmarks/s22_persistent_cache/README.md` and `ADR.md`.
 
+`nf.profile(source, ...)` / `nf.ingest_plan(source, ...)` /
+`nf.storage_profiles()` are the data-intelligence preflight (S25): the
+profile describes WHAT the data is (types, nulls, ranges, distributions,
+cardinality, keys, functional dependencies, time ordering, text sizes,
+compressibility potential and memory mode) with provenance on every
+statistic -- `exact` over all rows, `sampled` inference (never labelled as
+the former), or `unknown` when the value cannot be computed (null, confidence
+0). `mode="fast"` profiles a bias-aware stratified
+sample; `mode="full"` every row. A dataset delivered as row blocks is
+profiled with the streaming entry (`profile_blocks`, every row, bounded
+one-pass state), and `is_stream=True` tells the memory-mode classifier that
+rows arrive over time instead of being re-readable. The Ingest Plan records
+per field the logical and
+physical type, encoding, compression, NULL strategy, dictionary/offset
+parameters, chunk parameters, advisory transforms, estimate provenance and
+expected disk/memory; it is validated before execution, can be executed into
+NFS v1 with an exact round-trip check, and with an unknown workload it offers
+every storage profile with its trade-offs instead of declaring one optimal.
+Profiles are reused through the same managed cache. Specification:
+`_specs/numfast/S25_DATA_INTELLIGENCE.md`; evidence:
+`benchmarks/s25_data_intelligence/`.
+
 ### App (5)
 
 | Name | What it does |

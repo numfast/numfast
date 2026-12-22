@@ -1,0 +1,11 @@
+# Copyright (c) 2026 NumFast
+# SPDX-License-Identifier: AGPL-3.0-only
+name = "SchemaAdvisor"
+version = "0.1.0"
+depends = ["Core", "DataProfiler"]
+alias = ["advise_schema", "schema_advice_versions"]
+mods = ["advise_schema", "schema_advice_versions"]
+
+[metadata]
+description = "Logical schema advisor from a data profile: column roles and types, categorical features, time indexes, identifiers, candidate keys, probable table relations, column groups, wide-table splitting options with JOIN/duplication/storage cost comparison, dimension/fact hints and allowed indexes/sort keys; CONFIRMED facts separate from HYPOTHESES"
+level = "semantic"
