@@ -1,0 +1,10 @@
+{
+ "schema": "s28-s27-freeze-check-v1",
+ "checked_at_utc": "2026-12-24T09:09:20.305619+00:00",
+ "manifest": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s27\\PHASE_A_FREEZE_MANIFEST.jsonl",
+ "immutable_entries": 11910,
+ "checked": 11910,
+ "missing": [],
+ "mismatches": [],
+ "s27_unchanged": true
+}

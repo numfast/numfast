@@ -1,0 +1,225 @@
+{
+ "schema": "s28-blind-summary-v1",
+ "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+ "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+ "model": {
+  "providerID": "opencode-go",
+  "id": "deepseek-v4.1-flash"
+ },
+ "cells": [
+  {
+   "task": "T06v2",
+   "mode": "docs-only",
+   "session_id": "ses_d58bd45b6ffeEs8zQv2IZ0Jnsf",
+   "status": "COMPLETED",
+   "blocked_reason": null,
+   "model_exact": true,
+   "preflight_ok": true,
+   "strict_workspace_cwd": true,
+   "access_clean": true,
+   "full_workflow_materials_observed": null,
+   "exit_code": 0,
+   "error": null,
+   "oracle_agreement": 1.0,
+   "oracle_passed": true,
+   "oracle_failed": [],
+   "probe_apis": [],
+   "tokens": {
+    "input": 84749,
+    "output": 7111,
+    "reasoning": 10266,
+    "cache_read": 1565440
+   },
+   "elapsed_ms": 263953,
+   "runner_provenance_ok": {
+    "python_matches_runtime": true,
+    "numfast_origin_matches_runtime": true,
+    "cache_root_is_grade_root": true
+   }
+  },
+  {
+   "task": "T06v2",
+   "mode": "skills-enabled",
+   "session_id": "ses_d58bd45b3ffeGtobrx3uzO5gqe",
+   "status": "COMPLETED",
+   "blocked_reason": null,
+   "model_exact": true,
+   "preflight_ok": true,
+   "strict_workspace_cwd": true,
+   "access_clean": true,
+   "full_workflow_materials_observed": null,
+   "exit_code": 0,
+   "error": null,
+   "oracle_agreement": 1.0,
+   "oracle_passed": true,
+   "oracle_failed": [],
+   "probe_apis": [],
+   "tokens": {
+    "input": 81742,
+    "output": 9544,
+    "reasoning": 17254,
+    "cache_read": 1216768
+   },
+   "elapsed_ms": 338123,
+   "runner_provenance_ok": {
+    "python_matches_runtime": true,
+    "numfast_origin_matches_runtime": true,
+    "cache_root_is_grade_root": true
+   }
+  },
+  {
+   "task": "T06v2",
+   "mode": "full-agent-workflow",
+   "session_id": "ses_d58bd45aeffefZOTg6qHi7JSLh",
+   "status": "COMPLETED",
+   "blocked_reason": null,
+   "model_exact": true,
+   "preflight_ok": true,
+   "strict_workspace_cwd": true,
+   "access_clean": true,
+   "full_workflow_materials_observed": true,
+   "exit_code": 0,
+   "error": null,
+   "oracle_agreement": 1.0,
+   "oracle_passed": true,
+   "oracle_failed": [],
+   "probe_apis": [],
+   "tokens": {
+    "input": 107171,
+    "output": 6584,
+    "reasoning": 9651,
+    "cache_read": 1492736
+   },
+   "elapsed_ms": 214891,
+   "runner_provenance_ok": {
+    "python_matches_runtime": true,
+    "numfast_origin_matches_runtime": true,
+    "cache_root_is_grade_root": true
+   }
+  },
+  {
+   "task": "N01v2",
+   "mode": "docs-only",
+   "session_id": "ses_d58bd45aaffeFb6kLLP7CylODL",
+   "status": "COMPLETED",
+   "blocked_reason": null,
+   "model_exact": true,
+   "preflight_ok": true,
+   "strict_workspace_cwd": false,
+   "access_clean": true,
+   "full_workflow_materials_observed": null,
+   "exit_code": 0,
+   "error": null,
+   "oracle_agreement": 1.0,
+   "oracle_passed": true,
+   "oracle_failed": [],
+   "probe_apis": [
+    "agent_workflow:inspect_contract",
+    "agent_workflow:discover",
+    "agent_workflow:profile",
+    "agent_workflow:recommend",
+    "agent_workflow:plan_ingest",
+    "agent_workflow:design_schema",
+    "agent_workflow:prepare",
+    "agent_workflow:validate",
+    "agent_workflow:validate",
+    "agent_workflow:execute"
+   ],
+   "tokens": {
+    "input": 70993,
+    "output": 12106,
+    "reasoning": 8312,
+    "cache_read": 1992960
+   },
+   "elapsed_ms": 355824,
+   "runner_provenance_ok": {
+    "python_matches_runtime": true,
+    "numfast_origin_matches_runtime": true,
+    "cache_root_is_grade_root": true
+   }
+  },
+  {
+   "task": "N01v2",
+   "mode": "skills-enabled",
+   "session_id": "ses_d58bd459cffe2sQZgxegi8xdm6",
+   "status": "BLOCKED_INFRASTRUCTURE",
+   "blocked_reason": "shell/preflight process cwd was C:\\App\\numfast, not the trial workspace; all 23 shell calls omitted workdir (inherited repo root). No out-of-workspace read/write was observed; preserved as BLOCKED and not replaced.",
+   "model_exact": true,
+   "preflight_ok": true,
+   "strict_workspace_cwd": false,
+   "access_clean": true,
+   "full_workflow_materials_observed": null,
+   "exit_code": 0,
+   "error": null,
+   "oracle_agreement": 1.0,
+   "oracle_passed": true,
+   "oracle_failed": [],
+   "probe_apis": [
+    "agent_workflow:inspect_contract",
+    "agent_workflow:discover",
+    "agent_workflow:profile",
+    "agent_workflow:recommend",
+    "agent_workflow:plan_ingest",
+    "agent_workflow:design_schema",
+    "agent_workflow:prepare",
+    "agent_workflow:validate",
+    "agent_workflow:validate",
+    "agent_workflow:execute"
+   ],
+   "tokens": {
+    "input": 139033,
+    "output": 14618,
+    "reasoning": 14922,
+    "cache_read": 3923456
+   },
+   "elapsed_ms": 438667,
+   "runner_provenance_ok": {
+    "python_matches_runtime": true,
+    "numfast_origin_matches_runtime": true,
+    "cache_root_is_grade_root": true
+   }
+  },
+  {
+   "task": "N01v2",
+   "mode": "full-agent-workflow",
+   "session_id": "ses_d58bd4598ffeXPGQFNjT1rwHRh",
+   "status": "COMPLETED",
+   "blocked_reason": null,
+   "model_exact": true,
+   "preflight_ok": true,
+   "strict_workspace_cwd": true,
+   "access_clean": true,
+   "full_workflow_materials_observed": true,
+   "exit_code": 0,
+   "error": null,
+   "oracle_agreement": 1.0,
+   "oracle_passed": true,
+   "oracle_failed": [],
+   "probe_apis": [
+    "agent_workflow:inspect_contract",
+    "agent_workflow:discover",
+    "agent_workflow:profile",
+    "agent_workflow:recommend",
+    "agent_workflow:plan_ingest",
+    "agent_workflow:design_schema",
+    "agent_workflow:prepare",
+    "agent_workflow:validate",
+    "agent_workflow:build_plan",
+    "agent_workflow:validate",
+    "agent_workflow:execute"
+   ],
+   "tokens": {
+    "input": 142363,
+    "output": 14482,
+    "reasoning": 13406,
+    "cache_read": 3298048
+   },
+   "elapsed_ms": 353224,
+   "runner_provenance_ok": {
+    "python_matches_runtime": true,
+    "numfast_origin_matches_runtime": true,
+    "cache_root_is_grade_root": true
+   }
+  }
+ ]
+}

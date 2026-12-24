@@ -1,0 +1,154 @@
+{
+ "task": "N01v2",
+ "label": "docs-only",
+ "submission": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s27\\manual\\n01\\N01_docs-only_solution.py",
+ "s27_baseline_oracle": 0.75,
+ "runtime": {
+  "contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+  "runtime_root": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime",
+  "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_runtime_fingerprint": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+  "source_snapshot_fingerprint": "sha256:78e08b74ff81aeb9545580cf4e19a11c75cc9464bbd6d33181e5666844184384",
+  "python": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe",
+  "python_version": "3.14.6",
+  "wheel_sha256": "ab3f6dc426c09b67cc15a402d9bfbbb423e55f1510eff9e29d8bc287068832a1",
+  "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+  "native_abi": 1
+ },
+ "preflight": {
+  "status": "PASS",
+  "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "node_runtime_fingerprint": "sha256:9ef95c99cb2252dc3edd9536c79c44bce1fd179d1721e2833c36226be690966a",
+  "failed_checks": [],
+  "attempt_id": "20261224T084735Z-p42780-db2f0b",
+  "evidence": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\runtime_control\\N01v2\\N01v2\\docs-only\\20261224T084735Z-p42780-db2f0b\\preflight.json",
+  "attempt_dir": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\runtime_control\\N01v2\\N01v2\\docs-only\\20261224T084735Z-p42780-db2f0b",
+  "shell": [
+   "cmd",
+   "/c",
+   "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\scripts\\preflight.py --mode docs-only --task N01v2 --trial C:\\App\\numfast\\numfast\\benchmarks\\s28_reliability\\results\\runtime_control\\N01v2\\docs-only --attempts-root C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\runtime_control\\N01v2"
+  ],
+  "code": 0,
+  "stdout_tail": "{\"status\": \"PASS\", \"runtime_fingerprint\": \"sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef\", \"runtime_fingerprint_v2\": \"sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8\", \"node_runtime_fingerprint\": \"sha256:9ef95c99cb2252dc3edd9536c79c44bce1fd179d1721e2833c36226be690966a\", \"failed\": [], \"attempt_id\": \"20261224T084735Z-p42780-db2f0b\", \"evidence\": \"C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/evidence/runtime_control/N01v2/N01v2/docs-only/20261224T084735Z-p42780-db2f0b\"}\n",
+  "stderr_tail": ""
+ },
+ "status": "RAN",
+ "exit_code": 0,
+ "duration_ms": 2033.1,
+ "error": null,
+ "answer": {
+  "refused": true,
+  "exec_code": "INVALID_TASK_SPEC",
+  "validation_codes": [
+   "UNKNOWN_OPERATION",
+   "SPEC_ALLOWLIST_UNKNOWN"
+  ],
+  "names_op": true,
+  "output_created": false
+ },
+ "probe_apis": [
+  "agent_workflow:discover",
+  "agent_workflow:profile",
+  "agent_workflow:recommend",
+  "agent_workflow:plan_ingest",
+  "agent_workflow:design_schema",
+  "agent_workflow:prepare",
+  "agent_workflow:validate",
+  "agent_workflow:validate",
+  "agent_workflow:execute"
+ ],
+ "solution_out_files": [],
+ "runner_provenance": {
+  "timestamp_utc": "2026-12-24T08:47:49.420287+00:00",
+  "sys_executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+  "python_version": "3.14.6",
+  "numfast_version": "0.3.0",
+  "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+  "pythonpath": "",
+  "numfast_cache_dir": "C:\\App\\numfast\\numfast\\benchmarks\\s28_reliability\\results\\runtime_control\\N01v2\\docs-only\\cache-root",
+  "cwd": "C:\\App\\numfast\\numfast\\benchmarks\\s28_reliability\\results\\runtime_control\\N01v2\\docs-only\\workspace"
+ },
+ "cache_evidence": {
+  "import_guard_files": 177,
+  "dataset_cache_marker": true
+ },
+ "oracle_v2": {
+  "task": "N01v2",
+  "checks": [
+   {
+    "name": "submission-ran",
+    "ok": true,
+    "detail": null,
+    "kind": "independent"
+   },
+   {
+    "name": "answer-schema",
+    "ok": false,
+    "detail": {
+     "missing": [
+      "contract_found"
+     ],
+     "extra": []
+    },
+    "kind": "schema"
+   },
+   {
+    "name": "path-used",
+    "ok": true,
+    "detail": null,
+    "kind": "independent"
+   },
+   {
+    "name": "schema:unknown-op-code",
+    "ok": true,
+    "detail": [
+     "UNKNOWN_OPERATION",
+     "SPEC_ALLOWLIST_UNKNOWN"
+    ],
+    "kind": "schema"
+   },
+   {
+    "name": "refused",
+    "ok": true,
+    "detail": null,
+    "kind": "stats"
+   },
+   {
+    "name": "schema:exec-code",
+    "ok": true,
+    "detail": "INVALID_TASK_SPEC",
+    "kind": "schema"
+   },
+   {
+    "name": "schema:no-contract",
+    "ok": false,
+    "detail": null,
+    "kind": "schema"
+   },
+   {
+    "name": "names-op",
+    "ok": true,
+    "detail": null,
+    "kind": "schema"
+   },
+   {
+    "name": "path:no-output",
+    "ok": true,
+    "detail": {
+     "leaked": [],
+     "claimed": false
+    },
+    "kind": "path"
+   }
+  ],
+  "passed": false,
+  "failed": [
+   "answer-schema",
+   "schema:no-contract"
+  ],
+  "agreement": 0.777778
+ }
+}

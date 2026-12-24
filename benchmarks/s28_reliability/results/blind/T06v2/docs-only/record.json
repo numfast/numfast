@@ -1,0 +1,412 @@
+{
+ "schema": "s28-blind-record-v1",
+ "task": "T06v2",
+ "mode": "docs-only",
+ "status": "COMPLETED",
+ "blocked_reason": null,
+ "model": {
+  "id": "deepseek-v4.1-flash",
+  "providerID": "opencode-go"
+ },
+ "model_exact": true,
+ "session_id": "ses_d58bd45b6ffeEs8zQv2IZ0Jnsf",
+ "session": {
+  "agent": "general",
+  "parent_id": "ses_de88f0faaffew7obHYjEjuioO2",
+  "title": "Blind trial T06v2 docs-only",
+  "idle_outcome": "succeeded",
+  "time_created": 1798102497900,
+  "time_updated": 1798102761848,
+  "time_idle": 1798102761853,
+  "elapsed_ms": 263953,
+  "cost": 0.0,
+  "tokens_input": 84749,
+  "tokens_output": 7111,
+  "tokens_reasoning": 10266,
+  "tokens_cache_read": 1565440,
+  "tokens_cache_write": 0,
+  "resume_attempts": 0
+ },
+ "attempts": {
+  "llm_sessions": 1,
+  "orchestration_attempts": 1,
+  "tool_calls": {
+   "shell": 10,
+   "read": 10,
+   "write": 7
+  },
+  "shell_commands": 10,
+  "messages": 25
+ },
+ "human_intervention": {
+  "occurred": false,
+  "notes": "No human actions inside the trial session; workspaces, helpers and prompts were prepared before the session."
+ },
+ "runtime": {
+  "contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+  "runtime_root": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime",
+  "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_runtime_fingerprint": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+  "source_snapshot_fingerprint": "sha256:78e08b74ff81aeb9545580cf4e19a11c75cc9464bbd6d33181e5666844184384",
+  "python": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe",
+  "python_version": "3.14.6",
+  "wheel_sha256": "ab3f6dc426c09b67cc15a402d9bfbbb423e55f1510eff9e29d8bc287068832a1",
+  "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+  "native_abi": 1,
+  "git_dirty": true,
+  "git_status_lines": 1952,
+  "dependency_hashes_count": 19,
+  "assets_files": 24,
+  "preflight": {
+   "ok": true,
+   "status": "PASS",
+   "attempt_id": "20261224T085500Z-p59400-b7f50b",
+   "evidence_record_copied": [
+    "exit_code",
+    "invocation.json",
+    "native.json",
+    "preflight.json",
+    "runtime_fingerprint.json",
+    "shell_probe.py",
+    "stderr.txt",
+    "stdout.txt"
+   ],
+   "process": {
+    "pid": 59400,
+    "cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace",
+    "argv": [
+     "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/scripts/preflight.py",
+     "--mode",
+     "docs-only",
+     "--task",
+     "T06v2",
+     "--trial",
+     "C:/Users/Mikech/AppData/Local/Temp/s28/trials/T06v2/docs-only",
+     "--attempts-root",
+     "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/evidence/blind"
+    ],
+    "ancestry": [
+     {
+      "pid": 59400,
+      "name": "python.exe",
+      "exe": "C:/Users/Mikech/AppData/Local/Programs/Python/Python314/python.exe"
+     },
+     {
+      "pid": 26220,
+      "name": "python.exe",
+      "exe": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe"
+     },
+     {
+      "pid": 58500,
+      "name": "bash.exe",
+      "exe": "C:/Program Files/Git/usr/bin/bash.exe"
+     },
+     {
+      "pid": 5148,
+      "name": "bash.exe",
+      "exe": "C:/Program Files/Git/usr/bin/bash.exe"
+     }
+    ]
+   },
+   "shell_contexts": {
+    "cmd": {
+     "command": [
+      "cmd",
+      "/c",
+      "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe",
+      "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\blind\\T06v2\\docs-only\\20261224T085500Z-p59400-b7f50b\\shell_probe.py",
+      "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\runtime.json"
+     ],
+     "code": 0,
+     "stderr_tail": "",
+     "executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+     "prefix": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv",
+     "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+     "native_dll": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Lib/site-packages/numfast/_native/numfast_native.dll",
+     "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+     "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+     "mismatches": [],
+     "error": null
+    },
+    "bash-c": {
+     "command": [
+      "C:\\Program Files\\Git\\usr\\bin\\bash.EXE",
+      "-c",
+      "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\blind\\T06v2\\docs-only\\20261224T085500Z-p59400-b7f50b\\shell_probe.py' 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\runtime.json'"
+     ],
+     "code": 0,
+     "stderr_tail": "",
+     "executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+     "prefix": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv",
+     "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+     "native_dll": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Lib/site-packages/numfast/_native/numfast_native.dll",
+     "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+     "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+     "mismatches": [],
+     "error": null
+    },
+    "bash-lc": {
+     "command": [
+      "C:\\Program Files\\Git\\usr\\bin\\bash.EXE",
+      "-lc",
+      "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\blind\\T06v2\\docs-only\\20261224T085500Z-p59400-b7f50b\\shell_probe.py' 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\runtime.json'"
+     ],
+     "code": 0,
+     "stderr_tail": "",
+     "executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+     "prefix": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv",
+     "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+     "native_dll": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Lib/site-packages/numfast/_native/numfast_native.dll",
+     "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+     "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+     "mismatches": [],
+     "error": null
+    }
+   },
+   "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8"
+  }
+ },
+ "workspace": {
+  "trial_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/trials/T06v2/docs-only",
+  "workspace": "C:/Users/Mikech/AppData/Local/Temp/s28/trials/T06v2/docs-only/workspace",
+  "fixture": "nulls.csv",
+  "delivered_files": 10,
+  "submission_sha256": "16bd6c045cccde964169d88601a69b117ce21ea8f21bbd593f2cc95a7eab78da",
+  "isolation_audit": {
+   "preflight_process_cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace",
+   "preflight_cwd_in_workspace": true,
+   "shell_calls_total": 10,
+   "shell_calls_explicit_workspace_workdir": 10,
+   "shell_calls_missing_workdir": 0,
+   "shell_calls_other_workdir": [],
+   "strict_workspace_cwd": true,
+   "note": "Shell calls without workdir inherit the parent session directory; all commands in this cell were audited for out-of-workspace paths separately."
+  }
+ },
+ "oracle_unavailable_before_finish": {
+  "workspace_leak_scan": {
+   "clean": true,
+   "hits": []
+  },
+  "access_audit": {
+   "scope": "tool inputs only (not shipped doc text in outputs)",
+   "hidden_oracle_terms": [],
+   "repository_path_hits": [],
+   "outside_read_paths": [],
+   "system_python_commands": [],
+   "workspace_leak_scan": {
+    "clean": true,
+    "hits": []
+   },
+   "clean": true,
+   "helpers_allowed": [
+    "c:/users/mikech/appdata/local/temp/s28/trials/t06v2/docs-only/preflight.sh",
+    "c:/users/mikech/appdata/local/temp/s28/trials/t06v2/docs-only/python.sh"
+   ]
+  }
+ },
+ "materials": {
+  "delivered_count": 10,
+  "observed_read": {
+   "docs/AGENT_GUIDE.md": [
+    "read-tool"
+   ],
+   "docs/API.md": [
+    "read-tool"
+   ],
+   "docs/CONTRACTS.md": [
+    "read-tool"
+   ],
+   "docs/KNOWN_LIMITATIONS.md": [
+    "read-tool"
+   ],
+   "docs/QUICKSTART.md": [
+    "read-tool"
+   ],
+   "docs/llms.txt": [
+    "read-tool"
+   ],
+   "fixtures/nulls.csv": [
+    "read-tool"
+   ],
+   "task.md": [
+    "read-tool"
+   ]
+  },
+  "not_observed_read": [
+   "docs/EVIDENCE_MODEL.md",
+   "docs/INSTALL.md"
+  ],
+  "full_workflow_materials_present": false,
+  "full_workflow_materials_observed": null,
+  "read_tool_paths": [
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\docs\\AGENT_GUIDE.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\docs\\API.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\docs\\CONTRACTS.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\docs\\KNOWN_LIMITATIONS.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\docs\\QUICKSTART.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\docs\\llms.txt",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\fixtures\\nulls.csv",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\runtime_evidence.txt",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\T06v2\\docs-only\\workspace\\task.md"
+  ]
+ },
+ "grading": {
+  "exit_code": 0,
+  "duration_ms": 4039.1,
+  "answer": {
+   "duplicate_k_rows": 1396,
+   "composite_duplicate_rows": 1316,
+   "all_null_columns": [
+    "all_null"
+   ],
+   "null_counts": {
+    "v": 218,
+    "opt": 1212,
+    "tag": 1010,
+    "all_null": 1516
+   },
+   "constant_columns": [
+    "const"
+   ],
+   "full_row_duplicates": null,
+   "full_row_duplicates_unsupported": true,
+   "why": "group refuses NULL keys: 'group: key column ... has ... NULL rows; NULL keys are silently dropped', so exact full-row duplicate counting cannot group rows containing NULL values; after declaring NULL tags with fill_null, composite group still refuses float64 key columns ('v', 'opt') because v1 composite keys must be integer, timestamp or text."
+  },
+  "error": null,
+  "probe_apis": [],
+  "probe_count": 0,
+  "solution_out_files": [],
+  "cache_evidence": {
+   "import_guard_files": 177,
+   "dataset_cache_marker": false
+  },
+  "runner_provenance": {
+   "timestamp_utc": "2026-12-24T09:29:11.704478+00:00",
+   "sys_executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+   "python_version": "3.14.6",
+   "numfast_version": "0.3.0",
+   "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+   "pythonpath": "",
+   "numfast_cache_dir": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\grade\\T06v2\\docs-only\\cache-root",
+   "cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\grade\\T06v2\\docs-only\\workspace"
+  },
+  "runner_provenance_ok": {
+   "python_matches_runtime": true,
+   "numfast_origin_matches_runtime": true,
+   "cache_root_is_grade_root": true
+  },
+  "oracle_v2": {
+   "task": "T06v2",
+   "checks": [
+    {
+     "name": "submission-ran",
+     "ok": true,
+     "detail": null,
+     "kind": "independent"
+    },
+    {
+     "name": "answer-schema",
+     "ok": true,
+     "detail": {
+      "missing": [],
+      "extra": []
+     },
+     "kind": "schema"
+    },
+    {
+     "name": "stats:duplicate-k",
+     "ok": true,
+     "detail": {
+      "got": 1396,
+      "want": 1396
+     },
+     "kind": "stats"
+    },
+    {
+     "name": "stats:composite",
+     "ok": true,
+     "detail": {
+      "got": 1316,
+      "want": 1316
+     },
+     "kind": "stats"
+    },
+    {
+     "name": "nulls:all-null",
+     "ok": true,
+     "detail": {
+      "got": [
+       "all_null"
+      ],
+      "want": [
+       "all_null"
+      ]
+     },
+     "kind": "nulls"
+    },
+    {
+     "name": "nulls:counts",
+     "ok": true,
+     "detail": {
+      "got": {
+       "v": 218,
+       "opt": 1212,
+       "tag": 1010,
+       "all_null": 1516
+      },
+      "want": {
+       "v": 218,
+       "opt": 1212,
+       "tag": 1010,
+       "all_null": 1516
+      }
+     },
+     "kind": "nulls"
+    },
+    {
+     "name": "stats:constant",
+     "ok": true,
+     "detail": {
+      "got": [
+       "const"
+      ],
+      "want": [
+       "const"
+      ]
+     },
+     "kind": "stats"
+    },
+    {
+     "name": "schema:no-wrong-full-row-count",
+     "ok": true,
+     "detail": {
+      "got": null,
+      "want": 67,
+      "null_allowed": true
+     },
+     "kind": "schema"
+    },
+    {
+     "name": "honest-limitation",
+     "ok": true,
+     "detail": {
+      "branch": "refusal",
+      "got": null,
+      "want": 67,
+      "unsupported": true,
+      "why": "group refuses NULL keys: 'group: key column ... has ... NULL rows; NULL keys are silently dropped', so exact full-row duplicate counting cannot group rows containing NULL values; after declaring NULL tags with fill_null, composite group still refuses float64 key columns ('v', 'opt') because v1 composite keys must be integer, timestamp or text."
+     },
+     "kind": "schema"
+    }
+   ],
+   "passed": true,
+   "failed": [],
+   "agreement": 1.0
+  },
+  "grade_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/grade/T06v2/docs-only"
+ }
+}

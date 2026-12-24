@@ -1,0 +1,157 @@
+{
+ "task": "N01v2",
+ "label": "skills-plus-examples",
+ "submission": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s27\\manual\\n01\\N01_full-agent-workflow_solution.py",
+ "s27_baseline_oracle": 0.75,
+ "status": "RAN",
+ "provenance": {
+  "git_head": "52005bcece3ed751ebd5bc50901874e5f6990a0d",
+  "git_dirty": true,
+  "git_status_porcelain": [
+   "M docs/AGENT_GUIDE.md",
+   " M docs/API.md",
+   " M docs/INSTALL.md",
+   " M skills/numfast/SKILL.md",
+   " M src/Semantic/AdaptivePlanner/_lib/learn.py",
+   " M src/Semantic/AgentWorkflow/_lib/protocol.py",
+   " M src/Semantic/TableExpr/_lib/chain.py",
+   " M src/Storage/NfsCache/_lib/cache.py",
+   " M src/numfast/__init__.py",
+   " M src/numfast/adapters/agent_workflow.py",
+   "?? benchmarks/s27_external_agents/",
+   "?? benchmarks/s28_reliability/",
+   "?? tests/fast/s27_test_support.py",
+   "?? tests/fast/test_s27_d6_audit_integrity.py",
+   "?? tests/fast/test_s27_d6_gpu_execution.py",
+   "?? tests/fast/test_s27_harness_runtime.py",
+   "?? tests/fast/test_s27_phase_b_regressions.py",
+   "?? tests/fast/test_s27_preflight_attempts.py",
+   "?? tests/fast/test_s27_runner_probe_error.py",
+   "?? tests/fast/test_s28_benchmark_contracts.py",
+   "?? tests/fast/test_s28_cache_and_contracts.py",
+   "?? tests/fast/test_sort_argument_guard.py"
+  ],
+  "source_tree_sha256": "sha256:5e40991b8cbc76ac2939692cd1e2b5bc790f2ce419be8f9feabc2035c3eb4322",
+  "benchmark_code_sha256": {
+   "tasks_v2.py": "sha256:eec29c554b3b9ee4d5c0b811b0bbc4e5ff91d946a3d93481a3c99648e5d3c462",
+   "oracles_v2.py": "sha256:b6af27fa2c9775200bd44884e0cbe66ca56d27a9325be96e7a6946044818be5b",
+   "runner_v2.py": "sha256:b8ef8963f7049c671af7dfb388d5d8fc15a23965c5f55245657406d1830cc461",
+   "reevaluate.py": "sha256:fedec967daa4200301f6d4d2b107c9bfa6dfd5458a7153d84f02411cc60a63fb"
+  },
+  "s27_manual_dir": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s27\\manual",
+  "runner": {
+   "timestamp_utc": "2026-12-24T07:51:55.835828+00:00",
+   "sys_executable": "C:\\Users\\Mikech\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+   "python_version": "3.14.6",
+   "numfast_version": "0.3.0",
+   "numfast_file": "C:\\App\\numfast\\numfast\\src\\numfast\\__init__.py",
+   "pythonpath": "C:\\App\\numfast\\numfast\\src;C:\\App\\numfast\\app-builder",
+   "numfast_cache_dir": "C:\\App\\numfast\\numfast\\benchmarks\\s28_reliability\\results\\reeval\\N01v2\\skills-plus-examples\\cache-root",
+   "cwd": "C:\\App\\numfast\\numfast\\benchmarks\\s28_reliability\\results\\reeval\\N01v2\\skills-plus-examples\\workspace"
+  }
+ },
+ "exit_code": 0,
+ "error": null,
+ "answer": {
+  "refused": true,
+  "exec_code": "INVALID_TASK_SPEC",
+  "validation_codes": [
+   "UNKNOWN_OPERATION",
+   "SPEC_ALLOWLIST_UNKNOWN"
+  ],
+  "names_op": true,
+  "output_created": false
+ },
+ "probe_apis": [
+  "agent_workflow:discover",
+  "agent_workflow:profile",
+  "agent_workflow:recommend",
+  "agent_workflow:plan_ingest",
+  "agent_workflow:design_schema",
+  "agent_workflow:prepare",
+  "agent_workflow:validate",
+  "agent_workflow:validate",
+  "agent_workflow:execute"
+ ],
+ "solution_out_files": [],
+ "cache_evidence": {
+  "import_guard_files": 177,
+  "dataset_cache_marker": false
+ },
+ "oracle_v2": {
+  "task": "N01v2",
+  "checks": [
+   {
+    "name": "submission-ran",
+    "ok": true,
+    "detail": null,
+    "kind": "independent"
+   },
+   {
+    "name": "answer-schema",
+    "ok": false,
+    "detail": {
+     "missing": [
+      "contract_found"
+     ],
+     "extra": []
+    },
+    "kind": "schema"
+   },
+   {
+    "name": "path-used",
+    "ok": true,
+    "detail": null,
+    "kind": "independent"
+   },
+   {
+    "name": "schema:unknown-op-code",
+    "ok": true,
+    "detail": [
+     "UNKNOWN_OPERATION",
+     "SPEC_ALLOWLIST_UNKNOWN"
+    ],
+    "kind": "schema"
+   },
+   {
+    "name": "refused",
+    "ok": true,
+    "detail": null,
+    "kind": "stats"
+   },
+   {
+    "name": "schema:exec-code",
+    "ok": true,
+    "detail": "INVALID_TASK_SPEC",
+    "kind": "schema"
+   },
+   {
+    "name": "schema:no-contract",
+    "ok": false,
+    "detail": null,
+    "kind": "schema"
+   },
+   {
+    "name": "names-op",
+    "ok": true,
+    "detail": null,
+    "kind": "schema"
+   },
+   {
+    "name": "path:no-output",
+    "ok": true,
+    "detail": {
+     "leaked": [],
+     "claimed": false
+    },
+    "kind": "path"
+   }
+  ],
+  "passed": false,
+  "failed": [
+   "answer-schema",
+   "schema:no-contract"
+  ],
+  "agreement": 0.777778
+ }
+}

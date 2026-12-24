@@ -1,0 +1,73 @@
+{
+ "schema": "s28-launch-record-v1",
+ "attempt_id": "attempt-04",
+ "task": "N01v2",
+ "mode": "skills-enabled",
+ "model": "opencode-go/deepseek-v4.1-flash",
+ "started_at_utc": "2026-12-24T09:55:22.919388+00:00",
+ "launcher": {
+  "path": "C:/App/numfast/numfast/benchmarks/s28_reliability/launch_runtime_trial.py",
+  "sha256": "05acf76b85449e90fced78a293d3db9fcea060af17a40ec4290e84f6c74e6ada",
+  "version": "s28-cli-launcher-cwd-workspace-v3",
+  "previous_version": "s28-cli-launcher-cwd-workspace-v2",
+  "legacy_version": "s28-subagent-inherited-session-cwd-v1"
+ },
+ "execution_contract": {
+  "id": "s28-cli-launcher-cwd-workspace-v3",
+  "differs_from_previous": true,
+  "previous_id": "s28-cli-launcher-cwd-workspace-v2",
+  "legacy_id": "s28-subagent-inherited-session-cwd-v1",
+  "difference": "previous subagent launcher inherited the parent session directory; v1 CLI launcher still inherited OPENCODE_SESSION_ID/PWD from the harness (attempt-02 BLOCKED); v2 removed all OPENCODE_* and PWD/INIT_CWD/OLDPWD variables and set PWD=workspace; v3 invokes opencode.exe directly instead of the .cmd shim so the multiline prompt is delivered intact (attempt-03 BLOCKED from .cmd newline truncation)",
+  "cwd_policy": "subprocess cwd = trial workspace; OpenCode session directory = workspace; shell calls default to the session directory",
+  "trial_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04",
+  "workspace": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/workspace",
+  "prompt_file": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/prompt.txt",
+  "prompt_sha256": "a86f9ecb61b31f723e370df33297d889899f2fe440687f1c4dfb7b926b274a59",
+  "runtime_contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+  "runtime_contract_sha256": "73b7e01eb4682a16425a87d4d37c6deff6f2e99c1f5454dd294ca1361b45cabf",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+  "env_removed": [
+   "PYTHONPATH",
+   "PYTHONHOME",
+   "NUMFAST_NATIVE_DLL",
+   "NUMFAST_NATIVE_DISABLE",
+   "NUMFAST_CACHE_DIR",
+   "OPENCODE",
+   "OPENCODE_PASSWORD",
+   "OPENCODE_SERVER_PASSWORD",
+   "OPENCODE_SESSION_ID",
+   "OPENCODE_TERMINAL",
+   "INIT_CWD",
+   "OLDPWD",
+   "PWD"
+  ],
+  "env_pwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace"
+ },
+ "command": {
+  "executable": "C:\\Users\\Mikech\\AppData\\Roaming\\npm\\node_modules\\@opencode\\cli\\bin\\opencode.exe",
+  "executable_resolution": "direct-exe (bypassing opencode.CMD)",
+  "args": [
+   "run",
+   "--standalone",
+   "--format",
+   "json",
+   "--title",
+   "attempt-04",
+   "--model",
+   "opencode-go/deepseek-v4.1-flash",
+   "<prompt:a86f9ecb61b3>"
+  ],
+  "cwd": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/workspace"
+ },
+ "pre_launch_cwd": "C:\\App\\numfast\\numfast",
+ "finished_at_utc": "2026-12-24T09:59:55.538568+00:00",
+ "duration_ms": 272597.3,
+ "exit_code": 0,
+ "session_id": "ses_d5885ebc2ffeQBnTcGnw9Iy9ny",
+ "events_count": 123,
+ "events_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-04/events.jsonl",
+ "stdout_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-04/cli_stdout.txt",
+ "stderr_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-04/cli_stderr.txt",
+ "record_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-04/launch_record.json"
+}

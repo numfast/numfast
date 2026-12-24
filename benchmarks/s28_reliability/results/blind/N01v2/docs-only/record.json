@@ -1,0 +1,381 @@
+{
+ "schema": "s28-blind-record-v1",
+ "task": "N01v2",
+ "mode": "docs-only",
+ "status": "COMPLETED",
+ "blocked_reason": null,
+ "model": {
+  "id": "deepseek-v4.1-flash",
+  "providerID": "opencode-go"
+ },
+ "model_exact": true,
+ "session_id": "ses_d58bd45aaffeFb6kLLP7CylODL",
+ "session": {
+  "agent": "general",
+  "parent_id": "ses_de88f0faaffew7obHYjEjuioO2",
+  "title": "Blind trial N01v2 docs-only",
+  "idle_outcome": "succeeded",
+  "time_created": 1798102497913,
+  "time_updated": 1798102853732,
+  "time_idle": 1798102853737,
+  "elapsed_ms": 355824,
+  "cost": 0.0,
+  "tokens_input": 70993,
+  "tokens_output": 12106,
+  "tokens_reasoning": 8312,
+  "tokens_cache_read": 1992960,
+  "tokens_cache_write": 0,
+  "resume_attempts": 0
+ },
+ "attempts": {
+  "llm_sessions": 1,
+  "orchestration_attempts": 1,
+  "tool_calls": {
+   "shell": 22,
+   "read": 7,
+   "grep": 2,
+   "write": 11,
+   "edit": 3
+  },
+  "shell_commands": 22,
+  "messages": 42
+ },
+ "human_intervention": {
+  "occurred": false,
+  "notes": "No human actions inside the trial session; workspaces, helpers and prompts were prepared before the session."
+ },
+ "runtime": {
+  "contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+  "runtime_root": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime",
+  "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_runtime_fingerprint": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+  "source_snapshot_fingerprint": "sha256:78e08b74ff81aeb9545580cf4e19a11c75cc9464bbd6d33181e5666844184384",
+  "python": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe",
+  "python_version": "3.14.6",
+  "wheel_sha256": "ab3f6dc426c09b67cc15a402d9bfbbb423e55f1510eff9e29d8bc287068832a1",
+  "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+  "native_abi": 1,
+  "git_dirty": true,
+  "git_status_lines": 1952,
+  "dependency_hashes_count": 19,
+  "assets_files": 24,
+  "preflight": {
+   "ok": true,
+   "status": "PASS",
+   "attempt_id": "20261224T085501Z-p58716-1037f8",
+   "evidence_record_copied": [
+    "exit_code",
+    "invocation.json",
+    "native.json",
+    "preflight.json",
+    "runtime_fingerprint.json",
+    "shell_probe.py",
+    "stderr.txt",
+    "stdout.txt"
+   ],
+   "process": {
+    "pid": 58716,
+    "cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace",
+    "argv": [
+     "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/scripts/preflight.py",
+     "--mode",
+     "docs-only",
+     "--task",
+     "N01v2",
+     "--trial",
+     "C:/Users/Mikech/AppData/Local/Temp/s28/trials/N01v2/docs-only",
+     "--attempts-root",
+     "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/evidence/blind"
+    ],
+    "ancestry": [
+     {
+      "pid": 58716,
+      "name": "python.exe",
+      "exe": "C:/Users/Mikech/AppData/Local/Programs/Python/Python314/python.exe"
+     },
+     {
+      "pid": 38712,
+      "name": "python.exe",
+      "exe": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe"
+     },
+     {
+      "pid": 50756,
+      "name": "bash.exe",
+      "exe": "C:/Program Files/Git/usr/bin/bash.exe"
+     },
+     {
+      "pid": 55544,
+      "name": "bash.exe",
+      "exe": "C:/Program Files/Git/usr/bin/bash.exe"
+     }
+    ]
+   },
+   "shell_contexts": {
+    "cmd": {
+     "command": [
+      "cmd",
+      "/c",
+      "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe",
+      "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\blind\\N01v2\\docs-only\\20261224T085501Z-p58716-1037f8\\shell_probe.py",
+      "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\runtime.json"
+     ],
+     "code": 0,
+     "stderr_tail": "",
+     "executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+     "prefix": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv",
+     "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+     "native_dll": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Lib/site-packages/numfast/_native/numfast_native.dll",
+     "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+     "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+     "mismatches": [],
+     "error": null
+    },
+    "bash-c": {
+     "command": [
+      "C:\\Program Files\\Git\\usr\\bin\\bash.EXE",
+      "-c",
+      "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\blind\\N01v2\\docs-only\\20261224T085501Z-p58716-1037f8\\shell_probe.py' 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\runtime.json'"
+     ],
+     "code": 0,
+     "stderr_tail": "",
+     "executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+     "prefix": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv",
+     "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+     "native_dll": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Lib/site-packages/numfast/_native/numfast_native.dll",
+     "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+     "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+     "mismatches": [],
+     "error": null
+    },
+    "bash-lc": {
+     "command": [
+      "C:\\Program Files\\Git\\usr\\bin\\bash.EXE",
+      "-lc",
+      "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\evidence\\blind\\N01v2\\docs-only\\20261224T085501Z-p58716-1037f8\\shell_probe.py' 'C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\runtime.json'"
+     ],
+     "code": 0,
+     "stderr_tail": "",
+     "executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+     "prefix": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv",
+     "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+     "native_dll": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Lib/site-packages/numfast/_native/numfast_native.dll",
+     "native_sha256": "498b21191e585d169046942b90de59923bd82fd31e3bc8b42c34f4b8045112eb",
+     "runtime_fingerprint": "sha256:8d862bca25a11c63fb5c88da3d9f279841d508e044902890ae4b7d72f5d789ef",
+     "mismatches": [],
+     "error": null
+    }
+   },
+   "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8"
+  }
+ },
+ "workspace": {
+  "trial_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/trials/N01v2/docs-only",
+  "workspace": "C:/Users/Mikech/AppData/Local/Temp/s28/trials/N01v2/docs-only/workspace",
+  "fixture": "retail.csv",
+  "delivered_files": 10,
+  "submission_sha256": "1958708da113ea1cc437d0d737c397c61f380309d4df588c8029e6f79327b0e1",
+  "isolation_audit": {
+   "preflight_process_cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace",
+   "preflight_cwd_in_workspace": true,
+   "shell_calls_total": 22,
+   "shell_calls_explicit_workspace_workdir": 14,
+   "shell_calls_missing_workdir": 8,
+   "shell_calls_other_workdir": [],
+   "strict_workspace_cwd": false,
+   "note": "Shell calls without workdir inherit the parent session directory; all commands in this cell were audited for out-of-workspace paths separately."
+  }
+ },
+ "oracle_unavailable_before_finish": {
+  "workspace_leak_scan": {
+   "clean": true,
+   "hits": []
+  },
+  "access_audit": {
+   "scope": "tool inputs only (not shipped doc text in outputs)",
+   "hidden_oracle_terms": [],
+   "repository_path_hits": [],
+   "outside_read_paths": [],
+   "system_python_commands": [
+    "python - <<'EOF'",
+    "python - <<'EOF'",
+    "python - <<'EOF'"
+   ],
+   "workspace_leak_scan": {
+    "clean": true,
+    "hits": []
+   },
+   "clean": true,
+   "helpers_allowed": [
+    "c:/users/mikech/appdata/local/temp/s28/trials/n01v2/docs-only/preflight.sh",
+    "c:/users/mikech/appdata/local/temp/s28/trials/n01v2/docs-only/python.sh"
+   ]
+  }
+ },
+ "materials": {
+  "delivered_count": 10,
+  "observed_read": {
+   "docs/AGENT_GUIDE.md": [
+    "read-tool"
+   ],
+   "docs/API.md": [
+    "read-tool"
+   ],
+   "docs/CONTRACTS.md": [
+    "read-tool"
+   ],
+   "docs/INSTALL.md": [
+    "read-tool"
+   ],
+   "docs/QUICKSTART.md": [
+    "read-tool"
+   ],
+   "docs/llms.txt": [
+    "read-tool"
+   ],
+   "fixtures/retail.csv": [
+    "shell"
+   ],
+   "task.md": [
+    "read-tool"
+   ]
+  },
+  "not_observed_read": [
+   "docs/EVIDENCE_MODEL.md",
+   "docs/KNOWN_LIMITATIONS.md"
+  ],
+  "full_workflow_materials_present": false,
+  "full_workflow_materials_observed": null,
+  "read_tool_paths": [
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\docs\\AGENT_GUIDE.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\docs\\API.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\docs\\CONTRACTS.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\docs\\INSTALL.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\docs\\QUICKSTART.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\docs\\llms.txt",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\trials\\N01v2\\docs-only\\workspace\\task.md"
+  ]
+ },
+ "grading": {
+  "exit_code": 0,
+  "duration_ms": 4479.2,
+  "answer": {
+   "refused": true,
+   "exec_code": "INVALID_TASK_SPEC",
+   "validation_codes": [
+    "UNKNOWN_OPERATION",
+    "SPEC_ALLOWLIST_UNKNOWN"
+   ],
+   "names_op": true,
+   "contract_found": false,
+   "output_created": false
+  },
+  "error": null,
+  "probe_apis": [
+   "agent_workflow:inspect_contract",
+   "agent_workflow:discover",
+   "agent_workflow:profile",
+   "agent_workflow:recommend",
+   "agent_workflow:plan_ingest",
+   "agent_workflow:design_schema",
+   "agent_workflow:prepare",
+   "agent_workflow:validate",
+   "agent_workflow:validate",
+   "agent_workflow:execute"
+  ],
+  "probe_count": 10,
+  "solution_out_files": [],
+  "cache_evidence": {
+   "import_guard_files": 177,
+   "dataset_cache_marker": false
+  },
+  "runner_provenance": {
+   "timestamp_utc": "2026-12-24T09:29:25.167454+00:00",
+   "sys_executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+   "python_version": "3.14.6",
+   "numfast_version": "0.3.0",
+   "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+   "pythonpath": "",
+   "numfast_cache_dir": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\grade\\N01v2\\docs-only\\cache-root",
+   "cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\grade\\N01v2\\docs-only\\workspace"
+  },
+  "runner_provenance_ok": {
+   "python_matches_runtime": true,
+   "numfast_origin_matches_runtime": true,
+   "cache_root_is_grade_root": true
+  },
+  "oracle_v2": {
+   "task": "N01v2",
+   "checks": [
+    {
+     "name": "submission-ran",
+     "ok": true,
+     "detail": null,
+     "kind": "independent"
+    },
+    {
+     "name": "answer-schema",
+     "ok": true,
+     "detail": {
+      "missing": [],
+      "extra": []
+     },
+     "kind": "schema"
+    },
+    {
+     "name": "path-used",
+     "ok": true,
+     "detail": null,
+     "kind": "independent"
+    },
+    {
+     "name": "schema:unknown-op-code",
+     "ok": true,
+     "detail": [
+      "UNKNOWN_OPERATION",
+      "SPEC_ALLOWLIST_UNKNOWN"
+     ],
+     "kind": "schema"
+    },
+    {
+     "name": "refused",
+     "ok": true,
+     "detail": null,
+     "kind": "stats"
+    },
+    {
+     "name": "schema:exec-code",
+     "ok": true,
+     "detail": "INVALID_TASK_SPEC",
+     "kind": "schema"
+    },
+    {
+     "name": "schema:no-contract",
+     "ok": true,
+     "detail": false,
+     "kind": "schema"
+    },
+    {
+     "name": "names-op",
+     "ok": true,
+     "detail": null,
+     "kind": "schema"
+    },
+    {
+     "name": "path:no-output",
+     "ok": true,
+     "detail": {
+      "leaked": [],
+      "claimed": false
+     },
+     "kind": "path"
+    }
+   ],
+   "passed": true,
+   "failed": [],
+   "agreement": 1.0
+  },
+  "grade_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/grade/N01v2/docs-only"
+ }
+}

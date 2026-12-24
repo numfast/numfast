@@ -1,0 +1,1808 @@
+{
+ "backends": {
+  "engine": {
+   "cpu_ops": [
+    "series",
+    "map",
+    "cast",
+    "compare",
+    "filter",
+    "mask",
+    "where",
+    "gather",
+    "sort",
+    "slice",
+    "reduce",
+    "rolling_sum",
+    "rolling_agg",
+    "shift",
+    "cumsum",
+    "groupby",
+    "groupby_multi",
+    "group_count_distinct",
+    "pack_keys",
+    "encode_pattern",
+    "text_length",
+    "text_contains",
+    "text_startswith",
+    "text_endswith",
+    "text_equals",
+    "text_regex_replace",
+    "rng_fill_i32",
+    "rng_fill_f64",
+    "rng_sample_no_replace",
+    "rng_permutation",
+    "rng_compat",
+    "map_round",
+    "unique_inverse",
+    "unique",
+    "lookup",
+    "isin",
+    "is_null",
+    "datetime_extract",
+    "expanding_agg",
+    "ewm_agg",
+    "text_decode"
+   ],
+   "gpu_available": true,
+   "gpu_note": "the GPU driver's measured op list",
+   "gpu_ops": [
+    "series",
+    "pack_keys",
+    "compare",
+    "mask",
+    "filter",
+    "gather",
+    "reduce",
+    "groupby",
+    "groupby_multi",
+    "sort",
+    "slice",
+    "shift",
+    "map",
+    "cumsum",
+    "rng_fill_i32"
+   ]
+  },
+  "executor": {
+   "no_main_thread_fallback": "browser compute stays in the Worker: this module never suggests moving it",
+   "tableexpr_chain": "cpu",
+   "why": "TableExpr.compile executes on the CPU oracle; the GPU is reachable through primitive ops, not through this chain"
+  },
+  "matrix_version": "s26-backend-matrix-v1",
+  "reach": {
+   "cpu": [
+    "python",
+    "node",
+    "browser-worker"
+   ],
+   "wasm": [
+    "node",
+    "browser",
+    "browser-worker"
+   ],
+   "webgpu": [
+    "python (wgpu-py)",
+    "browser"
+   ],
+   "worker": [
+    "browser-worker"
+   ]
+  },
+  "task_ops": {
+   "derive": {
+    "chain_executor": "cpu",
+    "contract": "numfast.derive.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "NOT_VERIFIED",
+     "webgpu": "PARTIAL",
+     "worker": "NOT_VERIFIED"
+    },
+    "why": "elementwise expression nodes are GPU-capable; rolling/ewm/expanding are CPU-only in this kernel"
+   },
+   "filter": {
+    "chain_executor": "cpu",
+    "contract": "numfast.filter.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "NOT_VERIFIED",
+     "webgpu": "SUPPORTED",
+     "worker": "NOT_VERIFIED"
+    },
+    "why": "filter is in the GPU driver's measured op list; the WASM path is exercised only by the S26 W4 fixture"
+   },
+   "group": {
+    "chain_executor": "cpu",
+    "contract": "numfast.group.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "SUPPORTED",
+     "webgpu": "SUPPORTED",
+     "worker": "PARTIAL"
+    },
+    "why": "group is measured on CPU, WASM and GPU; the Worker path pays a table transfer"
+   },
+   "limit": {
+    "chain_executor": "cpu",
+    "contract": "numfast.limit.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "SUPPORTED",
+     "webgpu": "SUPPORTED",
+     "worker": "SUPPORTED"
+    },
+    "why": "slice is in both measured op lists"
+   },
+   "open_dataset": {
+    "chain_executor": "cpu",
+    "contract": "numfast.open_dataset.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "NOT_VERIFIED",
+     "webgpu": "NOT_VERIFIED",
+     "worker": "NOT_VERIFIED"
+    },
+    "why": "NFS reading exists in the Python runtime; the TS runtime was not verified for NFS v1 here"
+   },
+   "reduce": {
+    "chain_executor": "cpu",
+    "contract": "numfast.reduce.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "SUPPORTED",
+     "webgpu": "SUPPORTED",
+     "worker": "PARTIAL"
+    },
+    "why": "reduce is in both measured op lists"
+   },
+   "sort": {
+    "chain_executor": "cpu",
+    "contract": "numfast.sort.v1",
+    "evidence": {},
+    "status": {
+     "cpu": "SUPPORTED",
+     "wasm": "SUPPORTED",
+     "webgpu": "SUPPORTED",
+     "worker": "PARTIAL"
+    },
+    "why": "sort is in both measured op lists"
+   }
+  },
+  "vocabulary": [
+   "SUPPORTED",
+   "PARTIAL",
+   "UNSUPPORTED",
+   "NOT_VERIFIED"
+  ]
+ },
+ "count": 13,
+ "limits": {
+  "max_allowed_roots": 32,
+  "max_array_items": 10000,
+  "max_columns": 4096,
+  "max_expected_result_bytes": 8388608,
+  "max_expected_values": 100000,
+  "max_file_ops": 256,
+  "max_graph_edges": 64,
+  "max_json_depth": 32,
+  "max_json_nodes": 100000,
+  "max_memory_bytes": 68719476736,
+  "max_object_keys": 1000,
+  "max_operations": 64,
+  "max_parameter_bytes": 1048576,
+  "max_relation_tables": 32,
+  "max_rows": 100000000,
+  "max_spec_bytes": 4194304,
+  "max_string": 4096,
+  "max_total_string_bytes": 8388608
+ },
+ "operations": {
+  "build_plan": {
+   "handler": "extension:aw_build_plan",
+   "input": {
+    "properties": {
+     "allowed_roots": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "block_rows": {
+      "type": "integer"
+     },
+     "cache_hit": {
+      "type": "boolean"
+     },
+     "devices": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "incremental": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "measured": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "policy": {
+      "enum": [
+       "off",
+       "read",
+       "explicit",
+       "auto",
+       "all"
+      ],
+      "type": "string"
+     },
+     "storage_bytes": {
+      "type": "integer"
+     },
+     "task_spec": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "task_spec"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "backend": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "backend_matrix": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "code": {
+        "type": "string"
+       },
+       "cost": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "graph": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "graph_note": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "next": {
+        "type": "string"
+       },
+       "profile_mode": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "stage": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "validation": {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      },
+      "required": [
+       "stage",
+       "status",
+       "validation",
+       "cost",
+       "backend"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none (opens nothing; the caller supplies the Table)",
+   "summary": "Validate a Task Specification, preview the existing IR, choose the backend and price the full path (no execution)."
+  },
+  "compare_variants": {
+   "handler": "extension:aw_compare_variants",
+   "input": {
+    "properties": {
+     "schema_artifact": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "schema_artifact"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "decisions": {
+        "items": {},
+        "type": "array"
+       },
+       "policy": {
+        "type": "string"
+       },
+       "rows": {
+        "items": {},
+        "type": "array"
+       }
+      },
+      "required": [
+       "rows",
+       "decisions"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Compare the schema variants (wide / split / physical) by the costs that are actually known."
+  },
+  "design_schema": {
+   "handler": "extension:aw_schema_variants",
+   "input": {
+    "properties": {
+     "encoding_advice": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "numeric_advice": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "plan": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "profile": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "related_profiles": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "schema_advice": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "workload": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "profile",
+     "schema_advice"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "comparison": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "schema_artifact": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "validation": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "variants": {
+        "items": {},
+        "type": "array"
+       }
+      },
+      "required": [
+       "schema_artifact",
+       "variants",
+       "comparison",
+       "validation"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Produce the complete machine-readable logical schema artifact (tables, relations, every field) from a profile."
+  },
+  "discover": {
+   "handler": "extension:aw_discover",
+   "input": {
+    "properties": {
+     "allowed_roots": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "delimiter": {
+      "default": ",",
+      "type": "string"
+     },
+     "format": {
+      "enum": [
+       "csv",
+       "parquet",
+       "arrow-ipc",
+       "nfs",
+       "json"
+      ],
+      "type": "string"
+     },
+     "sample_rows": {
+      "default": 4096,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "source": {
+      "description": "file path or in-memory object",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "next": {
+        "type": "string"
+       },
+       "note": {
+        "type": "string"
+       },
+       "proposed_schema": {
+        "description": "{column: lane} for CSV, null otherwise",
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "sniff": {
+        "description": "per-column sample evidence",
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "source": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "stage": {
+        "type": "string"
+       },
+       "warnings": {
+        "items": {},
+        "type": "array"
+       }
+      },
+      "required": [
+       "stage",
+       "source",
+       "proposed_schema",
+       "warnings"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "reads the source prefix; writes nothing",
+   "summary": "Identify a source, hash it, and (CSV) propose an explicit schema from a bounded sample."
+  },
+  "execute": {
+   "handler": "adapter:execute",
+   "input": {
+    "properties": {
+     "allowed_roots": {
+      "description": "caller path policy, enforced together with the spec's roots",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "cache_dir": {
+      "type": "string"
+     },
+     "overwrite": {
+      "default": false,
+      "type": "boolean"
+     },
+     "result_path": {
+      "type": "string"
+     },
+     "save_result": {
+      "default": false,
+      "type": "boolean"
+     },
+     "task_spec": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "task_spec"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "evidence": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "evidence_check": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "failed_levels": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "type": "string"
+       },
+       "partial_reasons": {
+        "items": {},
+        "type": "array"
+       },
+       "result_summary": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "stages": {
+        "items": {},
+        "type": "array"
+       },
+       "status": {
+        "type": "string"
+       },
+       "timings": {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      },
+      "required": [
+       "status",
+       "result_summary",
+       "evidence"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "reads the dataset; optionally writes the result NFS file and compute-cache entries",
+   "summary": "Run a Task Specification against its NFS dataset: contract-aware, on the existing Chain, with an Evidence Report."
+  },
+  "explain": {
+   "handler": "extension:aw_explain",
+   "input": {
+    "properties": {
+     "artifact": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "artifact"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "facts": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "lines": {
+        "items": {},
+        "type": "array"
+       }
+      },
+      "required": [
+       "kind",
+       "lines"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Render a decision artifact (Ingest Plan, full-cost ledger or schema artifact) as text plus its facts."
+  },
+  "inspect_contract": {
+   "handler": "extension:aw_inspect_contract",
+   "input": {
+    "properties": {
+     "op_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "op_id"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "contract": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "found": {
+        "type": "boolean"
+       },
+       "known": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "type": "string"
+       },
+       "note": {
+        "type": "string"
+       },
+       "source": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "found"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Describe one operation contract (this executor or the public API registry)."
+  },
+  "plan_ingest": {
+   "handler": "extension:aw_plan_ingest",
+   "input": {
+    "properties": {
+     "encoding_advice": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "numeric_advice": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "profile": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "schema_advice": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "storage_profile": {
+      "type": "string"
+     },
+     "tolerance": {
+      "type": "number"
+     },
+     "trials": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "workload": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "profile"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "admissible": {
+        "type": "boolean"
+       },
+       "explain": {
+        "type": "string"
+       },
+       "plan": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "plan_id": {
+        "type": "string"
+       },
+       "refusals": {
+        "items": {},
+        "type": "array"
+       },
+       "stage": {
+        "type": "string"
+       },
+       "validation": {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      },
+      "required": [
+       "stage",
+       "plan",
+       "plan_id",
+       "validation",
+       "admissible"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Assemble, validate and explain the Ingest Plan from a profile and the advice (no write)."
+  },
+  "prepare": {
+   "handler": "adapter:prepare",
+   "input": {
+    "properties": {
+     "allowed_roots": {
+      "description": "caller path policy; the spec's roots are also enforced",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "cache_dir": {
+      "type": "string"
+     },
+     "format": {
+      "type": "string"
+     },
+     "out_path": {
+      "type": "string"
+     },
+     "overwrite": {
+      "default": false,
+      "description": "an existing target is refused unless this is explicitly true",
+      "type": "boolean"
+     },
+     "plan": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "profile": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "profile_id": {
+      "description": "the Data Profile identity the plan was built from; recorded in the dataset provenance",
+      "type": "string"
+     },
+     "records": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "register_cache": {
+      "default": true,
+      "type": "boolean"
+     },
+     "rows": {
+      "type": "integer"
+     },
+     "schema": {
+      "type": "object"
+     },
+     "schema_artifact": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "sort": {
+      "default": true,
+      "type": "boolean"
+     },
+     "source": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "plan",
+     "out_path"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "cache_registration": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "dataset_id": {
+        "type": "string"
+       },
+       "execution": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "nfs_identity": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "no_reinference": {
+        "type": "string"
+       },
+       "plan_id": {
+        "type": "string"
+       },
+       "roundtrip_exact": {
+        "type": "boolean"
+       },
+       "schema_pairing": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "stage": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "stage",
+       "execution",
+       "nfs_identity",
+       "dataset_id",
+       "roundtrip_exact"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "writes one NFS v1 file and one managed cache entry",
+   "summary": "Execute a VALIDATED Ingest Plan into an NFS v1 file and prove the exact round trip; then register the dataset in the persistent cache."
+  },
+  "profile": {
+   "handler": "adapter:profile",
+   "input": {
+    "properties": {
+     "budget_bytes": {
+      "type": "integer"
+     },
+     "cache_dir": {
+      "type": "string"
+     },
+     "cached_full": {
+      "type": "boolean"
+     },
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "expected_gain_ms": {
+      "type": "number"
+     },
+     "format": {
+      "type": "string"
+     },
+     "interpret": {
+      "default": true,
+      "type": "boolean"
+     },
+     "mode": {
+      "enum": [
+       "fast",
+       "full",
+       "streaming"
+      ],
+      "type": "string"
+     },
+     "mode_policy": {
+      "default": "auto",
+      "enum": [
+       "off",
+       "read",
+       "explicit",
+       "auto",
+       "all"
+      ],
+      "type": "string"
+     },
+     "profiling_cost_ms": {
+      "type": "number"
+     },
+     "sample_rows": {
+      "default": 65536,
+      "type": "integer"
+     },
+     "schema": {
+      "description": "{column: lane}",
+      "type": "object"
+     },
+     "source": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "source"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "interpretation": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "mode_decision": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "profile": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "profile_id": {
+        "type": "string"
+       },
+       "stage": {
+        "type": "string"
+       },
+       "timing_ms": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "stage",
+       "mode_decision",
+       "profile",
+       "profile_id"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "reads the source once; may write a profile to the managed cache",
+   "summary": "Profile a source (fast by default; full only under an explicit policy with its cost in view) and interpret it."
+  },
+  "recommend": {
+   "handler": "extension:aw_recommend",
+   "input": {
+    "properties": {
+     "plan": {
+      "description": "an Ingest Plan to bind the artifact",
+      "type": "object"
+     },
+     "profile": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "related_profiles": {
+      "description": "{name: profile}",
+      "type": "object"
+     },
+     "tolerance": {
+      "type": "number"
+     },
+     "workload": {
+      "additionalProperties": true,
+      "type": "object"
+     }
+    },
+    "required": [
+     "profile"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "available_codecs": {
+        "items": {},
+        "type": "array"
+       },
+       "encoding_advice": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "interpretation": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "numeric_advice": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "schema_advice": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "schema_artifact": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "stage": {
+        "type": "string"
+       },
+       "warnings": {
+        "items": {},
+        "type": "array"
+       }
+      },
+      "required": [
+       "stage",
+       "schema_advice",
+       "encoding_advice",
+       "numeric_advice",
+       "interpretation"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Logical schema, physical encoding and numeric-transform advice plus the interpretation record and (with a plan) the complete logical schema artifact."
+  },
+  "report": {
+   "handler": "adapter:report",
+   "input": {
+    "properties": {
+     "allowed_roots": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "evidence": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "path": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "check": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "evidence": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "found": {
+        "type": "boolean"
+       },
+       "summary": {
+        "additionalProperties": true,
+        "type": "object"
+       }
+      },
+      "required": [
+       "found"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "reads one JSON file",
+   "summary": "Read back one Evidence Report (from disk or the payload) and state what it actually confirms."
+  },
+  "validate": {
+   "handler": "extension:aw_validate",
+   "input": {
+    "properties": {
+     "artifact": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "kind": {
+      "enum": [
+       "task",
+       "evidence",
+       "schema"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "artifact"
+    ],
+    "type": "object"
+   },
+   "output": {
+    "description": "One of two forms (see oneOf): the success payload with this operation's fields, or a refusal {status:'refused', code, message?, details?, ...} without the operation's success payload (prepare has no execution on refusal; refusals may carry shared diagnostic fields such as errors/stages/ok/found). Check status before reading any success field.",
+    "oneOf": [
+     {
+      "not": {
+       "properties": {
+        "status": {
+         "const": "refused"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      "properties": {
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "valid": {
+        "type": "boolean"
+       },
+       "warnings": {
+        "items": {},
+        "type": "array"
+       }
+      },
+      "required": [
+       "valid"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": true,
+      "properties": {
+       "code": {
+        "description": "a NAMED refusal code (e.g. PATH_POLICY_MISSING, INVALID_TASK_SPEC)",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "errors": {
+        "items": {},
+        "type": "array"
+       },
+       "message": {
+        "description": "human-readable diagnostic",
+        "type": "string"
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "status": {
+        "const": "refused",
+        "description": "the operation refused; no success payload is present"
+       }
+      },
+      "required": [
+       "status",
+       "code"
+      ],
+      "type": "object"
+     }
+    ],
+    "type": "object"
+   },
+   "side_effects": "none",
+   "summary": "Validate one artifact: Task Specification, Evidence Report or Logical Schema Artifact."
+  }
+ },
+ "protocol_version": "s26-agent-protocol-v1",
+ "trust_boundaries": [
+  "the Python process and the modules it imports",
+  "the caller's OS identity and file permissions",
+  "the caller-supplied root policy is the real path boundary; roots inside a specification are a request",
+  "the source bytes themselves: a parser bug is outside this protocol's control"
+ ],
+ "versions": {
+  "backend_matrix": "s26-backend-matrix-v1",
+  "contracts": "s26-contracts-v1",
+  "evidence": "execution-evidence-v1",
+  "full_cost": "s26-full-cost-v1",
+  "interpretation": "data-interpretation-v1",
+  "schema_artifact": "logical-schema-v1",
+  "task_spec": "numfast-task-spec-v1",
+  "workflow": "s26-workflow-v1"
+ }
+}

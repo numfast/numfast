@@ -1,0 +1,92 @@
+........................................................................ [  2%]
+..................s..................................................... [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................s............................... [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+.......................................s................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................
+i64 materialize n=200000: numpy-before=2.74 ms rust-after=7.38 ms ratio=0.37x
+................ [ 64%]
+........................................................................ [ 67%]
+.............................................................s.......... [ 69%]
+......................................................................
+rolling_sum 1M w=1000 mp=1: numpy-before=393.02 ms native-after=43.91 ms ratio=8.95x
+.. [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+.....................................................................s.. [ 79%]
+........................................................................ [ 81%]
+...............................................................s........ [ 84%]
+....s................................................................... [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.............................................                            [100%]
+============================== warnings summary ===============================
+tests/fast/test_contract_conformance.py::test_cpu_conformance_vectors_pass
+tests/fast/test_nullable_single_execution.py::test_nullable_op_executes_its_graph_once[reduce_sum]
+tests/fast/test_nullable_single_execution.py::test_unique_and_reduce_match_oracles[True]
+tests/fast/test_test_strength.py::test_implementation_mutant_is_detected[numeric.reduce_sum-ir_reduce-<lambda>1]
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\cpu.py:4846: UserWarning: CPU driver: reduce 'sum' with NA and skipna=False -> NaN (delta-3). Fix: pass skipna=True to exclude NA.
+    warnings.warn(
+
+tests/fast/test_group_parity.py::test_python_scanner_and_reduce_match_the_shared_nfix_goldens
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\cpu.py:4837: UserWarning: CPU driver: reduce 'min' over all-NA input -> NaN (delta-3). Fix: ensure at least one valid row.
+    warnings.warn(
+
+tests/fast/test_group_parity.py::test_python_scanner_and_reduce_match_the_shared_nfix_goldens
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\cpu.py:4837: UserWarning: CPU driver: reduce 'mean' over all-NA input -> NaN (delta-3). Fix: ensure at least one valid row.
+    warnings.warn(
+
+tests/fast/test_group_parity.py::test_python_scanner_and_reduce_match_the_shared_nfix_goldens
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\cpu.py:4837: UserWarning: CPU driver: reduce 'median' over all-NA input -> NaN (delta-3). Fix: ensure at least one valid row.
+    warnings.warn(
+
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_scalar_lane_runs_for_int_and_float[int32]
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_scalar_lane_runs_for_int_and_float[int64]
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_scalar_lane_runs_for_int_and_float[float32]
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_scalar_lane_runs_for_int_and_float[float64]
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\native_cpu.py:2246: RuntimeWarning: invalid value encountered in power
+    r = (a.astype(np.float64) ** bb)
+
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_scalar_lane_runs_for_int_and_float[int32]
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_scalar_lane_runs_for_int_and_float[int64]
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\native_cpu.py:2248: RuntimeWarning: invalid value encountered in cast
+    r = np.rint(r).astype(a.dtype)
+
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_div_zero_and_i32_min_by_minus_one
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\native_cpu.py:2242: RuntimeWarning: divide by zero encountered in divide
+    r = (a.astype(np.float64) / bb)
+
+tests/fast/test_ops_m7b_native_lanes.py::test_m7b_map_div_zero_and_i32_min_by_minus_one
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\native_cpu.py:2244: RuntimeWarning: invalid value encountered in cast
+    r = np.rint(r).astype(a.dtype)
+
+tests/fast/test_stats_aggregates.py::test_reduce_median_nan_null_empty
+  C:\App\numfast\numfast\src\Drivers\CPU\_lib\cpu.py:4846: UserWarning: CPU driver: reduce 'median' with NA and skipna=False -> NaN (delta-3). Fix: pass skipna=True to exclude NA.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2990 passed, 7 skipped, 16 warnings in 592.19s (0:09:52)

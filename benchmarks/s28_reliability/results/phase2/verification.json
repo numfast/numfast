@@ -1,0 +1,147 @@
+{
+ "schema": "s28-phase2-verification-v1",
+ "generated_at_utc": "2026-12-24T10:02:26.667403+00:00",
+ "all_ok": true,
+ "checks": [
+  {
+   "name": "s27_immutable_unchanged",
+   "ok": true,
+   "detail": 11910
+  },
+  {
+   "name": "runtime_selfcheck_all_ok",
+   "ok": true,
+   "detail": 12
+  },
+  {
+   "name": "runtime_contract_git_dirty_and_status",
+   "ok": true,
+   "detail": 1952
+  },
+  {
+   "name": "runtime_dependency_hashes_19",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "runtime_assets_24",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "six_sessions_same_runtime_fingerprint",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "six_sessions_model_exact",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "six_sessions_preflight_ok",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "six_sessions_access_clean",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "original_five_completed_exit0_oracle1",
+   "ok": true,
+   "detail": 5
+  },
+  {
+   "name": "original_one_blocked_preserved",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "full_workflow_materials_read",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "n01_docs_protocol_deviation_recorded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "stage_c_preflight_pass",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "stage_c_t06_genuine_full_1_0",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "stage_c_n01_genuine_full_exit0_0_778",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "s28_tests_17_passed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "full_fast_suite_2990_passed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_completed_valid",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_model_exact",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_workspace_cwd",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_access_clean",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_preflight_pass",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_oracle_1_0",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_launcher_sha_and_identity",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempt04_prompt_full_rules",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_attempts02_03_preserved_blocked",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "repeat_original_attempt01_preserved",
+   "ok": true,
+   "detail": null
+  }
+ ]
+}

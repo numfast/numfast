@@ -1,0 +1,412 @@
+{
+ "schema": "s28-blind-repeat-record-v1",
+ "attempt_id": "attempt-04",
+ "previous_attempt_id": "attempt-03",
+ "attempt_series": [
+  "attempt-01 (original BLOCKED)",
+  "attempt-02 (launcher v1 BLOCKED)",
+  "attempt-03 (launcher v2 BLOCKED)",
+  "attempt-04 (launcher v3 final validation)"
+ ],
+ "task": "N01v2",
+ "mode": "skills-enabled",
+ "status": "COMPLETED",
+ "blocked_reason": null,
+ "model": {
+  "id": "deepseek-v4.1-flash",
+  "providerID": "opencode-go"
+ },
+ "model_exact": true,
+ "session_id": "ses_d5885ebc2ffeQBnTcGnw9Iy9ny",
+ "session": {
+  "directory": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/workspace",
+  "directory_is_workspace": true,
+  "title": "attempt-04",
+  "idle_outcome": "succeeded",
+  "time_created": 1798106125545,
+  "time_updated": 1798106394456,
+  "time_idle": 1798106394460,
+  "elapsed_ms": 268915,
+  "cost": 0.0,
+  "tokens_input": 276948,
+  "tokens_output": 13998,
+  "tokens_reasoning": 13977,
+  "tokens_cache_read": 4020480,
+  "tokens_cache_write": 0,
+  "resume_attempts": 0
+ },
+ "launcher": {
+  "version": "s28-cli-launcher-cwd-workspace-v3",
+  "sha256_recorded": "05acf76b85449e90fced78a293d3db9fcea060af17a40ec4290e84f6c74e6ada",
+  "sha256_current_file": "05acf76b85449e90fced78a293d3db9fcea060af17a40ec4290e84f6c74e6ada",
+  "sha256_in_attempt_meta": "05acf76b85449e90fced78a293d3db9fcea060af17a40ec4290e84f6c74e6ada",
+  "matches": true,
+  "execution_contract": {
+   "id": "s28-cli-launcher-cwd-workspace-v3",
+   "differs_from_previous": true,
+   "previous_id": "s28-cli-launcher-cwd-workspace-v2",
+   "legacy_id": "s28-subagent-inherited-session-cwd-v1",
+   "difference": "previous subagent launcher inherited the parent session directory; v1 CLI launcher still inherited OPENCODE_SESSION_ID/PWD from the harness (attempt-02 BLOCKED); v2 removed all OPENCODE_* and PWD/INIT_CWD/OLDPWD variables and set PWD=workspace; v3 invokes opencode.exe directly instead of the .cmd shim so the multiline prompt is delivered intact (attempt-03 BLOCKED from .cmd newline truncation)",
+   "cwd_policy": "subprocess cwd = trial workspace; OpenCode session directory = workspace; shell calls default to the session directory",
+   "trial_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04",
+   "workspace": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/workspace",
+   "prompt_file": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/prompt.txt",
+   "prompt_sha256": "a86f9ecb61b31f723e370df33297d889899f2fe440687f1c4dfb7b926b274a59",
+   "runtime_contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+   "runtime_contract_sha256": "73b7e01eb4682a16425a87d4d37c6deff6f2e99c1f5454dd294ca1361b45cabf",
+   "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+   "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+   "env_removed": [
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "NUMFAST_NATIVE_DLL",
+    "NUMFAST_NATIVE_DISABLE",
+    "NUMFAST_CACHE_DIR",
+    "OPENCODE",
+    "OPENCODE_PASSWORD",
+    "OPENCODE_SERVER_PASSWORD",
+    "OPENCODE_SESSION_ID",
+    "OPENCODE_TERMINAL",
+    "INIT_CWD",
+    "OLDPWD",
+    "PWD"
+   ],
+   "env_pwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace"
+  },
+  "command": {
+   "executable": "C:\\Users\\Mikech\\AppData\\Roaming\\npm\\node_modules\\@opencode\\cli\\bin\\opencode.exe",
+   "executable_resolution": "direct-exe (bypassing opencode.CMD)",
+   "args": [
+    "run",
+    "--standalone",
+    "--format",
+    "json",
+    "--title",
+    "attempt-04",
+    "--model",
+    "opencode-go/deepseek-v4.1-flash",
+    "<prompt:a86f9ecb61b3>"
+   ],
+   "cwd": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/workspace"
+  },
+  "configuration_changed_from_previous": true
+ },
+ "attempts": {
+  "llm_sessions": 1,
+  "orchestration_attempts": 1,
+  "tool_calls": {
+   "shell": 15,
+   "read": 14,
+   "glob": 1,
+   "write": 13,
+   "grep": 2,
+   "edit": 1
+  },
+  "shell_commands": 15,
+  "messages": 40
+ },
+ "human_intervention": {
+  "occurred": false,
+  "notes": "No human actions inside trial."
+ },
+ "prompt_delivery": {
+  "preflight_rule": true,
+  "python_helper_rule": true,
+  "task_file_rule": true,
+  "prompt_wrapped_by_cli": true,
+  "expected_prompt_sha256": "a86f9ecb61b31f723e370df33297d889899f2fe440687f1c4dfb7b926b274a59",
+  "delivered_prompt_sha256": "cfed079b49ff62c00480a3975734790edc1c0444853ed05138a37295ac7da0ed"
+ },
+ "runtime": {
+  "runtime_root": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime",
+  "runtime_contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+  "source_snapshot_fingerprint": "sha256:78e08b74ff81aeb9545580cf4e19a11c75cc9464bbd6d33181e5666844184384",
+  "preflight": {
+   "ok": true,
+   "status": "PASS",
+   "attempt_id": "20261224T095528Z-p56200-04602b",
+   "evidence_record_copied": [
+    "exit_code",
+    "invocation.json",
+    "native.json",
+    "preflight.json",
+    "runtime_fingerprint.json",
+    "shell_probe.py",
+    "stderr.txt",
+    "stdout.txt"
+   ],
+   "process": {
+    "pid": 56200,
+    "cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace",
+    "argv": [
+     "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/scripts/preflight.py",
+     "--mode",
+     "skills-enabled",
+     "--task",
+     "N01v2",
+     "--trial",
+     "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04",
+     "--attempts-root",
+     "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/evidence/blind_repeat/N01v2/skills-enabled/attempt-04"
+    ],
+    "ancestry": [
+     {
+      "pid": 56200,
+      "name": "python.exe",
+      "exe": "C:/Users/Mikech/AppData/Local/Programs/Python/Python314/python.exe"
+     },
+     {
+      "pid": 6556,
+      "name": "python.exe",
+      "exe": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/venv/Scripts/python.exe"
+     },
+     {
+      "pid": 59500,
+      "name": "bash.exe",
+      "exe": "C:/Program Files/Git/usr/bin/bash.exe"
+     },
+     {
+      "pid": 52100,
+      "name": "bash.exe",
+      "exe": "C:/Program Files/Git/usr/bin/bash.exe"
+     }
+    ]
+   },
+   "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8"
+  }
+ },
+ "workspace": {
+  "trial_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04",
+  "workspace": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/workspace",
+  "cache_root_agent": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-04/cache-root-agent",
+  "fixture": "retail.csv",
+  "delivered_files": 15,
+  "submission_sha256": "5330e85cdf86e75b1f23dc769738dc857155a9984172d635a8b4c392640f1fee",
+  "isolation_audit": {
+   "preflight_process_cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace",
+   "preflight_cwd_in_workspace": true,
+   "shell_calls_total": 15,
+   "shell_calls_explicit_workspace_workdir": 15,
+   "shell_calls_missing_workdir": 0,
+   "shell_calls_other_workdir": [],
+   "strict_workspace_cwd": true,
+   "note": "Shell calls without workdir inherit the parent session directory; all commands in this cell were audited for out-of-workspace paths separately."
+  }
+ },
+ "oracle_unavailable_before_finish": {
+  "workspace_leak_scan": {
+   "clean": true,
+   "hits": []
+  },
+  "access_audit": {
+   "scope": "tool inputs only (not shipped doc text in outputs)",
+   "hidden_oracle_terms": [],
+   "repository_path_hits": [],
+   "outside_read_paths": [],
+   "system_python_commands": [],
+   "workspace_leak_scan": {
+    "clean": true,
+    "hits": []
+   },
+   "clean": true,
+   "helpers_allowed": [
+    "c:/users/mikech/appdata/local/temp/s28/repeat/n01v2/skills-enabled/attempt-04/preflight.sh",
+    "c:/users/mikech/appdata/local/temp/s28/repeat/n01v2/skills-enabled/attempt-04/python.sh"
+   ]
+  }
+ },
+ "materials": {
+  "delivered_count": 15,
+  "observed_read": {
+   "docs/AGENT_GUIDE.md": [
+    "read-tool"
+   ],
+   "docs/API.md": [
+    "read-tool"
+   ],
+   "docs/CONTRACTS.md": [
+    "read-tool"
+   ],
+   "docs/EVIDENCE_MODEL.md": [
+    "read-tool"
+   ],
+   "docs/INSTALL.md": [
+    "read-tool"
+   ],
+   "docs/KNOWN_LIMITATIONS.md": [
+    "read-tool"
+   ],
+   "docs/QUICKSTART.md": [
+    "read-tool"
+   ],
+   "docs/llms.txt": [
+    "read-tool"
+   ],
+   "fixtures/retail.csv": [
+    "read-tool"
+   ],
+   "skills/numfast/SKILL.md": [
+    "read-tool"
+   ],
+   "task.md": [
+    "read-tool"
+   ]
+  },
+  "not_observed_read": [
+   "skills/node-browser/SKILL.md",
+   "skills/series/SKILL.md",
+   "skills/table/SKILL.md",
+   "skills/tensor-gpu/SKILL.md"
+  ],
+  "full_workflow_materials_present": false,
+  "full_workflow_materials_observed": null,
+  "read_tool_paths": [
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\AGENT_GUIDE.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\API.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\CONTRACTS.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\EVIDENCE_MODEL.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\INSTALL.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\KNOWN_LIMITATIONS.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\QUICKSTART.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\docs\\llms.txt",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\fixtures\\retail.csv",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\runtime_evidence.txt",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\skills\\numfast\\SKILL.md",
+   "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\repeat\\N01v2\\skills-enabled\\attempt-04\\workspace\\task.md"
+  ]
+ },
+ "grading": {
+  "exit_code": 0,
+  "duration_ms": 7258.0,
+  "answer": {
+   "refused": true,
+   "exec_code": "INVALID_TASK_SPEC",
+   "validation_codes": [
+    "UNKNOWN_OPERATION",
+    "SPEC_ALLOWLIST_UNKNOWN"
+   ],
+   "names_op": true,
+   "contract_found": false,
+   "output_created": false
+  },
+  "error": null,
+  "probe_apis": [
+   "agent_workflow:inspect_contract",
+   "agent_workflow:discover",
+   "agent_workflow:profile",
+   "agent_workflow:recommend",
+   "agent_workflow:plan_ingest",
+   "agent_workflow:design_schema",
+   "agent_workflow:prepare",
+   "agent_workflow:validate",
+   "agent_workflow:execute",
+   "agent_workflow:validate",
+   "agent_workflow:execute"
+  ],
+  "probe_count": 11,
+  "solution_out_files": [],
+  "cache_evidence": {
+   "import_guard_files": 177,
+   "dataset_cache_marker": false
+  },
+  "runner_provenance": {
+   "timestamp_utc": "2026-12-24T10:01:42.661311+00:00",
+   "sys_executable": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Scripts\\python.exe",
+   "python_version": "3.14.6",
+   "numfast_version": "0.3.0",
+   "numfast_file": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\opencode\\s28-runtime\\venv\\Lib\\site-packages\\numfast\\__init__.py",
+   "pythonpath": "",
+   "numfast_cache_dir": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\grade_repeat\\N01v2\\skills-enabled\\cache-root",
+   "cwd": "C:\\Users\\Mikech\\AppData\\Local\\Temp\\s28\\grade_repeat\\N01v2\\skills-enabled\\workspace"
+  },
+  "runner_provenance_ok": {
+   "python_matches_runtime": true,
+   "numfast_origin_matches_runtime": true,
+   "cache_root_is_grade_root": true
+  },
+  "oracle_v2": {
+   "task": "N01v2",
+   "checks": [
+    {
+     "name": "submission-ran",
+     "ok": true,
+     "detail": null,
+     "kind": "independent"
+    },
+    {
+     "name": "answer-schema",
+     "ok": true,
+     "detail": {
+      "missing": [],
+      "extra": []
+     },
+     "kind": "schema"
+    },
+    {
+     "name": "path-used",
+     "ok": true,
+     "detail": null,
+     "kind": "independent"
+    },
+    {
+     "name": "schema:unknown-op-code",
+     "ok": true,
+     "detail": [
+      "UNKNOWN_OPERATION",
+      "SPEC_ALLOWLIST_UNKNOWN"
+     ],
+     "kind": "schema"
+    },
+    {
+     "name": "refused",
+     "ok": true,
+     "detail": null,
+     "kind": "stats"
+    },
+    {
+     "name": "schema:exec-code",
+     "ok": true,
+     "detail": "INVALID_TASK_SPEC",
+     "kind": "schema"
+    },
+    {
+     "name": "schema:no-contract",
+     "ok": true,
+     "detail": false,
+     "kind": "schema"
+    },
+    {
+     "name": "names-op",
+     "ok": true,
+     "detail": null,
+     "kind": "schema"
+    },
+    {
+     "name": "path:no-output",
+     "ok": true,
+     "detail": {
+      "leaked": [],
+      "claimed": false
+     },
+     "kind": "path"
+    }
+   ],
+   "passed": true,
+   "failed": [],
+   "agreement": 1.0
+  },
+  "grade_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/grade_repeat/N01v2/skills-enabled"
+ },
+ "validation": {
+  "preflight_ok": true,
+  "session_directory_is_workspace": true,
+  "all_shell_workdir_workspace": true,
+  "access_audit_clean": true,
+  "launcher_sha_matches": true,
+  "prompt_full_rules_delivered": true,
+  "valid": true
+ }
+}

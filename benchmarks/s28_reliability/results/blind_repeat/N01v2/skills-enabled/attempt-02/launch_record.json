@@ -1,0 +1,61 @@
+{
+ "schema": "s28-launch-record-v1",
+ "attempt_id": "attempt-02",
+ "task": "N01v2",
+ "mode": "skills-enabled",
+ "model": "opencode-go/deepseek-v4.1-flash",
+ "started_at_utc": "2026-12-24T09:43:56.675705+00:00",
+ "launcher": {
+  "path": "C:/App/numfast/numfast/benchmarks/s28_reliability/launch_runtime_trial.py",
+  "sha256": "c36cf7d0c4a46ffb56b95a1763e0d53517e27b7387e6200313b6eb9b39195dbb",
+  "version": "s28-cli-launcher-cwd-workspace-v1",
+  "previous_version": "s28-subagent-inherited-session-cwd-v1"
+ },
+ "execution_contract": {
+  "id": "s28-cli-launcher-cwd-workspace-v1",
+  "differs_from_previous": true,
+  "previous_id": "s28-subagent-inherited-session-cwd-v1",
+  "difference": "previous launcher used a subagent session whose directory was inherited from the parent; this launcher spawns the OpenCode CLI with cwd=trial workspace so session directory and child shells are rooted in the workspace",
+  "cwd_policy": "subprocess cwd = trial workspace; OpenCode session directory = workspace; shell calls default to the session directory",
+  "trial_dir": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-02",
+  "workspace": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-02/workspace",
+  "prompt_file": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-02/prompt.txt",
+  "prompt_sha256": "48c812b7b8275eb9cd0fe5ba776ce05787c0c75cfaaff6eeaca202e4a0b62c90",
+  "runtime_contract": "C:/Users/Mikech/AppData/Local/Temp/opencode/s28-runtime/runtime.json",
+  "runtime_contract_sha256": "73b7e01eb4682a16425a87d4d37c6deff6f2e99c1f5454dd294ca1361b45cabf",
+  "runtime_fingerprint_v2": "sha256:5e36fd950e4c0249ed686a1615354b08dd84c2bd18e18b62cfba63e56439e9d8",
+  "s28_assets_fingerprint": "sha256:9e89e6fc212c6d17a2455ea640f6836710489906ddaec644ccee239b1b48d5e9",
+  "env_removed": [
+   "PYTHONPATH",
+   "PYTHONHOME",
+   "NUMFAST_NATIVE_DLL",
+   "NUMFAST_NATIVE_DISABLE",
+   "NUMFAST_CACHE_DIR"
+  ]
+ },
+ "command": {
+  "executable": "C:\\Users\\Mikech\\AppData\\Roaming\\npm\\opencode.CMD",
+  "args": [
+   "run",
+   "--standalone",
+   "--format",
+   "json",
+   "--title",
+   "attempt-02",
+   "--model",
+   "opencode-go/deepseek-v4.1-flash",
+   "<prompt:48c812b7b827>"
+  ],
+  "cwd": "C:/Users/Mikech/AppData/Local/Temp/s28/repeat/N01v2/skills-enabled/attempt-02/workspace"
+ },
+ "pre_launch_cwd": "C:\\App\\numfast\\numfast",
+ "finished_at_utc": "2026-12-24T09:47:58.581410+00:00",
+ "duration_ms": 241883.7,
+ "exit_code": 0,
+ "session_id": "ses_d5890657bffe42VYNFYBkK1oa2",
+ "events_count": 94,
+ "events_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-02/events.jsonl",
+ "stdout_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-02/cli_stdout.txt",
+ "stderr_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-02/cli_stderr.txt",
+ "record_file": "C:/App/numfast/numfast/benchmarks/s28_reliability/results/blind_repeat/N01v2/skills-enabled/attempt-02/launch_record.json"
+}
