@@ -154,13 +154,25 @@ def file_digest(path, chunk=_HASH_CHUNK):
 def default_root():
     """Where the managed cache lives when the caller names no directory.
 
-    ``NUMFAST_CACHE_DIR`` wins; otherwise the per-user cache directory
-    (``%LOCALAPPDATA%\\numfast\\cache\\datasets`` on Windows,
-    ``$XDG_CACHE_HOME/numfast/datasets`` elsewhere).
+    The dataset cache has its own directory under the NumFast cache root:
+    ``<root>/cache/datasets``, where ``<root>`` is ``NUMFAST_CACHE_DIR``
+    when set, else ``%LOCALAPPDATA%\\numfast`` on Windows or
+    ``$XDG_CACHE_HOME/numfast`` (``~/.cache/numfast``) elsewhere. Keeping
+    the dataset cache in its own subdirectory keeps it disjoint from the
+    other caches in that root (``import-guard/``, ``adaptive/``), so they
+    can never make the dataset cache root look like a foreign non-empty
+    directory.
+
+    Backward compatibility: a ``NUMFAST_CACHE_DIR`` directory that itself
+    carries the ``.numfast-cache`` marker was the dataset cache root in
+    older versions; it keeps being used as-is so existing caches survive.
     """
     env = os.environ.get("NUMFAST_CACHE_DIR")
     if env:
-        return str(Path(env).expanduser())
+        root = Path(env).expanduser()
+        if (root / MARKER_NAME).is_file():
+            return str(root)
+        return str(root / "cache" / "datasets")
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or str(
             Path.home() / "AppData" / "Local")

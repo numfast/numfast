@@ -103,7 +103,11 @@ content, the import parameters, the conversion settings, the NFS format
 version and the NumFast logic identity, and reopened without re-import or
 conversion in later runs. The cache is separate from user NFS files: it
 lives under its own root (`.numfast-cache` marker) and clearing it never
-deletes data saved with `nf.save`. A changed source, parameter or logic
+deletes data saved with `nf.save`. Its default root is
+`<root>/cache/datasets`, where `<root>` is `NUMFAST_CACHE_DIR` or the
+per-user NumFast root (the other caches in that root live in sibling
+directories, `import-guard/` and `adaptive/`; see `docs/INSTALL.md`).
+A changed source, parameter or logic
 version is never reused. `max_bytes` bounds the cache after the call
 (hit or publication): `None` is unlimited, `0` keeps only the entry just
 used (zero budget), a positive value evicts LRU entries until the total
@@ -225,7 +229,9 @@ the slicer cannot slice (only a 1-D numpy values array of the chain's length
 is sliced; anything else would be passed whole to every block).
 
 `on_block(index, block)` hands each trimmed block to the consumer as it
-completes, keyed by column name, before the next block executes: a consumer
+completes, before the next block executes. `block` is a dict keyed by column
+name whose value is a `(values, validity)` tuple - `validity` is a bool
+array or None: a consumer
 that drops the block bounds memory by `block_rows`, not by the series
 length. In that mode `compile` returns `None` (nothing is accumulated) and
 `block_report()` still describes the run.
@@ -346,7 +352,10 @@ Notes that matter:
 `nf.from_numpy(...)` returns a `Series`: one named buffer plus an optional
 validity sidecar. Methods: `backend`, `compare`, `cumsum`, `dtype`, `filter`,
 `name`, `reduce`, `returns`, `rolling_mean`, `schema`, `shift`, `sort`,
-`to_arrow`, `to_masked`, `to_numpy`, `to_pandas`, `unique`, `validity`.
+`to_arrow`, `to_masked`, `to_numpy`, `to_numpy_view`, `to_pandas`, `unique`,
+`validity`. `to_numpy_view()` is zero-copy but only for a column that owns
+its buffer at offset 0; an NFS-backed column is a window into a page buffer
+and refuses by name - use `to_numpy()` (a copy) there.
 
 ### `Table`
 
@@ -450,6 +459,16 @@ python -m numfast.agent_workflow_cli call execute --input spec.json --allowed-ro
 `--allowed-root` (repeatable) is the caller's path policy; roots inside the
 specification are a request, and both are enforced. The input size is bounded
 before it is parsed, and duplicate JSON keys or NaN/Infinity are refused.
+
+Every operation's output JSON Schema is a `oneOf` of two disjoint forms: the
+success object with the operation's fields, or a refusal with
+`status == "refused"`, a named `code` and diagnostics (`message`/`details`
+where applicable, plus operation-specific fields such as `errors`, `known`,
+`stages`, `found`, `validation` or `ok`). A refusal does not carry the
+operation's success payload — in particular a refused `prepare` has no
+`execution`. Check `out.get("status") == "refused"` before reading any
+success field; `nf.agent_ops()` and `aw_protocol_output_schema(op)` carry
+this contract.
 
 **The Task Specification** (`numfast-task-spec-v1`) is the one document an
 agent fills in: source identity (`path` + `sha256`), Data Profile id, logical

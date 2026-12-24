@@ -2883,6 +2883,12 @@ class Chain:
         if not keys:
             raise plan.fail("sort", "sort needs >=1 key column.",
                             "sort('ts', desc=True)")
+        if len(keys) == 1 and isinstance(keys[0], (list, tuple)):
+            raise plan.fail(
+                "sort",
+                "sort takes key columns as separate arguments, "
+                f"got one {type(keys[0]).__name__} {keys[0]!r}.",
+                "sort('k1', 'k2', desc=False) or sort(*['k1', 'k2'])")
         if isinstance(desc, (list, tuple)):
             raise plan.fail(
                 "sort",

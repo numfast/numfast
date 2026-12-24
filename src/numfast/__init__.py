@@ -1318,7 +1318,11 @@ def agent_workflow(op: str, payload: dict[str, Any] | None = None) -> dict:
     -------
     dict
         The operation's JSON output; a refusal is
-        ``{"status": "refused", "code": <NAMED>, ...}``.
+        ``{"status": "refused", "code": <NAMED>, ...}`` with diagnostics
+        and without the operation's success payload (e.g. ``prepare`` has
+        no ``execution`` on refusal; a refusal may carry shared diagnostic
+        fields such as ``errors``/``stages``/``ok``/``found``). Check
+        ``status`` before reading any success field.
     """
     with _IMPORT_LOCK:
         from .adapters.agent_workflow import call as _c

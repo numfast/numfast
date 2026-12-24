@@ -28,6 +28,61 @@ _B = {"type": "boolean"}
 _J = {"type": "object", "additionalProperties": True}
 _ARR = {"type": "array", "items": {}}
 
+#: The refusal shape every operation can return instead of its success
+#: payload: a named code plus diagnostics, and none of the success-only
+#: fields. ``status`` is the discriminator; ``code`` is always present.
+_REFUSAL_SCHEMA = {
+    "type": "object",
+    "required": ["status", "code"],
+    "properties": {
+        "status": {"const": "refused",
+                   "description": "the operation refused; no success "
+                                  "payload is present"},
+        "code": {"type": "string",
+                 "description": "a NAMED refusal code (e.g. "
+                                "PATH_POLICY_MISSING, INVALID_TASK_SPEC)"},
+        "message": {"type": "string",
+                    "description": "human-readable diagnostic"},
+        "details": {"type": "object", "additionalProperties": True},
+        "errors": _ARR,
+        "ok": _B,
+    },
+    "additionalProperties": True,
+}
+
+#: A success payload is never a refusal: the discriminator must not match.
+_REFUSAL_MARKER = {
+    "required": ["status"],
+    "properties": {"status": {"const": "refused"}},
+}
+
+
+def _result_contract(success):
+    """Wrap an operation's success output into the two-form result contract.
+
+    Every dispatch call returns exactly one of two shapes: the operation's
+    success payload, or a refusal (``status == "refused"``) with a named
+    code and diagnostics and none of the operation's success payload fields
+    (for example ``prepare`` has no ``execution`` on refusal). A refusal
+    may carry shared diagnostic fields such as ``message``, ``details``,
+    ``errors``, ``known``, ``stages``, ``ok``, ``found`` or ``validation``;
+    callers must check ``status == "refused"`` before reading any success
+    field.
+    """
+    branch = dict(success)
+    branch["not"] = _REFUSAL_MARKER
+    return {
+        "type": "object",
+        "description": "One of two forms (see oneOf): the success payload "
+                       "with this operation's fields, or a refusal "
+                       "{status:'refused', code, message?, details?, ...} "
+                       "without the operation's success payload (prepare has "
+                       "no execution on refusal; refusals may carry shared "
+                       "diagnostic fields such as errors/stages/ok/found). "
+                       "Check status before reading any success field.",
+        "oneOf": [branch, _REFUSAL_SCHEMA],
+    }
+
 OPERATIONS = {
     "discover": {
         "summary": "Identify a source, hash it, and (CSV) propose an explicit "
@@ -348,6 +403,12 @@ OPERATIONS = {
                                   "policy": _S}},
     },
 }
+
+# Every operation can return a refusal: wrap every declared success output
+# into the two-form (success | refusal) contract.
+for _rec in OPERATIONS.values():
+    _rec["output"] = _result_contract(_rec["output"])
+del _rec
 
 
 def describe(op=None):

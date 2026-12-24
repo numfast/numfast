@@ -49,7 +49,12 @@ contracts are in `contracts/`.
 When the task starts from an unfamiliar source and must end in a checked
 result, use the one agent interface instead of stitching stages by hand:
 `nf.agent_ops()` lists the operations with their JSON input/output formats,
-and `nf.agent_workflow(op, payload)` runs one of them. The order is Data
+and `nf.agent_workflow(op, payload)` runs one of them. Every call returns
+either the success payload or a refusal `{"status": "refused", "code": ...}`
+with diagnostics and without the operation's success payload (for example
+`prepare` has no `execution` on refusal; a refusal may carry shared
+diagnostic fields such as `errors`/`stages`/`ok`/`found`); check
+`status == "refused"` before reading any success field. The order is Data
 Intelligence first (`discover`, `profile`, `recommend`), then a validated
 `plan_ingest`, `prepare` into NFS v1 plus the persistent cache,
 `design_schema` for the complete logical schema artifact, a `build_plan` of

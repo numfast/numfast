@@ -116,38 +116,43 @@ identifiers do not match the dataset that was loaded or its recorded
 provenance, before computing and before writing anything. A refusal is
 `{"status": "refused", "code": <NAMED>, ...}`.
 
+**Every operation returns one of two shapes** (the output schema is a
+`oneOf`): a success object with the operation's documented fields, or a
+refusal with `status == "refused"`, a named `code` and diagnostics
+(`message`/`details` where applicable, plus operation-specific fields such
+as `errors`, `known`, `stages`, `found`, `validation` or `ok`). A refusal
+carries none of the operation's success payload fields — in particular a
+refused `prepare` has no `execution` (nor `nfs_identity`, `dataset_id`,
+`roundtrip_exact`). Check `out.get("status") == "refused"` before reading
+any success field.
+
 ## Numeric dtype rules (read before mixing int and float)
 
-NumFast arithmetic keeps the **left operand's dtype**: the
-result is cast to it, so mixing `int64 * float64` silently
-truncates the computed product to integers:
+NumFast arithmetic **promotes to the wider lane** of the two operands
+(`int32 x int64 -> int64`, `int32 x float32 -> float64`, `bool x int32 ->
+int32`, ...), an integer literal is int32 when it fits and int64 otherwise,
+and `truediv` is always float64. The result is computed in that lane - it is
+not truncated to the left operand:
 
 ```python
 import numpy as np, pandas as pd, numfast as nf
 app = nf.app()
 df = pd.DataFrame({"units": np.array([3, 5], dtype=np.int64),
                    "price": np.array([10.5, 2.25])})
-trap = (nf.from_pandas(df).query()
-        .derive("rev", app.c("units") * app.c("price"))
-        .compile().to_pandas())
-assert trap["rev"].tolist() == [31, 11]        # 31.5 and 11.25 truncated!
-
-# Fix: convert EXPLICITLY before the operation (there is no in-engine
-# cast verb in v0; conversion happens at the boundary).
-df["units"] = df["units"].astype(np.float64)
-ok = (nf.from_pandas(df).query()
-      .derive("rev", app.c("units") * app.c("price"))
-      .compile().to_pandas())
-assert ok["rev"].tolist() == [31.5, 11.25]
+out = (nf.from_pandas(df).query()
+       .derive("rev", app.c("units") * app.c("price"))
+       .compile().to_pandas())
+assert out["rev"].tolist() == [31.5, 11.25]     # promoted to float64
 ```
 
 Rules:
 - check dtypes before any mixed int/float math (`series.dtype`);
-- convert explicitly at the boundary
-  (`pandas .astype`, `from_numpy` with the target dtype, or Arrow cast
-  before `from_arrow`);
-- do not rely on operand order to save you: float-on-the-left happens
-  to work today, but it is not a documented contract.
+- `cast(dtype)` is the explicit in-engine conversion to int32, int64,
+  float32, float64 or bool (`app.c("units").cast("float64")`);
+- conversion at the boundary (`pandas .astype`, `from_numpy` with the target
+  dtype, Arrow cast before `from_arrow`) is equally valid;
+- integer lanes wrap two's complement at the RESULT lane; a value that does
+  not fit an int32 column is refused, never wrapped silently.
 
 ## Verifying a run
 

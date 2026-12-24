@@ -174,6 +174,17 @@ def _prepare(kernel, payload):
         return _refusal("PATH_EXISTS",
                         f"{out_path} already exists; overwriting is an "
                         "explicit decision, not a default", path=out_path)
+    existed_before = os.path.exists(out_path)
+    register_cache = bool(payload.get("register_cache", True))
+    cache_dir = payload.get("cache_dir")
+    if register_cache and cache_dir:
+        # Validate the cache path policy BEFORE writing the NFS file so a
+        # refused cache argument leaves no output artifact.
+        cg = _guard(kernel, cache_dir, [os.path.dirname(
+            os.path.abspath(os.fspath(cache_dir)))])
+        if not cg.get("ok"):
+            return cg
+        cache_dir = cg["path"]
     source_sha = None
     if source:
         sg = _guard(kernel, source, roots, must_exist=True, want_file=True)
@@ -196,20 +207,25 @@ def _prepare(kernel, payload):
         profile=payload.get("profile"), rows=payload.get("rows"),
         allowed_roots=roots, overwrite=bool(payload.get("overwrite", False)))
     res["path_policy"] = policy
-    if payload.get("register_cache", True):
-        cache_dir = payload.get("cache_dir")
-        if cache_dir:
-            cg = _guard(kernel, cache_dir, [os.path.dirname(
-                os.path.abspath(os.fspath(cache_dir)))])
-            if not cg.get("ok"):
-                return cg
-        entry = _cache.prepare(
-            kernel, out_path, format="nfs",
-            cache_dir=cache_dir,
-            metadata={"s26": {"plan_id": res.get("plan_id"),
-                              "dataset_id": res.get("dataset_id"),
-                              "schema_id": (payload.get("schema_artifact")
-                                            or {}).get("schema_id")}})
+    if register_cache:
+        try:
+            entry = _cache.prepare(
+                kernel, out_path, format="nfs",
+                cache_dir=cache_dir,
+                metadata={"s26": {"plan_id": res.get("plan_id"),
+                                  "dataset_id": res.get("dataset_id"),
+                                  "schema_id": (payload.get("schema_artifact")
+                                                or {}).get("schema_id")}})
+        except Exception:
+            # Cache registration refused AFTER the NFS file was written:
+            # remove the artifact we just created so a refusal carries no
+            # output file (a pre-existing file under overwrite=True is kept).
+            if not existed_before and os.path.exists(out_path):
+                try:
+                    os.remove(out_path)
+                except OSError:
+                    pass
+            raise
         res["cache_registration"] = {
             k: entry.get(k) for k in ("hit", "key", "payload", "rows",
                                      "columns", "bytes", "cache_dir") if k in

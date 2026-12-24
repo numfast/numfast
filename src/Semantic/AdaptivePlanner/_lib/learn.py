@@ -49,14 +49,40 @@ def _now():
     return time.time()
 
 
+def _cache_root():
+    """The NumFast cache root for the local stores.
+
+    ``NUMFAST_CACHE_DIR`` is the root when set (the same root used by the
+    import-guard and the dataset cache); otherwise the per-user root
+    (``%LOCALAPPDATA%/numfast`` on Windows, ``$XDG_CACHE_HOME/numfast`` or
+    ``~/.cache/numfast`` elsewhere). Mirrors ``NfsCache.default_root``'s
+    platform branches so all three caches resolve one root.
+    """
+    env = os.environ.get("NUMFAST_CACHE_DIR")
+    if env:
+        return Path(env).expanduser()
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(
+            Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "numfast"
+
+
+def _legacy_default_path():
+    """Pre-split location for NUMFAST_CACHE_DIR=<root>:
+    ``<root>/numfast/adaptive/observations.json`` (read-only compatibility)."""
+    env = os.environ.get("NUMFAST_CACHE_DIR")
+    if not env:
+        return None
+    return str(Path(env).expanduser() / "numfast" / "adaptive" /
+               "observations.json")
+
+
 def default_path(cache_root=None):
     if cache_root:
         return str(Path(cache_root) / ".adaptive" / "observations.json")
-    base = os.environ.get("NUMFAST_CACHE_DIR")
-    if not base:
-        base = (os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME")
-                or str(Path.home() / ".cache"))
-    return str(Path(base) / "numfast" / "adaptive" / "observations.json")
+    return str(_cache_root() / "adaptive" / "observations.json")
 
 
 def _hardware():
@@ -95,7 +121,13 @@ def empty(model_version=None):
 
 def load(path=None):
     """Read the store; a missing/corrupt/old-version file is empty."""
-    p = str(path or default_path())
+    if path:
+        p = str(path)
+    else:
+        p = default_path()
+        legacy = _legacy_default_path()
+        if legacy and not os.path.exists(p) and os.path.exists(legacy):
+            p = legacy
     try:
         with open(p, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -154,7 +186,7 @@ def record(observations, path=None, model_version=None, hardware=None,
     "hits", "misses", "bytes"}`` -- ``predicted_ms``/``actual_ms`` optional,
     any non-finite or non-positive value is ignored rather than learned.
     """
-    data, p = load(path)
+    data, _loaded_from = load(path)
     if model_version is not None and data.get("model_version") != model_version:
         # A cost-model change invalidates the ratios, not the file.
         data = empty(model_version)
@@ -212,7 +244,10 @@ def record(observations, path=None, model_version=None, hardware=None,
         entries[key] = e
         applied.append({"key": key, "n": e["n"],
                         "ratio": round(float(e["ratio"]), 4)})
-    out = save(data, p)
+    # A legacy store may be read through load(); new observations always go
+    # to the explicit path or the split default path.
+    target = str(path) if path is not None else default_path()
+    out = save(data, target)
     out.update(recorded=applied, ignored=ignored,
                factor=_factor_summary(data))
     return out
