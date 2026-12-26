@@ -48,7 +48,10 @@ def load_app_manifest(path):
 
 
 def load_extension_manifest(path):
-    path = Path(path).resolve()
+    p = Path(path)
+    if not p.is_absolute():
+        p = p.resolve()
+    path = p
     if not path.exists():
         raise FileNotFoundError(f"Extension manifest not found: {path}")
     data = tomllib.loads(path.read_text(encoding="utf-8"))

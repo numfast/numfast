@@ -690,13 +690,69 @@ def join(kernel, left_keys, left_values, right_keys, right_values,
     # an error, so the documented "not unique" ValueError falls through.
     if (len(lk) == 1 and ldt[0] in ("int32", "int64")
             and how in ("inner", "left")):
-        try:
-            return _join_simple(kernel, lk[0], left_values, rk[0],
-                                right_values, how=how, threads=threads,
-                                name=name)
-        except ValueError as e:
-            if "not unique" not in str(e):
-                raise
+        # Exact plain shape served by the P2/P3 many-to-many int32 lane.
+        # Payload dtype must be int32 (same check _join_simple enforces);
+        # otherwise the unique path must run first so it raises the
+        # documented ValueError instead of skipping straight to fanout.
+        mt_shape = (ldt[0] == "int32"
+                    and left_values.dtype == "int32"
+                    and right_values.dtype == "int32"
+                    and lk[0]._valid_view() is None
+                    and rk[0]._valid_view() is None
+                    and left_values._valid_view() is None
+                    and right_values._valid_view() is None)
+        # A repeated key in a small build prefix proves the build side is
+        # non-unique; skip the unique-build attempt (which would allocate a
+        # full hash table only to reject duplicates) and enter the fast
+        # many-to-many lane directly. Unique builds and duplicates appearing
+        # only after the prefix still take the historical unique path.
+        skip_unique = False
+        if mt_shape and n > 0 and m > 0:
+            rkv = rk[0].to_numpy_view()
+            k = min(m, 4096)
+            if k >= 2:
+                sample = rkv[:k].tolist()
+                skip_unique = len(set(sample)) < k
+        if not skip_unique:
+            try:
+                return _join_simple(kernel, lk[0], left_values, rk[0],
+                                    right_values, how=how, threads=threads,
+                                    name=name)
+            except ValueError as e:
+                if "not unique" not in str(e):
+                    raise
+        # P2/P3 fast many-to-many int32 lane: only the plain, all-valid
+        # one-key shape; every other case keeps the general lane.
+        if mt_shape:
+            t0 = _time.perf_counter()
+            lvals = np.ascontiguousarray(left_values.to_numpy_view(),
+                                         dtype=np.int32)
+            rvals = np.ascontiguousarray(right_values.to_numpy_view(),
+                                         dtype=np.int32)
+            larr = np.ascontiguousarray(lk[0].to_numpy_view(),
+                                        dtype=np.int32)
+            rarr = np.ascontiguousarray(rk[0].to_numpy_view(),
+                                        dtype=np.int32)
+            fast = kernel.alias["join_many_i32"](
+                larr, lvals, rarr, rvals, how, threads=threads)
+            if fast is not None:
+                kv, lv_out, rv_out, valid_out = fast
+                out = {
+                    "keys": Series(kernel, lk[0].name, kv, "int32",
+                                   backend="cpu"),
+                    "left": Series(kernel, left_values.name, lv_out,
+                                   "int32", backend="cpu"),
+                    "right": Series(kernel, right_values.name, rv_out,
+                                    "int32", backend="cpu"),
+                }
+                if valid_out is not None:
+                    out["valid"] = Series(
+                        kernel, (name or lk[0].name) + "#valid",
+                        valid_out, "bool", backend="cpu")
+                out["backend"] = "join-many-i32 (hash fanout)"
+                out["ms"] = {
+                    "e2e": float((_time.perf_counter() - t0) * 1000)}
+                return out
 
     t0 = _time.perf_counter()
     lrec = [_key_record(k, dt) for k, dt in zip(lk, ldt)]

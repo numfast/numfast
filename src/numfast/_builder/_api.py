@@ -8,6 +8,7 @@ fallback <pkg>/../_ext/<DirName> (wheel: base=<pkg>, vendored copies).
 No hardcoded filesystem roots anywhere in this path.
 """
 
+import os
 from pathlib import Path
 
 from ._kernel import Kernel
@@ -17,19 +18,19 @@ from ._loader import load_extension
 
 
 def _resolve_ext_dir(base: Path, rel: str):
-    direct = (base / rel).resolve()
+    direct = Path(os.path.normpath(str(base / rel)))
     if direct.is_dir() and (direct / f"{direct.name}.toml").exists():
         return direct
     # Packaged fallback: wheel vendors sources under numfast/_ext/<Name>.
     pkg = Path(__file__).resolve().parent.parent
-    cand = (pkg / "_ext" / Path(rel).name).resolve()
+    cand = Path(os.path.normpath(str(pkg / "_ext" / Path(rel).name)))
     if cand.is_dir():
         return cand
     return direct
 
 
 def build(app_dir):
-    base = Path(app_dir).resolve()
+    base = Path(os.path.abspath(str(app_dir)))
     manifest_path = base / "full.toml"
     if not manifest_path.exists():
         raise FileNotFoundError(f"full.toml not found in {base}")
@@ -43,13 +44,13 @@ def build(app_dir):
         if not rel:
             continue
         ext_dir = _resolve_ext_dir(base, rel)
-        depends = []
         manifest = ext_dir / f"{ext_dir.name}.toml"
-        if manifest.exists():
-            depends = load_extension_manifest(str(manifest)).get("depends", [])
+        em = load_extension_manifest(str(manifest)) if manifest.exists() \
+            else {"depends": []}
         ext_refs.append({"name": name, "path": str(ext_dir),
-                         "depends": depends,
-                         "metadata": ext_cfg.get("metadata", {})})
+                         "depends": em.get("depends", []),
+                         "metadata": ext_cfg.get("metadata", {}),
+                         "extension_manifest": em})
     ordered = resolve_order(ext_refs)
     known = set()
     for ref in ext_refs:
@@ -60,7 +61,8 @@ def build(app_dir):
                     **app.get("extensions_meta", {}).get(Path(ref["path"]).name, {})}
         load_extension(kernel, ref["path"],
                        override_metadata=override or None,
-                       known_extensions=known)
+                       known_extensions=known,
+                       extension_manifest=ref.get("extension_manifest"))
     if app.get("tests"):
         kernel.metadata["_tests"] = app["tests"]
     return kernel

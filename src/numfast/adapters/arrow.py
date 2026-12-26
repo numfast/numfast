@@ -327,7 +327,23 @@ def _text_dictionary_take_pa(s):
         if isinstance(carrier, list):
             if not carrier:
                 return pa.nulls(len(s), pa.string()) if len(s) == 0 else None
-            dictionary = pa.array(list(carrier), type=pa.string())
+            # Build the string dictionary from raw UTF-8 buffers. pa.array on
+            # a Python list goes through pyarrow's pandas compatibility layer
+            # and lazily imports pandas on the first call (cold ~0.45 s).
+            utf8_parts = []
+            offsets = np.zeros(len(carrier) + 1, dtype=np.int32)
+            pos = 0
+            for i, item in enumerate(carrier):
+                if not isinstance(item, str):
+                    raise TypeError("string dictionary carrier needs str")
+                b = item.encode("utf-8")
+                utf8_parts.append(b)
+                pos += len(b)
+                offsets[i + 1] = pos
+            utf8 = b"".join(utf8_parts)
+            dictionary = pa.Array.from_buffers(
+                pa.string(), len(carrier),
+                [None, pa.py_buffer(offsets), pa.py_buffer(utf8)])
         elif hasattr(carrier, "utf8_data") and hasattr(carrier, "offsets") \
                 and hasattr(carrier, "d"):
             if int(carrier.d) == 0:
@@ -344,11 +360,17 @@ def _text_dictionary_take_pa(s):
                                              dtype=np.uint8))])
         else:
             return None
-        idx = pa.array(
-            np.ascontiguousarray(np.asarray(codes, dtype=np.int32)),
-            type=pa.int32(),
-            mask=None if valid is None else np.ascontiguousarray(
-                ~np.asarray(valid, dtype=bool)))
+        code_buf = np.ascontiguousarray(np.asarray(codes, dtype=np.int32))
+        if valid is None:
+            idx = pa.Array.from_buffers(
+                pa.int32(), len(s), [None, pa.py_buffer(code_buf)])
+        else:
+            vb = np.asarray(valid, dtype=bool)
+            packed = np.packbits(vb, bitorder="little")
+            idx = pa.Array.from_buffers(
+                pa.int32(), len(s),
+                [pa.py_buffer(packed), pa.py_buffer(code_buf)],
+                null_count=int((~vb).sum()))
         return dictionary.take(idx)
     except Exception:  # noqa: BLE001 -- legacy decode route owns semantics
         return None

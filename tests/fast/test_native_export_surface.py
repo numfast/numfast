@@ -160,4 +160,4 @@ def test_export_surface_matches_census(kind):
     assert sorted(actual - symbols) == [], (
         "%s exports outside the census: %s"
         % (kind.upper(), sorted(actual - symbols)))
-    assert len(exports) == 213
+    assert len(exports) == census["_meta"]["symbol_count_source"]

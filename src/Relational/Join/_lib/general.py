@@ -650,6 +650,96 @@ def _emit(probe_pos, counts, u, emit_miss, key_src, key_vcs,
     return key_pairs, left, right, valid
 
 
+def join_many_i32(left_keys, left_values, right_keys, right_values, how,
+                  threads=16):
+    """Fast single-key int32 many-to-many hash join (inner/left), P2.
+
+    Same row order and values as join_general for one int32 key with no
+    validity/dictionaries: probe order primary, build input order inside a
+    duplicate key. Returns raw int32 arrays in the same wrapper shape used by
+    join_api's fast path.
+    """
+    if how not in ("inner", "left"):
+        raise ValueError("join_many_i32 supports only inner/left")
+    rk = np.ascontiguousarray(right_keys, dtype=_I32_NP)
+    lk = np.ascontiguousarray(left_keys, dtype=_I32_NP)
+    rv = np.ascontiguousarray(right_values, dtype=_I32_NP)
+    lv = np.ascontiguousarray(left_values, dtype=_I32_NP)
+    m = int(rk.size)
+    n = int(lk.size)
+    if m == 0 or n == 0:
+        return None
+    emit_miss = how == "left"
+    cap = 1
+    need = max(2, 2 * m + 1)
+    while cap < need:
+        cap <<= 1
+    d1 = np.empty(1, dtype=_I32_NP)
+    du = np.empty(1, dtype=_U8_NP)
+    # Small inputs keep the serial kernel; big inputs use the parallel one.
+    use_mt = threads is not None and int(threads) > 1 and n >= 65536
+    if use_mt:
+        table = np.empty(cap, dtype=np.int64)
+        cursor = np.empty(cap, dtype=_I32_NP)
+        right_pos = np.empty(m, dtype=_I32_NP)
+        left_gid = np.empty(n, dtype=_I32_NP)
+        chunk_totals = np.empty(66, dtype=np.int64)
+        fn = _bind("nf_join_many_i32_mt", [
+            _V, _Z, _V, _Z, _V, _V, _Z,
+            _V, _V, _V, _V, _I32,
+            _V, _V, _V, _V, _Z, _V, _Z,
+        ], _I64)
+        common = (
+            _p(rk), m, _p(lk), n, _p(lv), _p(rv), cap,
+            _p(table), _p(cursor), _p(right_pos), _p(left_gid),
+            1 if emit_miss else 0,
+        )
+        nth = int(threads)
+        total = int(fn(*common, _p(d1), _p(d1), _p(d1), _p(du), 0,
+                       _p(chunk_totals), nth))
+        name = "nf_join_many_i32_mt"
+    else:
+        tkeys = np.empty(cap, dtype=_I32_NP)
+        tgid = np.empty(cap, dtype=_I32_NP)
+        counts = np.empty(m, dtype=_I32_NP)
+        cursor = np.empty(m, dtype=_I32_NP)
+        right_pos = np.empty(m, dtype=_I32_NP)
+        left_gid = np.empty(n, dtype=_I32_NP)
+        fn = _bind("nf_join_many_i32", [
+            _V, _Z, _V, _Z, _V, _V, _Z,
+            _V, _V, _V, _V, _V, _V, _I32,
+            _V, _V, _V, _V, _Z,
+        ], _I64)
+        common = (
+            _p(rk), m, _p(lk), n, _p(lv), _p(rv), cap,
+            _p(tkeys), _p(tgid), _p(counts), _p(cursor), _p(right_pos),
+            _p(left_gid), 1 if emit_miss else 0,
+        )
+        total = int(fn(*common, _p(d1), _p(d1), _p(d1), _p(du), 0))
+        name = "nf_join_many_i32"
+    if total < 0:
+        raise RuntimeError(f"{name} rc={total}")
+    if total == 0:
+        empty = np.empty(0, dtype=_I32_NP)
+        ev = np.empty(0, dtype=_U8_NP)
+        return (empty, empty.copy(), empty.copy(), None if not emit_miss else ev)
+    ok = np.empty(total, dtype=_I32_NP)
+    ol = np.empty(total, dtype=_I32_NP)
+    orr = np.empty(total, dtype=_I32_NP)
+    if use_mt:
+        # MT inner never writes out_valid; pass a one-byte dummy pointer
+        # and skip allocating the full validity lane.
+        ov = np.empty(total, dtype=bool) if emit_miss else du
+        got = int(fn(*common, _p(ok), _p(ol), _p(orr), _p(ov), total,
+                     _p(chunk_totals), nth))
+    else:
+        ov = np.empty(total, dtype=bool)
+        got = int(fn(*common, _p(ok), _p(ol), _p(orr), _p(ov), total))
+    if got != total:
+        raise RuntimeError(f"{name} fill rc={got} != {total}")
+    return ok, ol, orr, (ov if emit_miss else None)
+
+
 # --------------------------------------------------------------------------
 # the join
 # --------------------------------------------------------------------------

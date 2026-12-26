@@ -1324,6 +1324,108 @@ pub unsafe extern "C" fn nf_join_expand_i32(
     )
 }
 
+/// FFI (P2): single-key int32 many-to-many hash join (inner/left), two-phase.
+/// First call (`out_cap == 0`) builds the hash table and returns total rows;
+/// second call (`out_cap > 0`) expands using the prepared groups. Caller owns
+/// all scratch/output buffers; no allocations inside.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn nf_join_many_i32(
+    rkeys: *const i32, m: usize,
+    lkeys: *const i32, n: usize,
+    lvals: *const i32, rvals: *const i32,
+    cap: usize,
+    tkeys: *mut i32, tgid: *mut i32,
+    counts: *mut i32, cursor: *mut i32, right_pos: *mut i32,
+    left_gid: *mut i32,
+    emit_miss: i32,
+    out_k: *mut i32, out_l: *mut i32, out_r: *mut i32,
+    out_valid: *mut u8, out_cap: usize,
+) -> i64 {
+    if !non_null(rkeys) || !non_null(lkeys) || !non_null(lvals)
+        || !non_null(rvals) || !non_null(tkeys) || !non_null(tgid)
+        || !non_null(counts) || !non_null(cursor) || !non_null(right_pos)
+        || !non_null(left_gid) || !non_null(out_k) || !non_null(out_l)
+        || !non_null(out_r) || !non_null(out_valid) {
+        return NULL_OR_ABORT as i64;
+    }
+    if out_valid.is_null() { return NULL_OR_ABORT as i64; }
+    let rkeys = unsafe { borrow(rkeys, m) };
+    let lkeys = unsafe { borrow(lkeys, n) };
+    let lvals = unsafe { borrow(lvals, n) };
+    let rvals = unsafe { borrow(rvals, m) };
+    let tkeys = unsafe { borrow_mut(tkeys, cap) };
+    let tgid = unsafe { borrow_mut(tgid, cap) };
+    let counts = unsafe { borrow_mut(counts, m) };
+    let cursor = unsafe { borrow_mut(cursor, m) };
+    let right_pos = unsafe { borrow_mut(right_pos, m) };
+    let left_gid = unsafe { borrow_mut(left_gid, n) };
+    let out_k = unsafe { borrow_mut(out_k, out_cap) };
+    let out_l = unsafe { borrow_mut(out_l, out_cap) };
+    let out_r = unsafe { borrow_mut(out_r, out_cap) };
+    let out_valid = unsafe { borrow_mut(out_valid, out_cap) };
+    crate::join::join_many_i32(
+        rkeys, m, lkeys, n, lvals, rvals, cap,
+        tkeys, tgid, counts, cursor, right_pos, left_gid,
+        emit_miss != 0, out_k, out_l, out_r, out_valid, out_cap,
+    )
+}
+
+/// FFI (P3.1): parallel single-key int32 many-to-many hash join
+/// (inner/left). Caller-owned scratch differs from `nf_join_many_i32`:
+/// `table` has `cap` packed i64 slots (key bits high, bit 0 occupied,
+/// 0 empty; slot index is the group id), `cursor` has `cap` i32 lanes,
+/// `right_pos` has `m`, `left_gid` has `n`, and `chunk_totals` has 66 i64
+/// lanes. `nthreads` is clamped to 1..=64. When `emit_miss == 0`
+/// (inner), `out_valid` is not written and may be a one-byte dummy
+/// pointer; for left, `out_valid[0..out_cap]` receives the 0/1 mask.
+/// Ordered output is identical to the serial kernel. Output-size overflow
+/// is reported as `JOIN_GEOM` (-3).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn nf_join_many_i32_mt(
+    rkeys: *const i32, m: usize,
+    lkeys: *const i32, n: usize,
+    lvals: *const i32, rvals: *const i32,
+    cap: usize,
+    table: *mut i64,
+    cursor: *mut i32, right_pos: *mut i32,
+    left_gid: *mut i32,
+    emit_miss: i32,
+    out_k: *mut i32, out_l: *mut i32, out_r: *mut i32,
+    out_valid: *mut u8, out_cap: usize,
+    chunk_totals: *mut i64, nthreads: usize,
+) -> i64 {
+    if !non_null(rkeys) || !non_null(lkeys) || !non_null(lvals)
+        || !non_null(rvals) || !non_null(table) || !non_null(cursor)
+        || !non_null(right_pos) || !non_null(left_gid) || !non_null(out_k)
+        || !non_null(out_l) || !non_null(out_r) || !non_null(out_valid)
+        || !non_null(chunk_totals) {
+        return NULL_OR_ABORT as i64;
+    }
+    let rkeys = unsafe { borrow(rkeys, m) };
+    let lkeys = unsafe { borrow(lkeys, n) };
+    let lvals = unsafe { borrow(lvals, n) };
+    let rvals = unsafe { borrow(rvals, m) };
+    let table = unsafe { borrow_mut(table, cap) };
+    let cursor = unsafe { borrow_mut(cursor, cap) };
+    let right_pos = unsafe { borrow_mut(right_pos, m) };
+    let left_gid = unsafe { borrow_mut(left_gid, n) };
+    let out_k = unsafe { borrow_mut(out_k, out_cap) };
+    let out_l = unsafe { borrow_mut(out_l, out_cap) };
+    let out_r = unsafe { borrow_mut(out_r, out_cap) };
+    let out_valid = unsafe {
+        borrow_mut(out_valid, if emit_miss != 0 { out_cap } else { 0 })
+    };
+    let chunk_totals = unsafe { borrow_mut(chunk_totals, 66) };
+    crate::join::join_many_i32_mt(
+        rkeys, m, lkeys, n, lvals, rvals, cap,
+        table, cursor, right_pos, left_gid,
+        emit_miss != 0, out_k, out_l, out_r, out_valid, out_cap,
+        chunk_totals, nthreads,
+    )
+}
+
 /// FFI (M3): fused LEFT — single-pass hash probe -> direct full-size
 /// output (keys/v1/v2 + valid NULL sidecar), no pos/pos[hit]/
 /// fancy-indexing temps, no separate materialize.

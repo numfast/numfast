@@ -485,9 +485,13 @@ class NativeJoinBuild:
         cap = cap_for(s)
         self.rk = rk  # resident right keys: the serial lane sorts them once
         self._sorted_images = None
-        self.t_keys = _np.zeros(cap, dtype=_np.int32)
-        self.t_pos = _np.zeros(cap, dtype=_np.int32)
-        self.t_occ = _np.zeros(cap, dtype=_np.uint8)
+        # The native build unconditionally clears `occ` and writes keys/pos
+        # only into empty slots, so untouched lanes are never read. Avoid
+        # zero-filling three full tables before that build (this matters on
+        # the duplicate-key rejection path, where the build aborts early).
+        self.t_keys = _np.empty(cap, dtype=_np.int32)
+        self.t_pos = _np.empty(cap, dtype=_np.int32)
+        self.t_occ = _np.empty(cap, dtype=_np.uint8)
         self.pu = _np.ascontiguousarray(rv)
         self.cap = cap
         self.k = s

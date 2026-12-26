@@ -225,12 +225,66 @@ pub fn where_select_inplace<T: Pick>(
 }
 
 /// Positional take with int32 indices: out-of-range is BAD_RANGE.
-pub fn gather_i32<T: Copy>(
+pub fn gather_i32<T: Copy + Send + Sync>(
     values: &[T], vv: &[u8], idx: &[i32], out: &mut [T], out_valid: &mut [u8],
 ) -> i32 {
     let n = idx.len();
     if vv.len() != values.len() || out.len() < n || out_valid.len() < n {
         return BAD_RANGE;
+    }
+    let nv = values.len();
+    let threads = std::thread::available_parallelism()
+        .map(|p| p.get())
+        .unwrap_or(1)
+        .min(16)
+        .min(n / 131_072);
+    if threads >= 2 {
+        #[derive(Copy, Clone)]
+        struct SendPtr<P>(*mut P);
+        unsafe impl<P> Send for SendPtr<P> {}
+        unsafe impl<P> Sync for SendPtr<P> {}
+        impl<P: Copy> SendPtr<P> {
+            #[inline]
+            unsafe fn write(&self, i: usize, v: P) {
+                unsafe { self.0.add(i).write(v); }
+            }
+        }
+        let chunk = (n + threads - 1) / threads;
+        let out_ptr = SendPtr(out.as_mut_ptr());
+        let valid_ptr = SendPtr(out_valid.as_mut_ptr());
+        let oks: Vec<bool> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..threads)
+                .filter_map(|t| {
+                    let st = t * chunk;
+                    let en = (st + chunk).min(n);
+                    if st >= en {
+                        return None;
+                    }
+                    let ow = out_ptr;
+                    let vw = valid_ptr;
+                    Some(s.spawn(move || {
+                        for i in st..en {
+                            let j = idx[i];
+                            if j < 0 || j as usize >= nv {
+                                return false;
+                            }
+                            let j = j as usize;
+                            // SAFETY: chunks are disjoint and in bounds.
+                            unsafe {
+                                ow.write(i, values[j]);
+                                vw.write(i, vv[j]);
+                            }
+                        }
+                        true
+                    }))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or(false))
+                .collect()
+        });
+        return if oks.into_iter().all(|x| x) { OK } else { BAD_RANGE };
     }
     for i in 0..n {
         let j = idx[i];

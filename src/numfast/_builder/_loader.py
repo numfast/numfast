@@ -54,7 +54,8 @@ def _guard_key(source, ext_name, own_names, known_extensions, label) -> str:
                  ",".join(sorted(known_extensions or ()))):
         h.update(b"\0")
         h.update(part.encode("utf-8"))
-    for top in sorted(set(_LIB_TOP.findall(source))):
+    tops = _LIB_TOP.findall(source) if "._lib" in source else ()
+    for top in sorted(set(tops)):
         h.update(b"\0installed:")
         h.update(top.encode("utf-8"))
         h.update(b"=1" if _is_installed(top) else b"=0")
@@ -77,10 +78,15 @@ def _check_source_cached(source, *, ext_name, own_names, known_extensions,
                   known_extensions=known_extensions, label=label)
     if path is not None:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-            tmp.write_text("ok\n", encoding="utf-8")
-            os.replace(tmp, path)
+            parent = path.parent
+            key = str(parent)
+            if key not in _CACHE_DIRS_READY:
+                parent.mkdir(parents=True, exist_ok=True)
+                _CACHE_DIRS_READY.add(key)
+            # Advisory success cache (not a security boundary); one small
+            # direct write avoids 177 temp+rename pairs per cold start.
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write("ok\n")
         except OSError:
             pass
 
@@ -113,19 +119,89 @@ def _check_top(label, ext_name, own_names, others, *, top, dotted, stmt):
         raise RuntimeError(_cross_msg(ext_name, top, stmt))
 
 
+_WS = r"[ \t\f\v]"
+_IMPORT_STMT = re.compile(
+    rf"(?:^|[;\n\r:]){_WS}*(from|import){_WS}+([^\n;]*)")
+_FROM_IMPORT = re.compile(r"\bimport\b")
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+_PARENT_REL = re.compile(
+    rf"\bfrom{_WS}*\.(?:{_WS}*\.)+")
+
+
+def _forbidden_module(mod, own_names, others):
+    # Strip an inline comment and the optional `as` alias before splitting.
+    core = mod.split("#", 1)[0]
+    core = re.split(r"\s+as\s+", core.strip(), maxsplit=1)[0]
+    compact = re.sub(r"\s+", "", core)
+    parts = compact.split(".")
+    top = parts[0] if parts else ""
+    if not top or top in own_names or top == "_lib":
+        return False
+    if top in others:
+        return True
+    return (len(parts) > 1 and parts[1] == "_lib"
+            and not _is_installed(top))
+
+
+def _scan_needs_ast(source, own_names, others):
+    """True when the text may hold a forbidden or relative import.
+
+    The lexical scan looks only at import statements; it is a fast reject
+    for the AST walk. Ambiguous forms (parent-relative imports and any
+    dotted `_lib` whose owner is not installed) return True and take the
+    full AST path. Form-feed/vertical-tab whitespace and inline comments
+    are handled so syntactically valid obfuscated imports cannot hide.
+    """
+    if "\\" in source:
+        # Join implicit line continuations so an import split across lines
+        # is scanned as one statement.
+        source = source.replace("\\\r\n", " ").replace("\\\n", " ")
+    if _PARENT_REL.search(source):
+        return True
+    for m in _IMPORT_STMT.finditer(source):
+        kind, body = m.group(1), m.group(2)
+        if kind == "from":
+            parts = _FROM_IMPORT.split(body, 1)
+            mod = parts[0].strip() if parts else ""
+            if not mod or mod.startswith("."):
+                continue
+            if _forbidden_module(mod, own_names, others):
+                return True
+        else:
+            clean = body.split("#", 1)[0]
+            for part in clean.split(","):
+                if _forbidden_module(part, own_names, others):
+                    return True
+    return False
+
+
+_CACHE_DIRS_READY = set()
+
+
 def _check_source(source, *, ext_name, own_names, known_extensions, label):
+    others = set(known_extensions or ()) - set(own_names)
+    # Fast lexical reject: when no import statement can name another
+    # extension, a private `_lib` owner, or escape via '..', there is no
+    # forbidden import for the AST walk to find. Anything ambiguous runs
+    # the full AST check unchanged (security is not relaxed).
+    if not _scan_needs_ast(source, own_names, others):
+        return
     try:
         tree = ast.parse(source)
     except SyntaxError as e:
         raise RuntimeError(f"SyntaxError: {label}: {e}") from None
-    others = set(known_extensions or ()) - set(own_names)
-    for node in ast.walk(tree):
+    # Direct stack walk of _fields avoids ast.walk's deque/iter_fields
+    # generator overhead while visiting the same AST nodes.
+    stack = [tree]
+    while stack:
+        node = stack.pop()
         if isinstance(node, ast.Import):
             for a in node.names:
                 _check_top(label, ext_name, own_names, others,
                            top=(a.name or "").split(".")[0],
                            dotted=a.name or "", stmt=f"import {a.name}")
-        elif isinstance(node, ast.ImportFrom):
+            continue
+        if isinstance(node, ast.ImportFrom):
             if node.level and node.level > 0:
                 if node.level > 1:
                     raise RuntimeError(
@@ -139,13 +215,28 @@ def _check_source(source, *, ext_name, own_names, known_extensions, label):
             _check_top(label, ext_name, own_names, others,
                        top=mod.split(".")[0], dotted=mod,
                        stmt=f"from {mod} import ...")
+            continue
+        for field in node._fields:
+            val = getattr(node, field, None)
+            if isinstance(val, ast.AST):
+                stack.append(val)
+            elif isinstance(val, list):
+                for item in val:
+                    if isinstance(item, ast.AST):
+                        stack.append(item)
 
 
-def load_extension(kernel, ext_dir, override_metadata=None, known_extensions=None):
-    ext_dir = Path(ext_dir).resolve()
+def load_extension(kernel, ext_dir, override_metadata=None,
+                   known_extensions=None, extension_manifest=None):
+    ext_dir = Path(ext_dir)
+    if not ext_dir.is_absolute():
+        ext_dir = ext_dir.resolve()
     ext_name = ext_dir.name
-    manifest_path = ext_dir / f"{ext_name}.toml"
-    em = load_extension_manifest(str(manifest_path))
+    if extension_manifest is not None:
+        em = extension_manifest
+    else:
+        manifest_path = ext_dir / f"{ext_name}.toml"
+        em = load_extension_manifest(str(manifest_path))
     meta_section = em["name"]
     if meta_section not in kernel.metadata:
         kernel.metadata[meta_section] = {}

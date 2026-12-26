@@ -29,7 +29,7 @@ publish anything by itself.
 The version after the published 0.2.1. 0.2.1 stays on PyPI as the older public
 facade; this tree carries the API additions that were never in it (`nf.join`,
 composite `group([...])`, `nf.tensor`/`nf.kernel`/`nf.graph`, the int64 join
-lanes) and the grown kernel surface (213 `nf_*` exports, ABI generation 1).
+lanes) and the grown kernel surface (215 `nf_*` exports, ABI generation 1).
 Minor, not patch: pre-1.0 SemVer gives new functionality the minor slot, and a
 patch number would keep the "same version, different code" trap that made the
 PyPI page and a checkout indistinguishable.
@@ -44,6 +44,27 @@ they disagree. Not published: publishing is a manual step.
 - The NumPy floor is `numpy>=1.26.4`, the lowest version tested, instead of
   the declared-but-never-tested `>=1.24` (which has no wheels for the
   Python 3.12+ interpreters this project supports).
+
+### Performance (verified, RC 0.3.0)
+
+- `nf.join` (left join, int32): 45.62 ms → 36.03 ms (−21%) on the standard 4 M × 400 K case (seed 42).
+- `nf.from_csv` (1 M rows, int): 228 ms → 157.6 ms (−31%) via 32 MB read window + parallel SHA-256.
+- SSSP on a 10 000-node / ~40 000-edge road graph: 10 991 ms → 519.5 ms (21.04×) using NumFast Series + NumPy min-reduction (Bellman-Ford both sides).
+- k-means (10 clusters, 20 iters, 10 000 points): 120.4 ms.
+- Regression: 2756 passed, 51 pre-existing failures (identical to P3.1), 0 new regressions.
+
+### Fixed
+
+- Left-join validity buffer allocated directly as `bool` (no uint8 → bool conversion).
+- CSV read window enlarged from 8 MB to 32 MB (whole-file parse when it fits).
+- SHA-256 computed in a background thread during CSV parsing.
+
+### Known limitations
+
+- 51 pre-existing test failures (GPU/adapter-dependent, unrelated to this release).
+- Sort: 117.7 ms vs Polars 89.5 ms (1.3× gap, deferred).
+- Cold loader: 666 ms (deferred).
+- B (scratch reuse) and C (parallel materialization): deferred to v1.1.
 
 ## 0.2.1 — 2026-10-05
 

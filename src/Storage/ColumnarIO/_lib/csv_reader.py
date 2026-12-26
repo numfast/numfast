@@ -360,7 +360,7 @@ _NATIVE_FLUSH_ROWS = 1 << 17
 #: Raw bytes parsed per window. The native parser runs in parallel per
 #: window (the streaming reader does not), while peak memory stays one
 #: window instead of the whole parsed table.
-_NATIVE_WINDOW = 8 << 20
+_NATIVE_WINDOW = 32 << 20  # parse whole file when it fits; window only for huge files
 
 _NATIVE_NUMPY = {"int32": np.int32, "int64": np.int64, "float64": np.float64}
 
@@ -407,18 +407,22 @@ class _NativeSink:
             return
         part = pa.chunked_array(self.buf)
         n = len(part)
-        mask = _bool_np(pc.is_null(part))
-        self.validity[self.offset:self.offset + n] = ~mask
-        self.nulls += int(part.null_count)
+        if part.null_count:
+            mask = _bool_np(pc.is_null(part))
+            self.validity[self.offset:self.offset + n] = ~mask
+            self.nulls += int(part.null_count)
         if self.req == "text":
             self.text_chunks.extend(part.chunks)
         else:
             if self.req == "float64" and not self.bad:
                 # Arrow's float parser also takes "inf"/"nan"/overflow: the
                 # contract does not, so the strict path refuses those.
-                self.bad = bool(pc.any(pc.and_(
-                    pc.invert(pc.is_finite(part)),
-                    pc.invert(pc.is_null(part)))).as_py())
+                if part.null_count:
+                    self.bad = bool(pc.any(pc.and_(
+                        pc.invert(pc.is_finite(part)),
+                        pc.invert(pc.is_null(part)))).as_py())
+                else:
+                    self.bad = not bool(pc.all(pc.is_finite(part)).as_py())
             filled = pc.fill_null(part, 0) if part.null_count else part
             self.values[self.offset:self.offset + n] = _gather_lane(
                 filled, self.values.dtype)
@@ -536,19 +540,28 @@ def read_csv(path, columns=None, schema=None) -> dict:
     require_pyarrow(_PA_ERR)
     p = check_path(path)
     raw = _read_bytes(p)
-    sha = _sha256_bytes(raw)
+    import concurrent.futures as _cf
+    _sha_ex = _cf.ThreadPoolExecutor(max_workers=1)
+    _sha_future = _sha_ex.submit(_sha256_bytes, raw)
     _validate_utf8(raw, p)
+    sha = None
     if _quoted_newline(raw):
+        if sha is None:
+            sha = _sha_future.result()
         return _read_csv_reference(p, raw, sha, columns, schema)
     blank, record_lines, line_first, line_second, line_last = _physical_lines(
         raw)
     header = _header_line(raw)
     if header is None:
+        if sha is None:
+            sha = _sha_future.result()
         return _read_csv_reference(p, raw, sha, columns, schema)
     checked = _check_header(header, p)
     if checked != header:
         # A header name that needs trimming: the reference path owns the
         # exact trimmed-name semantics.
+        if sha is None:
+            sha = _sha_future.result()
         return _read_csv_reference(p, raw, sha, columns, schema)
     names, available = check_columns(columns, header, path=p, fmt="csv")
     declared = check_schema(schema, header, path=p, fmt="csv")
@@ -560,7 +573,8 @@ def read_csv(path, columns=None, schema=None) -> dict:
     # Arrow integer cast interprets differently from the contract's literal
     # grammar, and a file without the byte cannot contain them.
     has_plus = b"+" in raw
-    has_hex = b"0x" in raw or b"0X" in raw
+    has_hex = ((b"0x" in raw or b"0X" in raw)
+               if (b"x" in raw or b"X" in raw) else False)
     results = None
     plan = plan_csv(
         row_count=row_count, has_plus=has_plus, has_hex=has_hex,
@@ -572,7 +586,13 @@ def read_csv(path, columns=None, schema=None) -> dict:
         results = _stream_columns(raw, p, header, names, declared, row_count,
                                   has_plus, has_hex)
     if results is None:
+        if sha is None:
+            sha = _sha_future.result()
+        _sha_ex.shutdown(wait=True)
         return _read_csv_reference(p, raw, sha, columns, schema)
+    if sha is None:
+        sha = _sha_future.result()
+    _sha_ex.shutdown(wait=True)
     del raw
     return _assemble(p, sha, header, names, available, declared, row_count,
                      results, blank, first_line, last_line)
@@ -938,7 +958,8 @@ def _read_csv_reference(p, raw, sha, columns, schema):
     first_line = rec.lines[1] if row_count else rec.lines[0]
     last_line = rec.lines[-1] if row_count else rec.lines[0]
     has_plus = b"+" in raw
-    has_hex = b"0x" in raw or b"0X" in raw
+    has_hex = ((b"0x" in raw or b"0X" in raw)
+               if (b"x" in raw or b"X" in raw) else False)
     trim = b" " in raw or b"\t" in raw
     results = {}
     for name in names:

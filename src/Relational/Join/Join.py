@@ -3,6 +3,7 @@
 from _lib.join import JoinBuild as JoinBuild
 from _lib.general import HOWS as JOIN_HOWS
 from _lib.general import join_general
+from _lib.general import join_many_i32
 from _lib.join import chk_inner as _chk_inner
 from _lib.native_i64 import chk_inner as _chk_i64_inner
 from _lib.join import chk_left as _chk_left
@@ -93,6 +94,6 @@ def setup(kernel):
 PUBLIC = {"join_build": join_build, "join_inner": join_inner,
           "join_left": join_left, "join_pair": join_pair,
           "join_chk": join_chk,
-          "join_general": join_general,
+          "join_general": join_general, "join_many_i32": join_many_i32,
           "join_build_i64": join_build_i64, "join_inner_i64": join_inner_i64,
           "join_left_i64": join_left_i64}

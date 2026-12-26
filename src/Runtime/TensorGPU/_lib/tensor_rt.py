@@ -24,6 +24,14 @@ _USAGE_NAMES = ("storage", "copySrc", "copyDst", "uniform", "vertex", "index")
 
 _ctx = {"device": None, "adapter": None, "pipelines": {}}
 
+# Small persistent readback staging buffers (per device, reused sequentially).
+# Downloads create a staging buffer, copy, map and unmap; keeping a small
+# buffer avoids per-call allocation/destruction and lets Tensor.download read
+# the mapped range directly (one copy) instead of wgpu's read_buffer path
+# (bytearray copy + another copy). Larger downloads stay one-shot.
+_READBACK_CACHE = {}
+_READBACK_CACHE_LIMIT = 1 << 20
+
 
 def _err(format_error, what, fix):
     if format_error is not None:
@@ -69,6 +77,30 @@ def _device(format_error=None, device_op=None):
     _ctx["adapter"] = adapter
     _ctx["device"] = adapter.request_device_sync()
     return _ctx["device"]
+
+
+def _readback_staging(dev, wgpu, nbytes):
+    """Return (staging_buffer, cached) for a readback of `nbytes`."""
+    usage = wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ
+    if nbytes <= _READBACK_CACHE_LIMIT:
+        key = id(dev)
+        ent = _READBACK_CACHE.get(key)
+        if ent is not None and ent[0] is dev and ent[2] >= nbytes:
+            return ent[1], True
+        cap = 8
+        while cap < nbytes:
+            cap <<= 1
+        if cap > _READBACK_CACHE_LIMIT:
+            cap = nbytes
+        if ent is not None and ent[0] is dev:
+            try:
+                ent[1].destroy()
+            except Exception:  # noqa: BLE001
+                pass
+        tmp = dev.create_buffer(size=cap, usage=usage)
+        _READBACK_CACHE[key] = (dev, tmp, cap)
+        return tmp, True
+    return dev.create_buffer(size=nbytes, usage=usage), False
 
 
 def backend_name():
@@ -170,9 +202,47 @@ class Tensor:
             raise ValueError(
                 f"download(offset={off}, count={cnt}) out of range for "
                 f"Tensor length {self._length}. Fix: check sizes first.")
-        raw = _device().queue.read_buffer(self._buf)
-        arr = np.frombuffer(raw, dtype=self._np_dtype).copy()
-        out = arr[off:off + cnt]
+        if cnt == 0:
+            out = np.empty(0, dtype=self._np_dtype)
+            return out.reshape(self._shape) if off == 0 and count is None \
+                else out
+        dev = _device()
+        wgpu = _wgpu()
+        byte_off = off * self._np_dtype.itemsize
+        nbytes = cnt * self._np_dtype.itemsize
+        tmp, cached = _readback_staging(dev, wgpu, nbytes)
+        mapped = False
+        try:
+            enc = dev.create_command_encoder()
+            enc.copy_buffer_to_buffer(self._buf, byte_off, tmp, 0, nbytes)
+            dev.queue.submit([enc.finish()])
+            tmp.map_async("READ_NOSYNC").sync_wait()
+            mapped = True
+            view = tmp.read_mapped(copy=False)
+            out = np.frombuffer(view, dtype=self._np_dtype, count=cnt).copy()
+        except BaseException:
+            if cached:
+                ent = _READBACK_CACHE.get(id(dev))
+                if ent is not None and ent[1] is tmp:
+                    _READBACK_CACHE.pop(id(dev), None)
+                    try:
+                        tmp.destroy()
+                    except Exception:  # noqa: BLE001
+                        pass
+            raise
+        finally:
+            if mapped:
+                try:
+                    tmp.unmap()
+                except Exception:  # noqa: BLE001
+                    pass
+            if not cached:
+                destroy = getattr(tmp, "destroy", None)
+                if callable(destroy):
+                    try:
+                        destroy()
+                    except Exception:  # noqa: BLE001
+                        pass
         if off == 0 and count is None:
             return out.reshape(self._shape)
         return out

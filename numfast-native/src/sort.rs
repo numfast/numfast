@@ -25,7 +25,7 @@
 /// violated anyway: a mutated `cur_w` can make a bucket receive more
 /// elements than its histogram counted, which would index past `n`.
 #[inline]
-fn scatter_pass<W: Copy + Into<u64>>(
+fn scatter_pass_seq<W: Copy + Into<u64>>(
     cur_w: &[W],
     cur_p: &[i32],
     nxt_w: &mut [W],
@@ -54,6 +54,127 @@ fn scatter_pass<W: Copy + Into<u64>>(
         nxt_p[d] = cur_p[i];
     }
     true
+}
+
+/// Stable counting scatter, parallel over contiguous input chunks.
+/// Chunk histograms are converted to global start offsets in chunk order;
+/// every chunk writes its own disjoint sub-range of each byte bucket, so
+/// within-bucket input order (stability) is bit-for-bit unchanged.
+#[inline]
+fn scatter_pass<W: Copy + Into<u64> + Send + Sync>(
+    cur_w: &[W],
+    cur_p: &[i32],
+    nxt_w: &mut [W],
+    nxt_p: &mut [i32],
+    n: usize,
+    shift: u32,
+) -> bool {
+    let threads = std::thread::available_parallelism()
+        .map(|p| p.get())
+        .unwrap_or(1)
+        .min(16)
+        .min(n / 131_072);
+    if threads < 2 {
+        return scatter_pass_seq(cur_w, cur_p, nxt_w, nxt_p, n, shift);
+    }
+    let chunk = (n + threads - 1) / threads;
+    let ranges: Vec<(usize, usize)> = (0..threads)
+        .map(|t| {
+            let st = t * chunk;
+            let en = (st + chunk).min(n);
+            (st, en)
+        })
+        .filter(|&(st, en)| st < en)
+        .collect();
+    let hists: Vec<[usize; 256]> = std::thread::scope(|s| {
+        let handles: Vec<_> = ranges
+            .iter()
+            .map(|&(st, en)| {
+                s.spawn(move || {
+                    let mut h = [0usize; 256];
+                    for i in st..en {
+                        let b = ((cur_w[i].into() >> shift) & 0xFF) as usize;
+                        h[b] += 1;
+                    }
+                    h
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or([0usize; 256]))
+            .collect()
+    });
+    let mut totals = [0usize; 256];
+    for h in &hists {
+        for b in 0..256 {
+            totals[b] += h[b];
+        }
+    }
+    let mut base = [0usize; 256];
+    let mut run = 0usize;
+    for b in 0..256 {
+        base[b] = run;
+        run += totals[b];
+    }
+    let mut starts: Vec<[usize; 256]> = Vec::with_capacity(ranges.len());
+    let mut running = base;
+    for h in &hists {
+        let mut off = running;
+        let mut row = [0usize; 256];
+        for b in 0..256 {
+            row[b] = off[b];
+            off[b] += h[b];
+        }
+        starts.push(row);
+        running = off;
+    }
+    #[derive(Copy, Clone)]
+    struct SendPtr<T>(*mut T);
+    unsafe impl<T> Send for SendPtr<T> {}
+    unsafe impl<T> Sync for SendPtr<T> {}
+    impl<T: Copy> SendPtr<T> {
+        #[inline]
+        unsafe fn write(&self, i: usize, v: T) {
+            unsafe { self.0.add(i).write(v); }
+        }
+    }
+    let out_w = SendPtr(nxt_w.as_mut_ptr());
+    let out_p = SendPtr(nxt_p.as_mut_ptr());
+    let cur_p_ref = cur_p;
+    let ok: Vec<bool> = std::thread::scope(|s| {
+        let handles: Vec<_> = ranges
+            .iter()
+            .enumerate()
+            .map(|(t, &(st, en))| {
+                let mut pos = starts[t];
+                let ow = out_w;
+                let op = out_p;
+                s.spawn(move || {
+                    for i in st..en {
+                        let b = ((cur_w[i].into() >> shift) & 0xFF) as usize;
+                        let d = pos[b];
+                        if d >= n {
+                            return false;
+                        }
+                        pos[b] = d + 1;
+                        // SAFETY: every (chunk, bucket) range is disjoint by
+                        // construction and d < n was checked above.
+                        unsafe {
+                            ow.write(d, cur_w[i]);
+                            op.write(d, cur_p_ref[i]);
+                        }
+                    }
+                    true
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or(false))
+            .collect()
+    });
+    ok.into_iter().all(|x| x)
 }
 
 /// Stable ascending/descending permutation of int32 keys.
