@@ -46,7 +46,7 @@ export type WrappedSymbol = (typeof WRAPPED)[number];
  *  test/abi.test.mjs, which compares it against the derived export set in
  *  `abi-surface.mjs`. Keep the two together: `loadKernels()` refuses an
  *  artefact that disagrees with this number. */
-export const TOTAL_EXPORTS = 213;
+export const TOTAL_EXPORTS = 215;
 
 /** Call one kernel by name, unvalidated: no length checking, no BigInt
  *  coercion, only the shared return-code table and trap conversion. Present

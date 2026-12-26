@@ -52,14 +52,14 @@ vertex and the answer becomes `[0, 10, 30, 4294967295]`.
 
 ## What this is, stated exactly
 
-> NumFast compiles its compute kernels to WebAssembly: a 213-function module
+> NumFast compiles its compute kernels to WebAssembly: a 215-function module
 > with one memory and no imports, so the module itself instantiates in any host
-> with a WebAssembly runtime. This package wraps 17 of those 213 kernels with
+> with a WebAssembly runtime. This package wraps 17 of those 215 kernels with
 > typed wrappers and is a portable kernel library, not a compute core:
 > orchestration, buffer management and the type layer stay in the host. Its own
 > entry point is Node-only (it reads the packaged .wasm with node:fs); the
 > browser-facing module is dist/bridge.js, which takes the bytes you give it.
-> The remaining 196 kernels are reachable by name through `callRaw` and have no
+> The remaining 198 kernels are reachable by name through `callRaw` and have no
 > documented argument order.
 
 That paragraph is not typed by hand. `SCOPE.statement` generates it from

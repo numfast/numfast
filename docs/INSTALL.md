@@ -163,7 +163,7 @@ node --input-type=module -e "
 import { loadKernels, ssspCsr, TOTAL_EXPORTS } from '@numfast/kernels';
 const k = await loadKernels();
 const d = ssspCsr(k, new Uint32Array([0,1,2,3]), new Uint32Array([1,2,0]), new Uint32Array([10,20,30]), 0);
-console.log(TOTAL_EXPORTS, d[1], d[2]);   // 213 10 30
+console.log(TOTAL_EXPORTS, d[1], d[2]);   // 215 10 30
 "
 ```
 
@@ -315,7 +315,7 @@ actually run.
 | Linux native wheel tag | `py3-none-linux_x86_64`, parsed by `packaging.utils.parse_wheel_filename` and read from the wheel's own `WHEEL`: `Root-Is-Purelib: true`, no `cp3xx` anywhere. The `.so` loads from the extracted wheel through `ctypes` |
 | Linux native wheel installs | clean venv, `pip install` of the built wheel, `numfast.get_kernel()`, and real primitives: RNG (native == numpy fallback), `filter`/`map`/`reduce`, `cumsum`, `unique_inverse` against `np.unique(return_inverse=True)`, bit-identical numpy round-trip |
 | Linux installed-wheel suite | the built wheel installed into a clean venv with `tests/` and `specs-rebuilt/` copied outside the repository: **488 passed, 20 skipped, 0 failed**; 21 source-tree-only modules named, not dropped |
-| AGPL §6 on the Linux wheel | 47 `.rs` present (the crate now has 62), `SHA256SUMS` 53/53 OK against the shipped bytes, and `cargo build --release` in the installed `_corresp_src/` produces an 86-export `.so` on Linux (measured before the S3 rebuild; the wasm surface is now 213) |
+| AGPL §6 on the Linux wheel | 47 `.rs` present (the crate now has 62), `SHA256SUMS` 53/53 OK against the shipped bytes, and `cargo build --release` in the installed `_corresp_src/` produces an 86-export `.so` on Linux (measured before the S3 rebuild; the wasm surface is now 215) |
 | Linux wheel is reproducible from the sdist | a wheel built from the unpacked sdist has 214 entries and all 214 are byte-identical to the one built from the checkout |
 
 **Not verified, and therefore not claimed anywhere:**
